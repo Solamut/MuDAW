@@ -55,6 +55,15 @@ h2{font-size:20px;font-weight:800;line-height:1.4}
 #drop:hover .choose{background:var(--ink);color:#fff}
 .formats,.fine{font-size:13px;color:var(--sub);line-height:1.55}
 .fine{margin-top:14px}
+.formats{white-space:pre-line}
+#quotaNote{margin:0 0 12px;color:var(--cobalt);font-weight:650;text-wrap:pretty}
+#decodeNote{padding:10px 12px;background:#f5ead3;color:#4a3412;border-radius:9px;font-size:14px}
+#send:disabled{opacity:.65;cursor:progress}
+#card.retry #drop.has{min-height:0;padding-block:12px}
+#card.retry #drop.has img,#card.retry #drop.has .formats{display:none}
+#card.retry #drop.has .choose{margin:8px 0 0}
+#backDemo{display:block;min-height:44px;margin:8px auto -8px;padding-inline:14px;color:var(--cobalt);font-size:15px;font-weight:700;text-decoration:underline;text-underline-offset:4px}
+#backDemo:hover{color:var(--ink)}
 .primary{display:flex;align-items:center;justify-content:center;gap:9px;width:100%;min-height:56px;margin-top:16px;padding:8px 18px;border-radius:11px;background:var(--ink);color:#fbf8f1;font-size:18px;font-weight:750;text-decoration:none;box-shadow:inset 0 1px #ffffff2e,0 3px 0 #0b0f1a;transition:transform .08s,box-shadow .08s,background .15s}
 .primary:hover{background:#2f3a55;color:#fff}
 .primary:active{transform:translateY(3px);box-shadow:inset 0 1px #ffffff2e,0 0 0 #0b0f1a}

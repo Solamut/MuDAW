@@ -6,6 +6,23 @@
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#fbfaf7">
 <meta name="description" content="伴奏聽起來悶悶的？偵測被截斷的高頻，試聽修復前後的差別，下載 24 位元 WAV。">
+<link rel="canonical" href="https://scissorsoundaudio.com/air-restorer/">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="zh_TW">
+<meta property="og:site_name" content="ScissorSound">
+<meta property="og:url" content="https://scissorsoundaudio.com/air-restorer/">
+<meta property="og:title" content="Air Restorer · 伴奏高頻修復 | ScissorSound">
+<meta property="og:description" content="免費試聽修復前後，AI 推估被剪掉的高頻。網頁免安裝，可下載 24 位元 WAV。">
+<meta property="og:image" content="https://scissorsoundaudio.com/air-restorer/art/air-restorer-card.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="600">
+<meta property="og:image:alt" content="Air Restorer 伴奏高頻修復前後頻譜 · Before and after high-frequency restoration">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Air Restorer · 伴奏高頻修復 | ScissorSound">
+<meta name="twitter:description" content="免費試聽修復前後，AI 推估被剪掉的高頻。網頁免安裝，可下載 24 位元 WAV。">
+<meta name="twitter:image" content="https://scissorsoundaudio.com/air-restorer/art/air-restorer-card.png">
+<meta name="twitter:image:alt" content="Air Restorer 伴奏高頻修復前後頻譜 · Before and after high-frequency restoration">
 <title>Air Restorer · 伴奏高頻修復 | ScissorSound</title>
 <link rel="icon" href="art/logo.svg">
 <link rel="preload" href="fonts/air.woff2" as="font" type="font/woff2" crossorigin>
@@ -30,13 +47,17 @@
    <div class="cardhead"><h2 id="title">挑一首伴奏</h2><span class="gpu" id="gpu"></span></div>
    <div id="pick">
     <input type="file" id="file" accept=".wav,.flac,.mp3" hidden>
+    <p class="fine" id="quotaNote" hidden data-t="quotaNote"></p>
     <button id="drop">
      <img src="art/ink-drop.webp" alt="" width="96" height="96">
      <strong id="filename">把音檔拖到這裡</strong>
      <span class="choose" id="choose">選擇音檔</span>
-     <span class="formats" data-t="limits">WAV · FLAC · MP3　5 分鐘、25 MiB 以內</span>
+     <span class="formats" data-t="limits">WAV · FLAC · MP3
+單聲道或雙聲道 · 44.1 或 48 kHz
+0.5–300 秒 · 最多 25 MiB</span>
     </button>
-    <button id="send" class="primary" hidden data-t="send">上傳並修復</button>
+    <p id="decodeNote" class="fine" role="status" hidden data-t="decodeNote"></p>
+    <button id="send" class="primary" hidden aria-describedby="decodeNote privacy" data-t="send">上傳並修復</button>
     <p class="fine" id="privacy"></p>
    </div>
    <div id="busy" hidden>
@@ -52,6 +73,7 @@
    </div>
    <p id="status" role="status" aria-live="polite"></p>
    <div class="help" id="help" hidden><a id="helpspace" target="_blank" rel="noopener" data-t="space">開啟 Hugging Face</a><a href="https://github.com/Subaiyaya/AirRestore/releases/latest/download/AirRestore-CPU-Setup.exe" data-t="win" id="helpwin">下載 Windows 版</a></div>
+   <button id="backDemo" hidden data-t="backDemo">回到示範</button>
    <button id="again" hidden data-t="again">換一首</button>
   </section>
   <div class="scraps" aria-hidden="true"><img src="art/cloud-script.webp" alt=""><img src="art/kraft-star.webp" alt=""><img src="art/kraft-sparkle.webp" alt=""></div>

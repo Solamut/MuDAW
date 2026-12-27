@@ -8,8 +8,12 @@ const copy = {
  lead:["找出壓縮切在哪裡，再由 Overtone 模型推估缺少的高頻。","Find where compression made the cut. The Overtone model estimates what went missing."],
  pick:["挑一首伴奏","Pick a track"], busy:["修復中","Restoring"], result:["修好了","All done"], checked:["檢查好了","Checked"],
  drop:["把音檔拖到這裡","Drop your track here"], choose:["選擇音檔","Choose a file"], changeFile:["重新選檔","Change file"],
- limits:["WAV · FLAC · MP3　5 分鐘、25 MiB 以內","WAV · FLAC · MP3, up to 5 min / 25 MiB"],
- privacy:["按下修復才會上傳到 Hugging Face，約 10 分鐘後清除。請只上傳可分享的內容。","Audio goes to Hugging Face only when you press Restore, and is cleared after about 10 minutes. Only upload audio you can share."],
+ limits:["WAV · FLAC · MP3\n單聲道或雙聲道 · 44.1 或 48 kHz\n0.5–300 秒 · 最多 25 MiB","WAV · FLAC · MP3\nMono or stereo · 44.1 or 48 kHz\n0.5–300 seconds · Up to 25 MiB"],
+ quotaNote:["免費 GPU 有額度，忙碌時需排隊。可先試聽示範。","Free GPU time is limited. You may need to queue. Try the demo without uploading."],
+ backDemo:["回到示範","Back to demo"],
+ checking:["正在檢查音檔…","Checking audio…"],
+ decodeNote:["瀏覽器讀不到這個檔案。請先確認格式，繼續上傳可能會用到 GPU 額度。","Your browser could not read this file. Check its format first. Uploading it may use GPU time."],
+ privacy:["按下修復才會上傳至 Hugging Face。音檔暫存約 10 分鐘，重用可能延長。到期前，取得連結的人也能讀取音檔。平台可能保留請求紀錄，請勿上傳未公開作品。","Audio goes to Hugging Face only when you press Restore. Files are cached for about 10 minutes. Reuse may extend this time. Anyone with the link can access them until expiry. The platform may keep request logs. Avoid uploading unreleased work."],
  local:["本機預覽，音檔只傳到這台電腦的伺服器。","Local preview. Audio stays on this computer."],
  offline:["線上版尚未啟用，可先下載 Windows 版。","Online processing is not configured. Try the Windows version."],
  send:["上傳並修復","Upload & restore"],
@@ -31,12 +35,12 @@ const copy = {
  size:["檔案太大，請選 25 MiB 以內的檔案。","Please choose a file up to 25 MiB."],
  duration:["請選擇 0.5 秒至 5 分鐘的音檔。","Choose a track between 0.5 seconds and 5 minutes."],
  format:["請選可讀取的單聲道或立體聲 WAV、FLAC 或 MP3，取樣率為 44.1 或 48 kHz。","Choose a readable mono or stereo WAV, FLAC or MP3 at 44.1 or 48 kHz."],
- full:["現在排隊的人比較多，晚點再試，或改用下面的方式。","The queue is full right now. Try again later, or use one of these."],
+ full:["目前排隊已滿。請稍後再試，或下載 Windows 版在電腦上修復。","The queue is full. Try again later or download the Windows app to restore locally."],
  failed:["連線中斷了。再試一次，或改用下面的方式。","The connection dropped. Try again, or use one of these."],
  localhost:["請先啟動本機後端，再按修復重試。","Start the local server and try again."],
  expired:["檔案已過期，請重新上傳。","The files expired. Please upload again."], processing:["這首沒有修成功。再試一次，或改用 Windows 版。","That one didn't work. Try again, or use the Windows app."],
- quota:["今天的免費 GPU 額度用完了。登入 Hugging Face 用自己的額度，或下載 Windows 版，不限次數。","Today's free GPU quota is used up. Sign in on Hugging Face to use your own, or get the Windows app with no limits."],
- nogpu:["目前分不到免費 GPU，可能是今天的額度用完了。可以登入 Hugging Face 再試，或下載 Windows 版。","No free GPU available, possibly because today's quota ran out. Sign in on Hugging Face, or get the Windows app."],
+ quota:["這次的免費 GPU 時間不足。請到 Hugging Face 登入，在那裡重新選檔修復，或改用 Windows 版。","There is not enough free GPU time for this track. Sign in on Hugging Face and select the file there, or use the Windows app."],
+ nogpu:["目前分不到免費 GPU，可能是額度不足。請稍後再試、到 Hugging Face 登入後重新選檔，或改用 Windows 版。","No free GPU is available. Your quota may be low. Try later, sign in and select your file on Hugging Face, or use the Windows app."],
  rate:["請求太頻繁，請稍後再試，或改用下面的方式。","Too many requests. Try later, or use one of these."],
  signin:["請直接到 Hugging Face 確認存取權限。","Open it on Hugging Face to check access."],
  timeout:["處理逾時，請改用短一點的片段，或下載 Windows 版。","Time limit reached. Try a shorter clip, or get the Windows app."],
@@ -45,6 +49,7 @@ const copy = {
 const HELP = new Set(["full","failed","processing","quota","nogpu","rate","signin","timeout"]);
 const STEP = {wake:0,connect:0,upload:0,queued:1,analyzing:2,restoring:2,mixing:2,encoding:3,fetching:3};
 const still = matchMedia("(prefers-reduced-motion: reduce)");
+let checking = false, unreadable = false;
 let lang = 0, panel = "pick", message = "", detail = "", file, stats, download;
 let ctx, analyser, liveData, buffers, sources = [], gains, offset = 0, start = 0, ab = 1, frame, bars = [];
 // deck 是右側目前顯示的內容：A、B 頻譜、截頻點與來源（demo、mine）
@@ -57,6 +62,8 @@ function show(id="", extra="") {
  message=id;detail=extra;$("status").textContent=id&&id!=="bypass" ? tr(id)+extra : "";
  $("status").classList.toggle("warn",panel==="pick"&&!!id);
  $("help").hidden=panel!=="pick"||!HELP.has(id);
+ $("backDemo").hidden=panel!=="pick"||(!id&&!unreadable);
+ $("card").classList.toggle("retry",panel==="pick"&&!!id);
 }
 function step(id){
  show(id);
@@ -76,6 +83,10 @@ function render() {
  $("filename").textContent=file?file.name:tr("drop");$("busyname").textContent=file?.name||"";
  $("drop").classList.toggle("has",!!file);
  $("choose").textContent=tr(file?"changeFile":"choose");
+ $("quotaNote").hidden=!api||local||!!file;
+ $("decodeNote").hidden=!unreadable||!!message;
+ $("send").disabled=checking;
+ $("send").textContent=tr(checking?"checking":"send");
  $("privacy").textContent=tr(!api?"offline":local?"local":"privacy");
  $("gpu").textContent=tr(local?"onlocal":"free");$("gpu").classList.toggle("on",panel==="busy");$("gpu").hidden=!api;
  $("again").hidden=panel!=="result";$("send").hidden=!file||!api;
@@ -152,21 +163,24 @@ async function loadDemo(){
 async function choose(f){
  if(!f||panel!=="pick")return;
  const mine=++ticket;
- file=null;show();
+ file=null;checking=unreadable=false;show();
  if(!f.size||!(/\.(wav|flac|mp3)$/i.test(f.name)))show("format");
  else if(f.size>25*1024**2)show("size");
- else file=f;
+ else {file=f;checking=true}
  render();
  if(!file){if(deck.kind!=="demo")home();return}
  setDeck({kind:"mine",name:f.name});
- // 先在瀏覽器畫出原音頻譜。這一步失敗也能照常上傳，由伺服器判斷格式。
+ // 等瀏覽器檢查完成再開放上傳。部分格式只有伺服器能解碼，保留選擇權。
+ let audio;
+ try{audio=await decode(await f.arrayBuffer(),48000)}catch{}
+ if(mine!==ticket)return;
+ checking=false;
+ if(!audio){unreadable=true;render();return}
+ if(audio.duration>300||audio.duration<.5){file=null;show("duration");render();home();return}
+ render();
  try{
-  const audio=await decode(await f.arrayBuffer(),48000);
-  if(mine!==ticket)return;
-  if(panel==="pick"&&(audio.duration>301||audio.duration<.49)){file=null;show("duration");render();home();return}
-  const A=Scope.analyze(audio);
-  if(mine===ticket&&!deck.B){deck.A=A;bars=Scope.peaks(audio);$("duration").textContent=stamp(audio.duration);paint()}
- }catch{}
+  deck.A=Scope.analyze(audio);bars=Scope.peaks(audio);$("duration").textContent=stamp(audio.duration);paint();
+ }catch{} // 頻譜繪製失敗不影響已通過解碼的音檔。
 }
 function home(){if(demo)setDeck(...demo);else setDeck({kind:"demo"})}
 $("file").onchange=e=>{choose(e.target.files[0]);e.target.value=""};
@@ -262,7 +276,7 @@ function audioFile(obj){
  return request(url.pathname.slice("/gradio_api".length),{},180000);
 }
 $("send").onclick=async()=>{
- if(!file||!api||panel!=="pick")return;
+ if(checking||!file||!api||panel!=="pick")return;
  panel="busy";$("detect").textContent="";$("progress").removeAttribute("value");step(local?"connect":"wake");render();
  deck.cut=null;stop();paint();
  const began=Date.now(),tick=()=>{const s=Math.floor((Date.now()-began)/1000);$("elapsed").textContent=Math.floor(s/60)+":"+String(s%60).padStart(2,"0")};
@@ -291,6 +305,7 @@ $("send").onclick=async()=>{
   if(audio)setDeck(next,audio);
  }catch(err){stats=null;panel="pick";show(typeof err==="string"&&Object.hasOwn(copy,err)?err:classify(err))}
  clearInterval(clockTimer);render();
+ if(panel==="pick")$("status").scrollIntoView({block:"nearest"});
 };
 
 // ── 播放器 ──
@@ -360,9 +375,15 @@ $("dry").onclick=()=>switchTo(0);$("wet").onclick=()=>switchTo(1);
 });
 $("curve").onpointermove=e=>{probe=e.offsetX;if(!sources.length)draw()};
 $("curve").onpointerleave=()=>{probe=null;if(!sources.length)draw()};
-$("again").onclick=()=>{
- ticket++;stats=null;file=null;panel="pick";home();
- URL.revokeObjectURL(download);$("download").removeAttribute("href");show();render();$("drop").focus();
+function resetTrack(){
+ clearTimeout(starTimer);ticket++;stats=null;file=null;checking=unreadable=false;panel="pick";home();
+ if(download)URL.revokeObjectURL(download);
+ download=null;$("download").removeAttribute("href");show();render();
+}
+$("again").onclick=()=>{resetTrack();$("drop").focus()};
+$("backDemo").onclick=()=>{
+ resetTrack();
+ if(demo)$("play").focus();else $("drop").focus();
 };
 
 // ── Star 小紙條：下載照常開始，稍後才跳出。按過 Star 不再出現，關掉則隔 7 天 ──
@@ -378,7 +399,9 @@ function starAsk(){
  if(starNote?.state==="starred"||Date.now()-(starNote?.at||0)<STAR_REST)return;
  clearTimeout(starTimer);starTimer=setTimeout(()=>{if(!$("star").open)$("star").showModal()},400);
 }
-for(const id of ["download","windows","helpwin"])$(id).addEventListener("click",starAsk);
+$("download").addEventListener("click",()=>{
+ if(panel==="result"&&download&&stats?.bypassed===false)starAsk();
+});
 $("stargo").onclick=()=>{starSave("starred");$("star").close()};
 $("starlater").onclick=()=>$("star").close();
 $("star").onclose=()=>starSave("dismissed");
