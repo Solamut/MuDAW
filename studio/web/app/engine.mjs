@@ -2,7 +2,7 @@
 // 工具串成一條鏈。瀏覽器的背景執行緒和雲端測試共用這一份。
 import {load, Tool} from '../host.mjs';
 
-export const BLOCK = 512, CHUNK = BLOCK * 96, TARGET = -20, LIMIT = 30;
+export const BLOCK = 512, CHUNK = BLOCK * 96, TARGET = -20, LIMIT = 60;
 
 // 開著的工具依序串起來。每款是自己的 WASM 模組，用到才載入，彼此不共用記憶體。
 export class Chain {

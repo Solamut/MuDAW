@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// 背景執行緒：收到一段最長 30 秒的聲音和整條鏈的設定，處理完整段還回去。
+// 背景執行緒：收到一段最長 1 分鐘的聲音和整條鏈的設定，處理完整段還回去。
 // 每處理一小段就讓出一次，主畫面改了設定可以馬上叫停，換新的一輪。
 import {Chain, Loudness, CHUNK, inputGain, match} from './engine.mjs';
 import {tidy} from './tidy.mjs';

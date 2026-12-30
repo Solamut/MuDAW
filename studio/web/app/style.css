@@ -149,7 +149,7 @@ footer pre{max-height:320px;overflow:auto;margin:6px 0 0;padding:14px;background
 .check{display:flex;gap:12px;align-items:flex-start;margin-top:10px;cursor:pointer}
 .check input{flex:none;width:26px;height:26px;margin:2px 0 0;accent-color:var(--red)}
 .check b{display:block;font-weight:900}.check small{display:block;font-size:14px;line-height:1.55}
-/* 挑 30 秒 */
+/* 挑 1 分鐘 */
 .window{flex:1 1 100%}
 .window h3{font-size:clamp(20px,2.4vw,26px)}
 .mini{margin:10px 0 6px}

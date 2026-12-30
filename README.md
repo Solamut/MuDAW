@@ -30,7 +30,7 @@
 
 ## 先在網頁上玩玩看
 
-不想先下載的話，[網頁試用版](https://scissorsoundaudio.com/try/)打開就能用。直接用麥克風錄 30 秒、丟一段自己的歌聲，或用示範的，選一個情境，九款工具（含 Pitch Magnet）也能自己開關、排順序、轉參數，再切換前後聽差在哪，滿意就存成 WAV。
+不想先下載的話，[網頁試用版](https://scissorsoundaudio.com/try/)打開就能用。直接用麥克風錄 1 分鐘、丟一段自己的歌聲，或用示範的，選一個情境，九款工具（含 Pitch Magnet）也能自己開關、排順序、轉參數，再切換前後聽差在哪，滿意就存成 WAV。
 
 裡面是五款效果器的同一份核心程式：Volume Babysitter、Tone Barber、Snake Silencer、Vocal Squeezer、Loudness Bouncer。聲音只在你的瀏覽器裡處理，不會上傳。原始碼和建置方式在 [studio/web](studio/web)。
 

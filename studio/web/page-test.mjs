@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // 用真的瀏覽器操作網頁，全程靜音。用法：node web/page-test.mjs 瀏覽器 部分 [截圖資料夾]
-// 部分：flow 情境與匯出、edit 自己排鏈與調參數、files 各種檔案與挑 30 秒、rec 麥克風（Chromium 假裝置）、looks 三語版面與截圖、long 九款全開速度
+// 部分：flow 情境與匯出、edit 自己排鏈與調參數、files 各種檔案與挑 1 分鐘、rec 麥克風（Chromium 假裝置）、looks 三語版面與截圖、long 九款全開速度
 import {createServer} from 'node:http';
 import {readFileSync, writeFileSync, mkdirSync, truncateSync, appendFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
@@ -229,23 +229,23 @@ if (part === 'files') {
     }
     if (await page.isVisible('#change')) await page.click('#change');
   }
-  // 超過 30 秒：只剪一段，可以拖拉換位置
+  // 超過 1 分鐘：只剪一段，可以拖拉換位置
   const song = voice(44100, 2, 75), file = wav('song75.wav', song, 44100, 'pcm16');
   check(await load(page, file) === null, '75 秒檔案沒跑完');
-  check(await page.isVisible('#window'), '長檔案沒有出現挑 30 秒');
+  check(await page.isVisible('#window'), '長檔案沒有出現挑 1 分鐘');
   let i = await info(page);
-  check(i.frames === 30 * 44100 && i.full === 75 * 44100 && i.start === 0, `長檔案第一段 ${i.frames}/${i.full}/${i.start}`);
+  check(i.frames === 60 * 44100 && i.full === 75 * 44100 && i.start === 0, `長檔案第一段 ${i.frames}/${i.full}/${i.start}`);
   const n = await renders(page);
   await page.locator('#from').fill('1000'); await fresh(page, n);
   i = await info(page);
-  check(i.start === 45 && i.frames === 30 * 44100, `拉到最後 start=${i.start} frames=${i.frames}`);
-  const clip = await clipOf(page), want = song.map(v => v.slice(45 * 44100, 75 * 44100));
+  check(i.start === 15 && i.frames === 60 * 44100, `拉到最後 start=${i.start} frames=${i.frames}`);
+  const clip = await clipOf(page), want = song.map(v => v.slice(15 * 44100, 75 * 44100));
   let worst = 0; clip.forEach((v, c) => v.forEach((s, k) => { worst = Math.max(worst, Math.abs(s - Math.round(want[c][k] * 32767) / 32768)); }));
   check(worst <= 1 / 32768, `剪下的段落和原檔對不上 ${worst}`); // 瀏覽器解 16-bit 的取整方式不一，差距要在一個刻度內；剪錯位置會差到 0.1 以上
-  check(await page.textContent('#windowText') === '0:45.0 到 1:15.0', `挑段文字 ${await page.textContent('#windowText')}`);
-  validWav(await download(page), '75 秒挑段', 44100, 2, 30 * 44100);
-  await page.screenshot({path: `${shots}/挑30秒-${name}.png`});
-  notes.push('75 秒檔案只剪 30 秒、拖到最後是 0:45.0～1:15.0，取樣和原檔一致');
+  check(await page.textContent('#windowText') === '0:15.0 到 1:15.0', `挑段文字 ${await page.textContent('#windowText')}`);
+  validWav(await download(page), '75 秒挑段', 44100, 2, 60 * 44100);
+  await page.screenshot({path: `${shots}/挑1分鐘-${name}.png`});
+  notes.push('75 秒檔案只剪 60 秒、拖到最後是 0:15.0～1:15.0，取樣和原檔一致');
   await page.click('#change');
   await page.click('#demo'); await settled(page); await finish(page);
   check((await info(page)).rate === 44100, '示範歌聲');
@@ -285,20 +285,20 @@ if (part === 'rec') {
   validWav(short, '短錄', r.rate, 1, r.frames);
   check(short.name === 'recording_ScissorSound.wav', `錄音檔名 ${short.name}`);
   notes.push(`短錄 ${r.seconds.toFixed(2)} 秒、峰值 ${r.peak.toFixed(2)}，經 ${r.used.length} 款處理，匯出和原生最大差 ${(await againstNative(page, short, '短錄')).toExponential(2)}`);
-  // 錄滿：不按停，必須正好在 30.0 秒自己停
+  // 錄滿：不按停，必須正好在 60.0 秒自己停
   await page.click('#retake');
   await page.check('#raw');
   await page.click('#recGo');
-  await page.waitForFunction(() => tryit.state.rec?.frames > 48000 * 28.5, null, {timeout: 40000, polling: 20});
+  await page.waitForFunction(() => tryit.state.rec?.frames > 48000 * 58.5, null, {timeout: 75000, polling: 20});
   const late = await page.evaluate(() => [document.querySelector('#recTime').textContent, document.querySelector('#recLeft').textContent]);
   await page.waitForFunction(() => !tryit.state.rec && tryit.state.song?.kind === 'rec', null, {timeout: 8000});
   r = await page.evaluate(() => ({...tryit.state.stats.lastRec, duration: tryit.state.song.buffer.duration, asked: asked.at(-1).audio}));
-  check(r.frames === r.limit && r.frames === 30 * r.rate && r.duration === 30, `沒有正好 30 秒停 ${JSON.stringify(r)}`);
+  check(r.frames === r.limit && r.frames === 60 * r.rate && r.duration === 60, `沒有正好 60 秒停 ${JSON.stringify(r)}`);
   check(r.asked.echoCancellation === true && r.asked.noiseSuppression === true && r.asked.autoGainControl === true, '降噪開關沒有作用');
   await finish(page);
   const full = await download(page), i = await info(page);
-  validWav(full, '錄滿 30 秒', r.rate, 1, 30 * r.rate);
-  notes.push(`錄滿：28.5 秒時畫面顯示 ${late.join('、')}，自動停在 ${r.frames} 個樣本（${r.rate} Hz × 30.000 秒），處理 ${(i.ms / 1000).toFixed(2)} 秒，匯出和原生最大差 ${(await againstNative(page, full, '錄滿')).toExponential(2)}`);
+  validWav(full, '錄滿 60 秒', r.rate, 1, 60 * r.rate);
+  notes.push(`錄滿：58.5 秒時畫面顯示 ${late.join('、')}，自動停在 ${r.frames} 個樣本（${r.rate} Hz × 60.000 秒），處理 ${(i.ms / 1000).toFixed(2)} 秒，匯出和原生最大差 ${(await againstNative(page, full, '錄滿')).toExponential(2)}`);
   // 錄音中丟檔案進來：麥克風必須馬上放掉，畫面換成那個檔案
   const spy = `window.asked = []; const f = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices); navigator.mediaDevices.getUserMedia = c => f(c).then(s => { window.track = s.getAudioTracks()[0]; return s; });`;
   const swap = await visit();
@@ -325,14 +325,14 @@ if (part === 'rec') {
   check(stuck.problem === 'nomic' && stuck.rec === null && stuck.track === 'ended' && stuck.record, `接不上麥克風時卡住 ${JSON.stringify(stuck)}`);
   notes.push('音訊圖建立失敗：先換取樣率重試成功；兩次都失敗時顯示說明並放掉麥克風');
   outsideOk(swap, '錄音例外'); await swap.context().close();
-  // 音框停送（例如手機切背景）：30.5 秒的時鐘鎖也要收尾、放掉麥克風
+  // 音框停送（例如手機切背景）：60.5 秒的時鐘鎖也要收尾、放掉麥克風
   const frozen = await visit(); frozen.expected = true;
   await frozen.evaluate(spy);
   await frozen.evaluate(() => { AudioContext.prototype.createScriptProcessor = function () { return this.createGain(); }; });
   await frozen.click('#record'); await frozen.click('#recGo');
   await frozen.waitForFunction(() => tryit.state.rec?.phase === 'live', null, {timeout: 10000});
   const t0 = Date.now();
-  await frozen.waitForFunction(() => tryit.state.rec === null, null, {timeout: 40000}).catch(() => {});
+  await frozen.waitForFunction(() => tryit.state.rec === null, null, {timeout: 75000}).catch(() => {});
   const fz = await frozen.evaluate(() => ({rec: tryit.state.rec, track: track.readyState, problem: tryit.state.problem}));
   check(fz.rec === null && fz.track === 'ended' && fz.problem === 'short', `時鐘鎖沒有收尾 ${JSON.stringify(fz)}`);
   notes.push(`音框停送時鐘鎖：${((Date.now() - t0) / 1000).toFixed(1)} 秒後收尾、麥克風已放掉`);
@@ -409,17 +409,17 @@ if (part === 'looks') {
 }
 
 if (part === 'long') {
-  // 首次載入到能操作的時間、九款各自編譯多久、30 秒立體聲九款全開要多久、畫面有沒有卡
-  const page = await visit(), file = wav('song30.wav', voice(48000, 2, 30), 48000, 'pcm16');
+  // 首次載入到能操作的時間、九款各自編譯多久、60 秒立體聲九款全開要多久、畫面有沒有卡
+  const page = await visit(), file = wav('song60.wav', voice(48000, 2, 60), 48000, 'pcm16');
   notes.push(`開頁到能操作 ${page.ready} 毫秒（含 ${(html.length / 1e6).toFixed(2)} MB 單一檔案，本機伺服器）`);
   while (await page.locator('#chain .slot:not(.on) [data-role=switch]').count()) await page.locator('#chain .slot:not(.on) [data-role=switch]').first().click();
   await page.evaluate(() => { window.gap = 0; let t = performance.now(); (function f() { const n = performance.now(); gap = Math.max(gap, n - t); t = n; window.beat = setTimeout(f, 4); })(); });
-  check(await load(page, file) === null, '30 秒九款沒跑完');
+  check(await load(page, file) === null, '60 秒九款沒跑完');
   const gap = await page.evaluate(() => (clearTimeout(beat), gap)), i = await info(page), s = await page.evaluate(() => tryit.state.stats);
-  check(i.values.length === 9 && i.frames === 30 * 48000, `九款全開 ${i.values.length} ${i.frames}`);
+  check(i.values.length === 9 && i.frames === 60 * 48000, `九款全開 ${i.values.length} ${i.frames}`);
   check(gap < 250, `畫面卡住 ${Math.round(gap)} 毫秒`);
   Object.assign(data, {ready: page.ready, ms: i.ms, wall: s.last.wall, tools: i.tools, compile: s.compile, gap});
-  notes.push(`30 秒立體聲九款全開：處理 ${(i.ms / 1000).toFixed(2)} 秒（按下到能聽 ${(s.last.wall / 1000).toFixed(2)} 秒），畫面最長停頓 ${Math.round(gap)} 毫秒`);
+  notes.push(`60 秒立體聲九款全開：處理 ${(i.ms / 1000).toFixed(2)} 秒（按下到能聽 ${(s.last.wall / 1000).toFixed(2)} 秒），畫面最長停頓 ${Math.round(gap)} 毫秒`);
   notes.push(`各款：${i.tools.map(t => `${t.id} ${Math.round(t.ms)} ms`).join('、')}`);
   notes.push(`第一次編譯：${Object.entries(s.compile).map(([k, v]) => `${k} ${Math.round(v)} ms`).join('、')}`);
   // 重剪：改一個參數到能聽

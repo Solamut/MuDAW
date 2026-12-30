@@ -110,12 +110,12 @@ for (const [id, table] of Object.entries(LANGS)) {
   }
 }
 
-// 8. 30 秒立體聲、九款全開：每款各花多少時間、檔案多大。
-const x = voice(rate, 2, LIMIT), full = await compare('30 秒立體聲九款', x, ORDER.map(id => ({id, set: defaults(id)})));
+// 8. 60 秒立體聲、九款全開：每款各花多少時間、檔案多大。
+const x = voice(rate, 2, LIMIT), full = await compare('60 秒立體聲九款', x, ORDER.map(id => ({id, set: defaults(id)})));
 const sizes = ORDER.map(id => { const b = readFileSync(`${build}/${id}-simd.wasm`); return {id, bytes: statSync(`${build}/${id}-simd.wasm`).size, gzip: gzipSync(b, {level: 9}).length}; });
 const e = v => v ? v.toExponential(2) : '0';
 let md = `## 整條鏈 ${rate} Hz\n\n${rows.length} 組，最大差 ${e(Math.max(...rows.map(r => r[1].max)))}，不過 ${rows.filter(r => !r[3]).length} 組。\n`;
-md += `30 秒立體聲九款：WASM ${(full.ms / 1000).toFixed(2)} 秒，原生 ${(full.native / 1000).toFixed(2)} 秒，${cpus()[0].model}。\n\n| 工具 | 檔案 KB | gzip KB | 30 秒立體聲 毫秒 | 延遲 樣本 |\n|---|--:|--:|--:|--:|\n`;
+md += `60 秒立體聲九款：WASM ${(full.ms / 1000).toFixed(2)} 秒，原生 ${(full.native / 1000).toFixed(2)} 秒，${cpus()[0].model}。\n\n| 工具 | 檔案 KB | gzip KB | 30 秒立體聲 毫秒 | 延遲 樣本 |\n|---|--:|--:|--:|--:|\n`;
 for (const s of sizes) { const t = full.tools.find(v => v.id === s.id); md += `| ${s.id} | ${(s.bytes / 1024).toFixed(1)} | ${(s.gzip / 1024).toFixed(1)} | ${t.ms.toFixed(0)} | ${t.latency} |\n`; }
 md += `\n${bad.map(b => `- 不過：${b}`).join('\n')}\n`;
 console.log(md);

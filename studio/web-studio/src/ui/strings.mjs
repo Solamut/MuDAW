@@ -33,7 +33,7 @@ export const STUDIO = {
     storageFull: '裝置空間不夠，最新的改動沒存進草稿（上一份還在）。刪掉一些錄音或清出空間，再改任何東西就會重存。', storageWrite: '草稿這次沒存成功，下次改動會再試。',
     draftBroken: '上次的草稿壞掉了，打不開（已另外留著，沒有刪）。現在從空白開始。', draftLoaded: '已打開上次的草稿', newProject: '開新的', newConfirm: '確定清空？目前的草稿會被刪掉（建議先匯出）。',
     phoneTitle: '手機版還沒做好', phoneBody: '這個翻唱錄音室要在電腦的 Chrome 或 Edge 上用：多軌剪輯、錄音延遲補償和九款工具一起跑，手機的記憶體和錄音延遲撐不住，我們不想給你一個會壞掉的編輯器。',
-    phoneTry: '想先在手機上試九款工具，可以用 ScissorSound 網頁試用版（30 秒小錄音室）。', oldBrowser: '這個瀏覽器太舊，錄音室跑不動。請換成新版 Chrome 或 Edge。',
+    phoneTry: '想先在手機上試九款工具，可以用 ScissorSound 網頁試用版（1 分鐘小錄音室）。', oldBrowser: '這個瀏覽器太舊，錄音室跑不動。請換成新版 Chrome 或 Edge。',
     peak: '峰值', renderFail: '這軌重剪失敗，播放的是上一版。關掉其他分頁再改一次參數試試。', rateFail: '這台電腦的聲卡設定不能用 48 kHz，錄音室沒辦法對齊時間。請換成新版 Chrome 或 Edge。', clipName: '錄音 {a}', langLabel: '語言', storageHint: '草稿', help: '說明'
   },
   en: {
@@ -67,7 +67,7 @@ export const STUDIO = {
     storageFull: 'Not enough space: your latest changes are not in the draft (the previous one is safe). Free some space; the next change will save again.', storageWrite: 'The draft did not save this time. It will retry on your next change.',
     draftBroken: 'Your last draft is damaged and cannot be opened (it was kept, not deleted). Starting fresh.', draftLoaded: 'Opened your last draft', newProject: 'New', newConfirm: 'Clear everything? The current draft will be deleted (export first if you want to keep it).',
     phoneTitle: 'Not ready for phones yet', phoneBody: 'This cover studio needs Chrome or Edge on a computer. Multitrack editing, latency compensation and nine tools at once are too much for phone memory and recording latency, and we would rather not give you a broken editor.',
-    phoneTry: 'To try the nine tools on your phone, use the ScissorSound web try-it (30-second mini studio).', oldBrowser: 'This browser is too old for the studio. Please use a current Chrome or Edge.',
+    phoneTry: 'To try the nine tools on your phone, use the ScissorSound web try-it (1-minute mini studio).', oldBrowser: 'This browser is too old for the studio. Please use a current Chrome or Edge.',
     peak: 'Peak', renderFail: 'Rendering this track failed; you are hearing the previous version. Close other tabs and change a setting to retry.', rateFail: 'This audio device cannot run at 48 kHz, so the studio cannot keep time. Please use a current Chrome or Edge.', clipName: 'Take {a}', langLabel: 'Language', storageHint: 'Draft', help: 'Help'
   },
   ja: {
@@ -101,7 +101,7 @@ export const STUDIO = {
     storageFull: '空き容量が足りず、最新の変更は下書きに入っていません（前の下書きは無事です）。空きを作れば次の変更で保存し直します。', storageWrite: '今回は下書きを保存できませんでした。次の変更でもう一度試します。',
     draftBroken: '前回の下書きが壊れていて開けません（削除せず残しています）。新しく始めます。', draftLoaded: '前回の下書きを開きました', newProject: '新規', newConfirm: 'すべて消しますか？今の下書きは削除されます（残したいなら先に書き出してください）。',
     phoneTitle: 'スマホ版はまだです', phoneBody: 'このカバー録音スタジオはパソコンの Chrome か Edge で使います。マルチトラック編集、レイテンシー補正、9 種のツールを同時に動かすには、スマホのメモリと録音遅延では足りません。壊れたエディターを渡したくないのです。',
-    phoneTry: 'スマホで 9 種のツールを試すなら、ScissorSound ウェブ体験版（30 秒ミニスタジオ）をどうぞ。', oldBrowser: 'このブラウザは古すぎます。新しい Chrome か Edge を使ってください。',
+    phoneTry: 'スマホで 9 種のツールを試すなら、ScissorSound ウェブ体験版（1 分ミニスタジオ）をどうぞ。', oldBrowser: 'このブラウザは古すぎます。新しい Chrome か Edge を使ってください。',
     peak: 'ピーク', renderFail: 'このトラックの処理に失敗しました。前のバージョンを再生しています。ほかのタブを閉じて設定を変えるともう一度試します。', rateFail: 'このオーディオ環境は 48 kHz で動かせないため、時間をそろえられません。新しい Chrome か Edge を使ってください。', clipName: 'テイク {a}', langLabel: '言語', storageHint: '下書き', help: 'ヘルプ'
   }
 };

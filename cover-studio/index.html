@@ -4,7 +4,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-UnjHI+Gt+LUWpwWqPcKYTHrh2sgzXHa7DAqE2mSCy6s=' blob: 'wasm-unsafe-eval'; worker-src blob:; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src blob:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-NLPupMowOsPNtHpjwq0uqyyIYk3nzu2eIcDv2eCI5KQ=' blob: 'wasm-unsafe-eval'; worker-src blob:; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src blob:; connect-src 'none'; form-action 'none'; base-uri 'none'">
 <title>ScissorSound 翻唱錄音室</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHBhdGggZD0iTTMgNWw1Ny0zIDIgNTctNTggM3oiIGZpbGw9IiNDMzJCMjAiLz48ZyBmaWxsPSJub25lIiBzdHJva2U9IiNGRkZBRjAiIHN0cm9rZS13aWR0aD0iNyIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIj48Y2lyY2xlIGN4PSIxOCIgY3k9IjIwIiByPSI4Ii8+PGNpcmNsZSBjeD0iMTgiIGN5PSI0NCIgcj0iOCIvPjxwYXRoIGQ9Ik0yNSAyNWwyOCAxOU0yNSAzOWwyOC0xOSIvPjwvZz48L3N2Zz4K">
 <style>/* SPDX-License-Identifier: AGPL-3.0-only */
@@ -1557,7 +1557,7 @@ __m["web/app/engine.mjs"] = (() => {
 // 工具串成一條鏈。瀏覽器的背景執行緒和雲端測試共用這一份。
 const {load, Tool} = __m["web/host.mjs"];
 
-const BLOCK = 512, CHUNK = BLOCK * 96, TARGET = -20, LIMIT = 30;
+const BLOCK = 512, CHUNK = BLOCK * 96, TARGET = -20, LIMIT = 60;
 
 // 開著的工具依序串起來。每款是自己的 WASM 模組，用到才載入，彼此不共用記憶體。
 class Chain {
@@ -2332,7 +2332,7 @@ const STUDIO = {
     storageFull: '裝置空間不夠，最新的改動沒存進草稿（上一份還在）。刪掉一些錄音或清出空間，再改任何東西就會重存。', storageWrite: '草稿這次沒存成功，下次改動會再試。',
     draftBroken: '上次的草稿壞掉了，打不開（已另外留著，沒有刪）。現在從空白開始。', draftLoaded: '已打開上次的草稿', newProject: '開新的', newConfirm: '確定清空？目前的草稿會被刪掉（建議先匯出）。',
     phoneTitle: '手機版還沒做好', phoneBody: '這個翻唱錄音室要在電腦的 Chrome 或 Edge 上用：多軌剪輯、錄音延遲補償和九款工具一起跑，手機的記憶體和錄音延遲撐不住，我們不想給你一個會壞掉的編輯器。',
-    phoneTry: '想先在手機上試九款工具，可以用 ScissorSound 網頁試用版（30 秒小錄音室）。', oldBrowser: '這個瀏覽器太舊，錄音室跑不動。請換成新版 Chrome 或 Edge。',
+    phoneTry: '想先在手機上試九款工具，可以用 ScissorSound 網頁試用版（1 分鐘小錄音室）。', oldBrowser: '這個瀏覽器太舊，錄音室跑不動。請換成新版 Chrome 或 Edge。',
     peak: '峰值', renderFail: '這軌重剪失敗，播放的是上一版。關掉其他分頁再改一次參數試試。', rateFail: '這台電腦的聲卡設定不能用 48 kHz，錄音室沒辦法對齊時間。請換成新版 Chrome 或 Edge。', clipName: '錄音 {a}', langLabel: '語言', storageHint: '草稿', help: '說明'
   },
   en: {
@@ -2366,7 +2366,7 @@ const STUDIO = {
     storageFull: 'Not enough space: your latest changes are not in the draft (the previous one is safe). Free some space; the next change will save again.', storageWrite: 'The draft did not save this time. It will retry on your next change.',
     draftBroken: 'Your last draft is damaged and cannot be opened (it was kept, not deleted). Starting fresh.', draftLoaded: 'Opened your last draft', newProject: 'New', newConfirm: 'Clear everything? The current draft will be deleted (export first if you want to keep it).',
     phoneTitle: 'Not ready for phones yet', phoneBody: 'This cover studio needs Chrome or Edge on a computer. Multitrack editing, latency compensation and nine tools at once are too much for phone memory and recording latency, and we would rather not give you a broken editor.',
-    phoneTry: 'To try the nine tools on your phone, use the ScissorSound web try-it (30-second mini studio).', oldBrowser: 'This browser is too old for the studio. Please use a current Chrome or Edge.',
+    phoneTry: 'To try the nine tools on your phone, use the ScissorSound web try-it (1-minute mini studio).', oldBrowser: 'This browser is too old for the studio. Please use a current Chrome or Edge.',
     peak: 'Peak', renderFail: 'Rendering this track failed; you are hearing the previous version. Close other tabs and change a setting to retry.', rateFail: 'This audio device cannot run at 48 kHz, so the studio cannot keep time. Please use a current Chrome or Edge.', clipName: 'Take {a}', langLabel: 'Language', storageHint: 'Draft', help: 'Help'
   },
   ja: {
@@ -2400,7 +2400,7 @@ const STUDIO = {
     storageFull: '空き容量が足りず、最新の変更は下書きに入っていません（前の下書きは無事です）。空きを作れば次の変更で保存し直します。', storageWrite: '今回は下書きを保存できませんでした。次の変更でもう一度試します。',
     draftBroken: '前回の下書きが壊れていて開けません（削除せず残しています）。新しく始めます。', draftLoaded: '前回の下書きを開きました', newProject: '新規', newConfirm: 'すべて消しますか？今の下書きは削除されます（残したいなら先に書き出してください）。',
     phoneTitle: 'スマホ版はまだです', phoneBody: 'このカバー録音スタジオはパソコンの Chrome か Edge で使います。マルチトラック編集、レイテンシー補正、9 種のツールを同時に動かすには、スマホのメモリと録音遅延では足りません。壊れたエディターを渡したくないのです。',
-    phoneTry: 'スマホで 9 種のツールを試すなら、ScissorSound ウェブ体験版（30 秒ミニスタジオ）をどうぞ。', oldBrowser: 'このブラウザは古すぎます。新しい Chrome か Edge を使ってください。',
+    phoneTry: 'スマホで 9 種のツールを試すなら、ScissorSound ウェブ体験版（1 分ミニスタジオ）をどうぞ。', oldBrowser: 'このブラウザは古すぎます。新しい Chrome か Edge を使ってください。',
     peak: 'ピーク', renderFail: 'このトラックの処理に失敗しました。前のバージョンを再生しています。ほかのタブを閉じて設定を変えるともう一度試します。', rateFail: 'このオーディオ環境は 48 kHz で動かせないため、時間をそろえられません。新しい Chrome か Edge を使ってください。', clipName: 'テイク {a}', langLabel: '言語', storageHint: '下書き', help: 'ヘルプ'
   }
 };
@@ -2415,11 +2415,11 @@ __m["web/app/lang.mjs"] = (() => {
 const LANGS = {
   'zh-TW': {
     name: '中文',
-    title: 'ScissorSound 試用｜30 秒小錄音室',
-    h1: ['唱 30 秒，', '自己混', '混', '看'],
+    title: 'ScissorSound 試用｜1 分鐘小錄音室',
+    h1: ['唱 1 分鐘，', '自己混', '混', '看'],
     lead: '不用安裝，不用懂混音。錄一段或丟一段歌聲進來，九位剪刀工人隨你排、隨你調。',
     srcTitle: '先放一段歌聲',
-    srcHint: '最長 30 秒。WAV、MP3、M4A 都行，比較長的歌會讓你挑一段。',
+    srcHint: '最長 1 分鐘。WAV、MP3、M4A 都行，比較長的歌會讓你挑一段。',
     record: '錄一段',
     choose: '選檔案',
     demo: '用示範歌聲',
@@ -2429,7 +2429,7 @@ const LANGS = {
     reading: '正在打開檔案…',
     change: '換一段',
     recTitle: '錄音中',
-    recReady: '準備好就按開始，時間到 30 秒會自己停。',
+    recReady: '準備好就按開始，時間到 1 分鐘會自己停。',
     recAsk: '瀏覽器會問能不能用麥克風，按「允許」就好。',
     recStart: '開始錄',
     recStop: '停',
@@ -2442,8 +2442,8 @@ const LANGS = {
     recGood: '音量剛好',
     rawTitle: '降噪和自動音量',
     rawHint: '平常關著，才留得住你唱歌的大小聲。環境很吵再打開。',
-    windowTitle: '挑要剪的 30 秒',
-    windowHint: '這段比 30 秒長，拖拉選一段。換位置會自動重剪。',
+    windowTitle: '挑要剪的 1 分鐘',
+    windowHint: '這段比 1 分鐘長，拖拉選一段。換位置會自動重剪。',
     windowFrom: '{a} 到 {b}',
     step2: '一鍵情境',
     step2Hint: '選一個最像的狀況，整條效果鏈會一起換好。之後想自己調也可以。',
@@ -2509,7 +2509,7 @@ const LANGS = {
     saving: '打包中…',
     saved: '存好了，去下載資料夾找它。',
     phone: '手機沒聲音？看看是不是開了靜音。',
-    funnel: '想錄整首歌、存工程或無 30 秒限制？免費下載完整桌機版（Cover Cooker + 全套外掛）',
+    funnel: '想錄整首歌、存工程或無 1 分鐘限制？免費下載完整桌機版（Cover Cooker + 全套外掛）',
     funnelGo: '去下載',
     credit: '蘇白做的，免費開源。',
     source: '原始碼',
@@ -2530,11 +2530,11 @@ const LANGS = {
   },
   en: {
     name: 'EN',
-    title: 'ScissorSound: a 30-second vocal studio in your browser',
-    h1: ['Sing 30 seconds.', 'Mix it', 'your', 'way'],
+    title: 'ScissorSound: a 1-minute vocal studio in your browser',
+    h1: ['Sing 1 minute.', 'Mix it', 'your', 'way'],
     lead: 'Nothing to install, nothing to learn first. Record or drop in a vocal, then line up and tweak nine little scissor workers.',
     srcTitle: 'Start with a vocal',
-    srcHint: 'Up to 30 seconds. WAV, MP3 or M4A. For longer songs you pick a part.',
+    srcHint: 'Up to 1 minute. WAV, MP3 or M4A. For longer songs you pick a part.',
     record: 'Record',
     choose: 'Choose a file',
     demo: 'Use the demo voice',
@@ -2544,7 +2544,7 @@ const LANGS = {
     reading: 'Opening the file…',
     change: 'Use another',
     recTitle: 'Recording',
-    recReady: 'Press start when ready. It stops by itself at 30 seconds.',
+    recReady: 'Press start when ready. It stops by itself at 1 minute.',
     recAsk: 'Your browser will ask to use the microphone. Just press Allow.',
     recStart: 'Start',
     recStop: 'Stop',
@@ -2557,8 +2557,8 @@ const LANGS = {
     recGood: 'Level looks good',
     rawTitle: 'Noise reduction and auto level',
     rawHint: 'Keep it off so your loud and soft parts survive. Turn it on only in a noisy room.',
-    windowTitle: 'Pick 30 seconds',
-    windowHint: 'This is longer than 30 seconds. Drag to pick a part. It re-cuts when you move it.',
+    windowTitle: 'Pick 1 minute',
+    windowHint: 'This is longer than 1 minute. Drag to pick a part. It re-cuts when you move it.',
     windowFrom: '{a} to {b}',
     step2: 'One-tap fixes',
     step2Hint: 'Pick what sounds closest. The whole chain changes at once, and you can still tweak it after.',
@@ -2624,7 +2624,7 @@ const LANGS = {
     saving: 'Wrapping it up…',
     saved: 'Saved. Check your downloads folder.',
     phone: 'No sound on your phone? Check the silent switch.',
-    funnel: 'Want whole songs, saved projects, no 30-second limit? Get the full desktop version free (Cover Cooker + every plug-in).',
+    funnel: 'Want whole songs, saved projects, no 1-minute limit? Get the full desktop version free (Cover Cooker + every plug-in).',
     funnelGo: 'Go to downloads',
     credit: 'Made by Subaiyaya. Free and open source.',
     source: 'Source code',
@@ -2645,11 +2645,11 @@ const LANGS = {
   },
   ja: {
     name: '日本語',
-    title: 'ScissorSound おためし｜ブラウザで30秒ミニスタジオ',
-    h1: ['30秒歌って、', '自分で', 'ミック', 'ス'],
+    title: 'ScissorSound おためし｜ブラウザで1分ミニスタジオ',
+    h1: ['1分歌って、', '自分で', 'ミック', 'ス'],
     lead: 'インストールも、ミックスの知識もいりません。録音するか歌のファイルを入れて、9人のハサミ職人を並べて調整しよう。',
     srcTitle: 'まず歌を入れよう',
-    srcHint: '30秒まで。WAV・MP3・M4A に対応。長い曲は使う部分を選べます。',
+    srcHint: '1分まで。WAV・MP3・M4A に対応。長い曲は使う部分を選べます。',
     record: '録音する',
     choose: 'ファイルを選ぶ',
     demo: 'お試しの歌声',
@@ -2659,7 +2659,7 @@ const LANGS = {
     reading: 'ファイルを開いています…',
     change: '別のにする',
     recTitle: '録音中',
-    recReady: '準備ができたらスタート。30秒で自動的に止まります。',
+    recReady: '準備ができたらスタート。1分で自動的に止まります。',
     recAsk: 'マイクの使用を聞かれたら「許可」を押してください。',
     recStart: 'スタート',
     recStop: '止める',
@@ -2672,8 +2672,8 @@ const LANGS = {
     recGood: 'ちょうどいい音量です',
     rawTitle: 'ノイズ除去と自動音量',
     rawHint: 'ふだんはオフ。歌の強弱がそのまま残ります。うるさい場所だけオンに。',
-    windowTitle: '使う30秒を選ぶ',
-    windowHint: '30秒より長いので、ドラッグで部分を選んでください。動かすと自動でやり直します。',
+    windowTitle: '使う1分を選ぶ',
+    windowHint: '1分より長いので、ドラッグで部分を選んでください。動かすと自動でやり直します。',
     windowFrom: '{a}〜{b}',
     step2: 'ワンタッチ設定',
     step2Hint: 'いちばん近いものを選ぶと、エフェクトの並びがまとめて切り替わります。あとから自分で調整もできます。',
@@ -2728,7 +2728,7 @@ const LANGS = {
     fair: 'どちらも同じ音量にそろえてあります。大きいほうが良く聞こえる錯覚はなし。',
     took: '{a}秒ぶんを{b}秒で処理',
     save: 'WAVで書き出す',
-    exportTitle: 'できた30秒を持ち帰る',
+    exportTitle: 'できた1分を持ち帰る',
     exportInfo: '24-bit WAV・{a} Hz・{b}・{c}秒',
     mono: 'モノラル',
     stereo: 'ステレオ',
@@ -2739,7 +2739,7 @@ const LANGS = {
     saving: '書き出しています…',
     saved: '保存しました。ダウンロードフォルダを見てください。',
     phone: 'スマホで音が出ない？消音モードを確認してください。',
-    funnel: '1曲まるごと録りたい、プロジェクトを保存したい、30秒制限なしがいい？完全版のデスクトップ版を無料でどうぞ（Cover Cooker＋全プラグイン）',
+    funnel: '1曲まるごと録りたい、プロジェクトを保存したい、1分制限なしがいい？完全版のデスクトップ版を無料でどうぞ（Cover Cooker＋全プラグイン）',
     funnelGo: 'ダウンロードへ',
     credit: '蘇白（Subaiyaya）作。無料のオープンソースです。',
     source: 'ソースコード',
@@ -5141,7 +5141,7 @@ return {};
 
 ============================================================
 
-ScissorSound 網頁試用版（30 秒小錄音室）/ web try-it (30-second studio)
+ScissorSound 網頁試用版（1 分鐘小錄音室）/ web try-it (1-minute studio)
 © 2026 蘇白（Subaiyaya）. AGPL-3.0-only. 無擔保 / No warranty.
 原始碼 / Source: https://github.com/Subaiyaya/scissorsound
 

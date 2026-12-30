@@ -2,7 +2,7 @@
 
 **線上版：** https://scissorsoundaudio.com/try/ · [English](#scissorsound-web-try-it)
 
-30 秒小錄音室：用麥克風錄一段（最長 30 秒，時間到自己停）或丟一段歌聲，九款工具（含 Pitch Magnet）自己開關、排順序、轉參數，前後同音量比較，匯出 WAV。
+1 分鐘小錄音室：用麥克風錄一段（最長 1 分鐘，時間到自己停）或丟一段歌聲，九款工具（含 Pitch Magnet）自己開關、排順序、轉參數，前後同音量比較，匯出 WAV。
 `studio/core/` 九款 C++ 核心原封不動，各自編成一個 WebAssembly，用到才編譯，全部包進一個 `index.html`。
 聲音只在瀏覽器裡處理，頁面的 CSP 設了 `connect-src 'none'`，想上傳也傳不出去。麥克風預設關掉降噪、回音消除與自動音量。
 
@@ -54,7 +54,7 @@ node web/page-test.mjs chromium flow                     # 也可換成 edit、f
 
 **Live:** https://scissorsoundaudio.com/try/?lang=en
 
-A 30-second mini studio: record up to 30 seconds from your mic (it stops by itself) or drop in a vocal, then switch, reorder and tweak nine tools including Pitch Magnet, compare at matched loudness and export a WAV.
+A 1-minute mini studio: record up to 1 minute from your mic (it stops by itself) or drop in a vocal, then switch, reorder and tweak nine tools including Pitch Magnet, compare at matched loudness and export a WAV.
 The nine C++ cores from `studio/core/` are compiled unchanged, one WebAssembly module each, compiled on first use and packed into a single `index.html`.
 Audio is processed in your browser only. The page's CSP has `connect-src 'none'`, so it can't upload anything.
 

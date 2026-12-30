@@ -4,7 +4,7 @@ import {tidy} from './tidy.mjs';
 import {TOOLS, ORDER, PRESETS, preset, slots, defaults} from './tools.mjs';
 
 const $ = id => document.getElementById(id);
-const LIMIT = 30, MAX_SECONDS = 480, MAX_BYTES = 300e6, BARS = 480, STAR = {auto: 'push', muffled: 'eq', uneven: 'ride', hissy: 'ess', thin: 'glue', roomy: 'room', dry: 'space', pitchy: 'magnet'};
+const LIMIT = 60, MAX_SECONDS = 480, MAX_BYTES = 300e6, BARS = 480, STAR = {auto: 'push', muffled: 'eq', uneven: 'ride', hissy: 'ess', thin: 'glue', roomy: 'room', dry: 'space', pitchy: 'magnet'};
 const art = id => $('art-' + id).innerHTML.trim();
 const binary = id => Uint8Array.from(atob($(id).textContent), c => c.charCodeAt(0));
 const fmt = (s, ...v) => s.replace(/\{([a-c])\}/g, (_, k) => v['abc'.indexOf(k)]);
@@ -163,7 +163,7 @@ function build() {
 function changedChain() { scene = null; for (const b of $('scenes').children) b.setAttribute('aria-pressed', false); render(); }
 
 /* 畫面狀態全部從這裡決定 */
-const clock = (s, tenths) => `${Math.floor(s / 60)}:${(tenths ? (s % 60).toFixed(1).padStart(4, '0') : String(Math.floor(s % 60)).padStart(2, '0'))}`;
+const clock = (s, tenths) => (tenths && (s = Math.round(s * 10) / 10), `${Math.floor(s / 60)}:${(tenths ? (s % 60).toFixed(1).padStart(4, '0') : String(Math.floor(s % 60)).padStart(2, '0'))}`);
 function paint() {
   const t = T(), recording = !!rec;
   $('empty').hidden = !!song || recording;
@@ -275,7 +275,7 @@ addEventListener('drop', e => {
   if (f) open(f, f.name);
 });
 
-/* 長檔案：挑 30 秒 */
+/* 長檔案：挑 1 分鐘 */
 const clipSeconds = () => Math.min(LIMIT, song.buffer.duration);
 function overview() {
   const c = $('overview'), r = devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight, b = song.buffer;
@@ -303,7 +303,7 @@ $('from').oninput = () => {
   paint(); render();
 };
 
-/* 錄音：只在這一頁處理，最多 30 秒，時間到自己停 */
+/* 錄音：只在這一頁處理，最多 1 分鐘，時間到自己停 */
 const recNow = () => rec?.frames / (rec?.rate || 48000) || 0;
 function paintRec() {
   const t = T(), s = Math.min(LIMIT, recNow());
@@ -363,10 +363,10 @@ async function startRec() {
       for (let i = 0; i < n; ++i) { const v = Math.abs(x[i]); if (v > peak) peak = v; }
       mine.chunks.push(x.slice(0, n)); mine.frames += n;
       mine.level = Math.max(peak, mine.level * .85); mine.hold = Math.max(peak, mine.hold * .97); mine.peak = Math.max(mine.peak ?? 0, peak);
-      if (mine.frames >= mine.limit) finishRec(); // 樣本數鎖：正好 30.0 秒，多的樣本直接丟掉
+      if (mine.frames >= mine.limit) finishRec(); // 樣本數鎖：正好 60.0 秒，多的樣本直接丟掉
     };
     source.connect(tap); tap.connect(mute); mute.connect(ctx.destination);
-    // 時鐘鎖：就算手機切到背景、音框停送，30.5 秒一到也一定收尾、放掉麥克風。
+    // 時鐘鎖：就算手機切到背景、音框停送，60.5 秒一到也一定收尾、放掉麥克風。
     mine.timer = setTimeout(() => { if (mine === rec && mine.phase === 'live') finishRec(); }, (LIMIT + .5) * 1000);
   } catch {
     return mine === rec ? failRec('nomic') : undefined;

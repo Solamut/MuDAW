@@ -1,4 +1,4 @@
-ScissorSound 網頁試用版（30 秒小錄音室）/ web try-it (30-second studio)
+ScissorSound 網頁試用版（1 分鐘小錄音室）/ web try-it (1-minute studio)
 © 2026 蘇白（Subaiyaya）. AGPL-3.0-only. 無擔保 / No warranty.
 原始碼 / Source: https://github.com/Subaiyaya/scissorsound
 
