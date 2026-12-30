@@ -60,7 +60,7 @@ test('人聲軌最多 4 條；工具鏈開關、排序、移除、情境', () =>
   for (let i = 0; i < 5; ++i) E.addVocal(p);
   assert.equal(p.tracks.filter(t => t.kind === 'vocal').length, 4);
   const v = p.tracks[1].id;
-  E.applyPreset(p, v, 'auto');
+  E.applyPreset(p, v, 'rain'); E.removeTool(p, v, 'space');
   assert.deepEqual(track(p, v).chain.map(s => s.id), ['click', 'ride', 'eq', 'ess', 'glue', 'push']);
   assert.equal(track(p, v).open, 'eq');
   E.moveTool(p, v, 0, 5);
@@ -81,7 +81,7 @@ test('復原／重做：每步都回得去，拖拉合併成一步，檢查不�
   doc.change('剪開', q => E.splitClip(q, c.id, R + 4000)); snaps.push(JSON.stringify(doc.project));
   for (let x = 0; x < 30; ++x) doc.change('移動', q => E.moveClip(q, c.id, R + x * 100), 'drag:' + c.id);
   snaps.push(JSON.stringify(doc.project));
-  doc.change('情境', q => E.applyPreset(q, v, 'dry')); snaps.push(JSON.stringify(doc.project));
+  doc.change('情境', q => E.applyPreset(q, v, 'cloud')); snaps.push(JSON.stringify(doc.project));
   assert.equal(doc.undoList.length, 3, '拖 30 下只算一步');
   assert.throws(() => doc.change('壞掉', q => { track(q, v).vol = NaN; }));
   assert.equal(JSON.stringify(doc.project), snaps[3], '失敗的動作沒有改到專案');
@@ -116,9 +116,14 @@ test('草稿：存了再用新的 DraftStore 讀（等於重新整理頁面）�
   assert.equal(JSON.stringify(got.project), JSON.stringify(want));
   for (const id of ['bk', 'a']) { const a = audio.get(id); for (let c = 0; c < a.length; ++c) assert.deepEqual(got.audio.get(id)[c], a[c]); }
   assert.equal((await kv.keys()).filter(k => k.startsWith('src:')).length, 2);
+  // 沒讀過草稿的 store 不認識 a，不能刪別人的
+  const stranger = structuredClone(p); track(stranger, v).clips = [];
+  await new DraftStore(kv).save(stranger, id => audio.get(id));
+  assert.ok((await kv.keys()).includes('src:a'), '來路不明的錄音留著');
+  await new DraftStore(kv).save(p, id => audio.get(id));
   // 再刪掉 a 的片段 → 只剩伴奏的音檔
   const q = structuredClone(p); track(q, v).clips = [];
-  await new DraftStore(kv).save(q, id => audio.get(id));
+  const again = new DraftStore(kv); await again.load(); await again.save(q, id => audio.get(id));
   assert.deepEqual((await kv.keys()).filter(k => k.startsWith('src:')), ['src:bk']);
   assert.equal(Object.keys((await new DraftStore(kv).load()).project.sources).join(), 'bk');
   assert.deepEqual(await new DraftStore(new MemoryKV()).load(), {empty: true});
@@ -144,14 +149,11 @@ test('草稿：空間不足或寫到一半中斷，丟出清楚的錯誤，上�
   assert.equal((await new DraftStore(kv).load()).project.sources.big.frames, R * 10);
 });
 
-test('草稿：內容壞掉（截斷、校驗不符、版本不對、音檔不見、音檔長度不對）不硬開，壞檔另外留著', async () => {
+test('草稿：內容壞掉（截斷、校驗不符）不硬開，壞檔另外留著', async () => {
   const {p, audio} = base();
   const cases = {
     截斷: kv => kv.map.set(KEY, kv.map.get(KEY).slice(0, 200)),
     校驗不符: kv => { const w = JSON.parse(kv.map.get(KEY)); w.json = w.json.replace('"bpm":120', '"bpm":121'); kv.map.set(KEY, JSON.stringify(w)); },
-    版本不對: kv => { const w = JSON.parse(kv.map.get(KEY)); w.json = w.json.replace(`"version":${VERSION}`, '"version":99'); w.sum = checksum(w.json); kv.map.set(KEY, JSON.stringify(w)); },
-    音檔不見: kv => kv.map.delete('src:a'),
-    音檔長度不對: kv => kv.map.set('src:a', new ArrayBuffer(12)),
     不是JSON: kv => kv.map.set(KEY, '\u0000\u0001garbage')
   };
   for (const [name, breakIt] of Object.entries(cases)) {

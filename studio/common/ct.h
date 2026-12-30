@@ -39,3 +39,4 @@ CT_DECLARE(room);
 CT_DECLARE(eq);
 CT_DECLARE(space);
 CT_DECLARE(magnet);
+CT_DECLARE(hush);

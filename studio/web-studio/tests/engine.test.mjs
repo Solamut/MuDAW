@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {voice} from '../../web/signal.mjs';
 import {Chain, Loudness, CHUNK, inputGain} from '../../web/app/engine.mjs';
 import {tidy} from '../../web/app/tidy.mjs';
-import {ORDER, defaults} from '../../web/app/tools.mjs';
+import {ORDER, defaults} from '../src/core/tools.mjs';
 import {modules, nodeRenderer, sink, same} from './helpers.mjs';
 import {renderChain} from '../src/core/render.mjs';
 import {assemble, fadeFrames} from '../src/core/timeline.mjs';
@@ -57,8 +57,8 @@ async function reference(x, slots) {
 }
 
 test('每軌套鏈的結果和現有引擎逐樣本相同（不放寬標準），錶頭有讀到真的數字', async () => {
-  const custom = ['push', 'space', 'magnet', 'eq', 'click', 'glue', 'room', 'ess', 'ride'].map(id => ({id, set: defaults(id)}));
-  for (const [label, channels, slots] of [['auto 單聲道', 1, activeSlots({chain: presetChain('auto')})], ['九款亂序 立體聲', 2, custom], ['pitchy 單聲道', 1, activeSlots({chain: presetChain('pitchy')})]]) {
+  const custom = ['push', 'space', 'magnet', 'eq', 'click', 'glue', 'room', 'ess', 'ride', 'hush'].map(id => ({id, set: defaults(id)}));
+  for (const [label, channels, slots] of [['calm 單聲道', 1, activeSlots({chain: presetChain('calm')})], ['十款亂序 立體聲', 2, custom], ['pitchy 單聲道', 1, activeSlots({chain: presetChain('pitchy')})]]) {
     const x = voice(RATE, channels, 6), want = await reference(x, slots);
     const got = await renderChain({modules, rate: RATE, audio: x.map(v => v.slice()), slots});
     for (let c = 0; c < channels; ++c) assert.equal(same(got.audio[c], want[c]), '', label);
@@ -105,8 +105,8 @@ function song() {
   addClip(p, vocals[0].id, 'v1', 24000 + 37);
   addClip(p, vocals[1].id, 'v2', 96001);
   addClip(p, vocals[2].id, 'v3', 50000);
-  vocals[0].chain = presetChain('auto');
-  vocals[1].chain = presetChain('dry'); // 有 Space Inflater，變成立體聲
+  vocals[0].chain = presetChain('muffled');
+  vocals[1].chain = presetChain('cloud'); // 有 Space Inflater，變成立體聲
   Object.assign(vocals[1], {vol: -3, pan: -.4});
   Object.assign(vocals[2], {vol: 2, pan: .7, mute: true});
   Object.assign(p.tracks[0], {vol: -2, pan: .2});
@@ -198,7 +198,7 @@ test('復原不會弄丟聲音：刪掉片段、清掉沒用的音檔、再復�
   const original = e.result(id).audio[0].slice();
   const clip = track(doc.project, id).clips[0].id;
   doc.change('刪除', q => deleteClip(q, clip));
-  doc.change('換情境', q => { track(q, id).chain = presetChain('thin'); });
+  doc.change('換情境', q => { track(q, id).chain = presetChain('rain'); });
   e.dropUnused(doc.referenced());
   assert.ok(e.sources.has('v1'), '復原還用得到，不能丟');
   await e.sync(doc.project);

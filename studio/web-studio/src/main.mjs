@@ -2,7 +2,7 @@
 // 進入點：把網頁裡打包好的 WASM、背景程式交給瀏覽器平台，再開錄音室。桌機版會有自己的進入點。
 import {browserPlatform} from './platform/browser.mjs';
 import {startStudio} from './ui/app.mjs';
-import {ORDER} from '../../web/app/tools.mjs';
+import {ORDER} from './core/tools.mjs';
 
 const text = id => document.getElementById(id).textContent;
 const bytes = id => Uint8Array.from(atob(text(id).trim()), c => c.charCodeAt(0));
@@ -17,7 +17,7 @@ if (q.has('mute')) test.gain = 0;
 const platform = browserPlatform({wasm, code: {worker: text('code-worker'), mixer: text('code-mixer'), recorder: text('code-recorder')}, test});
 const nav = (navigator.languages ?? [navigator.language]).map(s => s.toLowerCase());
 const lang = q.get('lang') ?? (nav.find(s => s.startsWith('ja')) ? 'ja' : nav.find(s => s.startsWith('zh')) ? 'zh-TW' : nav.find(s => s.startsWith('en')) ? 'en' : 'zh-TW');
-startStudio(platform, {art, eqModule: wasm.eq, lang}).then(s => { window.__studio = s; }, e => {
+startStudio(platform, {art, eqModule: wasm.eq, legal: document.getElementById('legal').content.textContent.trim(), lang}).then(s => { window.__studio = s; }, e => {
   document.body.insertAdjacentHTML('beforeend', `<p class="fatal" role="alert">${String(e?.message ?? e).replace(/</g, '&lt;')}</p>`);
   console.error(e);
 });

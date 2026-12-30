@@ -63,7 +63,8 @@ export class Engine {
     return new Promise(r => this.waiting.push({id, r}));
   }
   release() {
-    if (!this.waiting.length) { --this.active; return; }
+    // 失敗後 parallel 會降為 1：名額太多時先還掉，不往下傳。
+    if (!this.waiting.length || this.active > this.parallel) { --this.active; return; }
     let i = this.waiting.findIndex(w => w.id === this.focus?.track);
     if (i < 0) i = 0;
     this.waiting.splice(i, 1)[0].r();
@@ -77,7 +78,7 @@ export class Engine {
   sync(p) {
     const waits = [];
     const live = new Set(p.tracks.map(t => t.id));
-    for (const id of [...this.current.keys()]) if (!live.has(id)) { this.current.delete(id); this.cache.delete(id); this.jobs.delete(id); this.sink.remove(id); this.renderer.forget?.(id); }
+    for (const id of new Set([...this.current.keys(), ...this.jobs.keys(), ...this.cache.keys()])) if (!live.has(id)) { this.current.delete(id); this.cache.delete(id); this.jobs.delete(id); this.sink.remove(id); this.renderer.forget?.(id); }
     for (const t of p.tracks) waits.push(this.syncTrack(t, p));
     return Promise.all(waits);
   }
@@ -112,13 +113,21 @@ export class Engine {
         // 沒開工具、只有一段從頭到尾沒剪過的音檔（常見的伴奏）：直接用音檔本身，不另外複製一份。
         const c0 = t.clips[0], src = c0 && this.sources.get(c0.source);
         const whole = !this.sink.owns && !slots.length && t.clips.length === 1 && c0.at === 0 && c0.offset === 0 && src && c0.length === src[0].length && frames === c0.length && src.length === channels;
-        const audio = whole ? [...src] : assemble(t.clips, Object.fromEntries(t.clips.map(c => [c.source, this.sources.get(c.source)])), p.sources, frames, channels, p.rate);
+        const dry = () => whole ? [...src] : assemble(t.clips, Object.fromEntries(t.clips.map(c => [c.source, this.sources.get(c.source)])), p.sources, frames, channels, p.rate);
         const f = this.focus;
         const preview = focused && oldKey && f && f.to > f.from ? {t0: f.from, t1: f.to} : null;
-        const result = await this.renderer.render({track: t.id, key, rate: p.rate, audio, slots, input, keepAt, preview, stale,
+        const attempt = (audio, keepAt, preview) => this.renderer.render({track: t.id, key, rate: p.rate, audio, slots, input, keepAt, preview, stale,
           // 預覽：只有播放頭附近是新的，其他地方還是上一版。畫面一定標示「預覽」。
           onPreview: patch => { if (stale()) return; job.previewed = true; this.sink.setPatch?.(t.id, patch); this.onState(t.id, this.status(t.id)); },
           progress: v => { job.progress = v; this.onState(t.id, this.status(t.id)); }});
+        let result;
+        try { result = await attempt(dry(), keepAt, preview); } catch (e) {
+          if (e?.cancelled || stale()) throw e;
+          // 多半是記憶體不夠或背景執行緒掛了：收掉它、之後一次只算一軌，從乾聲重來一次。
+          this.parallel = 1;
+          this.renderer.drop?.(t.id);
+          result = await attempt(dry(), -1, null);
+        }
         if (stale()) return;
         const keep = focused ? KEEP_FOCUS : KEEP_OTHER;
         result.frames = result.audio[0].length; result.channels = result.audio.length;
@@ -128,7 +137,7 @@ export class Engine {
         this.jobs.delete(t.id);
         this.show(t.id, key, result, keep);
       } catch (e) {
-        if (!e?.cancelled) { if (this.jobs.get(t.id) === job) this.jobs.delete(t.id); this.onState(t.id, {busy: false, error: String(e?.message ?? e)}); throw e; }
+        if (!e?.cancelled) { if (this.jobs.get(t.id) === job) this.jobs.delete(t.id); this.onState(t.id, {busy: false, error: String(e?.message ?? e)}); throw Object.assign(e instanceof Error ? e : new Error(String(e)), {track: t.id}); }
       } finally { this.release(); }
     })();
     return job.promise;
@@ -150,7 +159,8 @@ export class Engine {
   exportFrames(p) { return Math.max(projectFrames(p), ...p.tracks.map(t => this.result(t.id)?.frames ?? 0)); }
   // onChunk(L, R, at)：給了就一段一段交出去、不留整首（省記憶體，直接寫成 WAV）；沒給就回傳整首 L、R。
   async exportMix(p, {chunk = 65536, progress = () => {}, stale = () => false, onChunk = null} = {}) {
-    for (;;) { await this.sync(p); if (p.tracks.every(t => this.current.get(t.id) === trackKey(t, p))) break; }
+    for (;;) { if (stale()) return null; await this.sync(p); if (p.tracks.every(t => this.current.get(t.id) === trackKey(t, p))) break; }
+    if (stale()) return null;
     const frames = this.exportFrames(p);
     // 成品在混音器那邊：請它用同一個 Mixer 一段一段混好送回來（數字和這裡混完全一樣）。
     if (this.sink.owns) {

@@ -3,7 +3,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {voice} from '../../web/signal.mjs';
-import {defaults} from '../../web/app/tools.mjs';
+import {defaults} from '../src/core/tools.mjs';
 import {modules, nodeRenderer, sink, same} from './helpers.mjs';
 import {renderChain, TrackRenderer} from '../src/core/render.mjs';
 import {Engine, activeSlots} from '../src/core/engine.mjs';
@@ -90,7 +90,7 @@ function song() {
   const p = emptyProject('t'), v = p.tracks[1], audio = {bk: voice(R, 2, 20).map(x => x.map(s => s * .4)), v1: voice(R, 1, 18)};
   for (const [id, a] of Object.entries(audio)) addSource(p, id, {frames: a[0].length, channels: a.length});
   addClip(p, 'backing', 'bk', 0); addClip(p, v.id, 'v1', 12000);
-  v.chain = presetChain('auto');
+  v.chain = presetChain('muffled');
   return {p, v, audio};
 }
 
@@ -128,7 +128,7 @@ test('引擎：同時最多算 parallel 軌，正在編輯的軌插隊', async (
   for (const [id, a] of Object.entries(audio)) e.addSource(id, a);
   const q = structuredClone(p);
   for (let k = 0; k < 3; ++k) { const t = {...structuredClone(q.tracks[1]), id: 'x' + k}; q.tracks.push(t); }
-  q.tracks[0].chain = presetChain('auto');
+  q.tracks[0].chain = presetChain('muffled');
   e.setFocus({track: 'x2', from: 0, to: R});
   await e.sync(q);
   assert.equal(r.maxRunning, 1);

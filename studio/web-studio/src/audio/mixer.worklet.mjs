@@ -29,7 +29,9 @@ class MixerProcessor extends AudioWorkletProcessor {
     }
     else if (m.type === 'export') {
       // 匯出：另一個 Mixer、同樣的聲音與參數，從頭一段一段混（每次只混一段，聲卡執行緒不會被卡住太久）。
-      if (m.from === 0) { this.ex = new Mixer(sampleRate); for (const [id, t] of this.mixer.tracks) if (t.data) this.ex.setAudio(id, t.data); this.ex.setParams(m.tracks, m.limiter); }
+      // 認序號：取消後重按時，舊的那次不能混進新的。
+      if (m.from === 0) { this.exSerial = m.serial; this.ex = new Mixer(sampleRate); for (const [id, t] of this.mixer.tracks) if (t.data) this.ex.setAudio(id, t.data); this.ex.setParams(m.tracks, m.limiter); }
+      if (!this.ex || this.exSerial !== m.serial) return;
       const L = new Float32Array(m.n), R = new Float32Array(m.n);
       this.ex.process(L, R, m.from, m.n);
       const ex = this.ex;
@@ -56,7 +58,7 @@ class MixerProcessor extends AudioWorkletProcessor {
       const pos = this.start + (currentFrame - this.ctx0);
       this.pos = pos;
       this.mixer.process(L, R, pos, n);
-      if (this.metro.on && pos + n > this.metroFrom && pos < this.metroTo) metronome(L, R, pos, n, this.metro.bpm, sampleRate, this.metro.perBar, this.metro.level);
+      if (this.metro.on && pos + n > this.metroFrom && pos < this.metroTo) metronome(L, R, pos, n, this.metro.bpm, sampleRate, this.metro.perBar, this.metro.level, this.metro.kind);
       for (const [id, t] of this.mixer.tracks) this.hold[id] = Math.max(this.hold[id] ?? 0, t.peak);
       this.peakL = Math.max(this.peakL, this.mixer.peakL); this.peakR = Math.max(this.peakR, this.mixer.peakR);
       if (pos + n >= this.end) { this.playing = false; this.port.postMessage({type: 'ended', pos: this.end}); }

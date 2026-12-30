@@ -167,5 +167,19 @@
         "formant": -3
       }
     }
+  },
+  "hush": {
+    "預設": {},
+    "加強": {
+      "set": {
+        "amount": 30,
+        "protect": 0,
+        "level": -30
+      },
+      "mid": {
+        "amount": 8,
+        "protect": 100
+      }
+    }
   }
 }

@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// 九款工具面板裡的大圖。每款都畫：真的錶頭資料（從這軌實際處理時記下來的，跟著播放頭走）＋可以拖的點。
+// 工具面板裡的大圖。每款都畫：真的錶頭資料（從這軌實際處理時記下來的，跟著播放頭走）＋可以拖的點。
 // 圖只認 ctx：{values, band, series(k) → (frame) → 數值或 null, frame, rate, curve, text, on}，不碰瀏覽器以外的東西。
-const INK = '#191815', RED = '#C32B20', YEL = '#FFD045', MINT = 'rgba(156,220,200,.42)', GRID = 'rgba(25,24,21,.12)', SOFT = 'rgba(25,24,21,.55)';
+const INK = '#193f46', RED = '#b3403a', YEL = '#ecca88', MINT = 'rgba(127,196,196,.38)', GRID = 'rgba(25,63,70,.13)', SOFT = 'rgba(25,63,70,.78)';
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const BACK = 3.5, AHEAD = .5; // 圖上顯示播放頭前 3.5 秒到後 0.5 秒
 
 function frame(g, w, h) {
   g.clearRect(0, 0, w, h);
-  g.font = '700 10px "SS Sans Latin", sans-serif';
+  g.font = '600 12px system-ui, sans-serif';
   g.lineWidth = 1;
 }
 function hline(g, w, y, color = GRID, dash = []) { g.strokeStyle = color; g.setLineDash(dash); g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); g.setLineDash([]); }
@@ -35,11 +35,11 @@ function trace(g, ctx, w, k, toY, color, width = 2, fill = null) {
   g.lineWidth = 1;
   return any;
 }
-function playhead(g, w, h) { const x = w * BACK / (BACK + AHEAD); g.strokeStyle = 'rgba(195,43,32,.55)'; g.setLineDash([3, 3]); g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); g.setLineDash([]); }
+function playhead(g, w, h) { const x = w * BACK / (BACK + AHEAD); g.strokeStyle = 'rgba(179,64,58,.55)'; g.setLineDash([3, 3]); g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); g.setLineDash([]); }
 function dot(g, x, y, active, text = '') {
   g.beginPath(); g.arc(x, y, active ? 9 : 7, 0, Math.PI * 2);
   g.fillStyle = active ? RED : YEL; g.fill(); g.lineWidth = 2; g.strokeStyle = INK; g.stroke(); g.lineWidth = 1;
-  if (text) { g.fillStyle = active ? '#fff' : INK; g.font = '900 10px "SS Sans Latin", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, x, y + .5); g.font = '700 10px "SS Sans Latin", sans-serif'; }
+  if (text) { g.fillStyle = active ? '#fff' : INK; g.font = '700 12px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, x, y + .5); g.font = '600 12px system-ui, sans-serif'; }
 }
 const at = (ctx, k) => { const f = ctx.series(k); return f ? f(ctx.frame) : null; };
 const fmt = (v, d = 1) => v === null || !Number.isFinite(v) ? '—' : v.toFixed(d);
@@ -54,7 +54,7 @@ function reductionBars(g, ctx, w, h, k, scale) {
   const f = ctx.series(k);
   if (!f) return;
   const span = (BACK + AHEAD) * ctx.rate, start = ctx.frame - BACK * ctx.rate;
-  g.fillStyle = 'rgba(195,43,32,.55)';
+  g.fillStyle = 'rgba(179,64,58,.55)';
   for (let x = 0; x < w; x += 3) { const v = f(start + x / w * span); if (v !== null && Number.isFinite(v) && Math.abs(v) > .05) g.fillRect(x, 0, 2, Math.min(h * .6, Math.abs(v) * scale)); }
 }
 
@@ -66,7 +66,7 @@ export const GRAPHS = {
       frame(g, w, h);
       const a = this.axes(w, h);
       for (const f of [80, 300, 1000, 3600, 10000]) { const x = a.fx(f); g.strokeStyle = GRID; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); label(g, f >= 1000 ? `${f / 1000}k` : `${f}`, x + 3, h - 5); }
-      hline(g, w, h / 2, 'rgba(25,24,21,.28)', [4, 4]);
+      hline(g, w, h / 2, 'rgba(25,63,70,.28)', [4, 4]);
       if (ctx.curve) {
         g.beginPath(); g.moveTo(0, h / 2);
         for (const p of ctx.curve) g.lineTo(a.fx(p.f), a.dy(clamp(p.db, -20, 20)));
@@ -110,19 +110,19 @@ export const GRAPHS = {
         }
       }
       const toY = m => h - 10 - (m - lo) / (hi - lo) * (h - 24);
-      for (let m = Math.ceil(lo); m <= hi; ++m) { const black = [1, 3, 6, 8, 10].includes(m % 12); g.fillStyle = black ? 'rgba(25,24,21,.06)' : 'transparent'; g.fillRect(0, toY(m + .5), w * .76, toY(m - .5) - toY(m + .5)); if (m % 12 === ctx.values.root % 12) label(g, noteName(m), 4, toY(m) + 4); }
+      for (let m = Math.ceil(lo); m <= hi; ++m) { const black = [1, 3, 6, 8, 10].includes(m % 12); g.fillStyle = black ? 'rgba(25,63,70,.06)' : 'transparent'; g.fillRect(0, toY(m + .5), w * .76, toY(m - .5) - toY(m + .5)); if (m % 12 === ctx.values.root % 12) label(g, noteName(m), 4, toY(m) + 4); }
       const sung = ctx.series(5), pulled = ctx.series(6);
       g.save(); g.beginPath(); g.rect(0, 0, w * .76, h); g.clip();
       const sx = w * .76;
-      const out = pitchTrace(g, ctx, sx, h, 5, lo, hi, toY, 'rgba(25,24,21,.45)', 3) + pitchTrace(g, ctx, sx, h, 6, lo, hi, toY, RED, 2.5);
+      const out = pitchTrace(g, ctx, sx, h, 5, lo, hi, toY, 'rgba(25,63,70,.45)', 3) + pitchTrace(g, ctx, sx, h, 6, lo, hi, toY, RED, 2.5);
       playhead(g, sx, h);
       g.restore();
-      label(g, `● ${ctx.text.sung}`, 8, 14, 'rgba(25,24,21,.6)'); label(g, `● ${ctx.text.pulled}`, 64, 14, RED);
+      label(g, `● ${ctx.text.sung}`, 8, 14, 'rgba(25,63,70,.6)'); label(g, `● ${ctx.text.pulled}`, 64, 14, RED);
       if (out) label(g, `▲▼ ${ctx.text.outOfRange}`, 128, 14, SOFT);
       if (!sung && !pulled) label(g, ctx.text.noData, sx / 2, h / 2, SOFT, 'center');
       // 右邊：吸回去的樣子。橫軸是速度（越右越慢），縱軸是保留滑音。
       const bx = w * .79, bw = w * .2, by = 18, bh = h - 36;
-      g.strokeStyle = 'rgba(25,24,21,.35)'; g.strokeRect(bx, by, bw, bh);
+      g.strokeStyle = 'rgba(25,63,70,.35)'; g.strokeRect(bx, by, bw, bh);
       const sp = ctx.values.speed / 200, el = ctx.values.elastic / 100; // 示意：速度越慢越晚吸到，保留滑音越多吸得越少
       g.strokeStyle = INK; g.lineWidth = 2; g.beginPath();
       for (let i = 0; i <= 40; ++i) { const u = i / 40, tau = .02 + sp * .5, y = Math.exp(-u / tau); const yy = by + bh * .15 + (1 - y * (1 - el * .6)) * bh * .7; (i ? g.lineTo : g.moveTo).call(g, bx + u * bw, yy); }
@@ -141,9 +141,9 @@ export const GRAPHS = {
     draw(g, w, h, ctx) {
       frame(g, w, h);
       const ax = dbAxis(h, -60, 0), v = ctx.values;
-      g.fillStyle = 'rgba(255,208,69,.28)'; g.fillRect(0, ax.toY(v.target + v.range), w, ax.toY(v.target - v.range) - ax.toY(v.target + v.range));
+      g.fillStyle = 'rgba(236,202,136,.28)'; g.fillRect(0, ax.toY(v.target + v.range), w, ax.toY(v.target - v.range) - ax.toY(v.target + v.range));
       dbGrid(g, w, h, ax, [-48, -36, -24, -12]);
-      trace(g, ctx, w, 0, ax.toY, 'rgba(25,24,21,.35)', 2);
+      trace(g, ctx, w, 0, ax.toY, 'rgba(25,63,70,.35)', 2);
       trace(g, ctx, w, 1, ax.toY, INK, 2.5);
       hline(g, w, ax.toY(v.target), RED, [6, 4]);
       label(g, `${ctx.text.target} ${v.target} dB`, w - 58, ax.toY(v.target) - 5, RED, 'right');
@@ -163,7 +163,7 @@ export const GRAPHS = {
       const ax = dbAxis(h, -60, 0);
       dbGrid(g, w, h, ax, [-48, -36, -24, -12]);
       reductionBars(g, ctx, w, h, 2, 8);
-      trace(g, ctx, w, 0, ax.toY, 'rgba(25,24,21,.4)', 2);
+      trace(g, ctx, w, 0, ax.toY, 'rgba(25,63,70,.4)', 2);
       trace(g, ctx, w, 1, ax.toY, INK, 2.5);
       hline(g, w, ax.toY(ctx.values.threshold), RED, [6, 4]);
       label(g, `${ctx.text.threshold} ${ctx.values.threshold} dB`, w - 58, ax.toY(ctx.values.threshold) - 5, RED, 'right');
@@ -178,7 +178,7 @@ export const GRAPHS = {
       frame(g, w, h);
       const ax = dbAxis(h, -60, 0), y = 10 + ctx.values.amount * 8;
       dbGrid(g, w, h, ax, [-48, -36, -24]);
-      trace(g, ctx, w, 0, ax.toY, 'rgba(25,24,21,.4)', 2);
+      trace(g, ctx, w, 0, ax.toY, 'rgba(25,63,70,.4)', 2);
       reductionBars(g, ctx, w, h, 2, 8);
       hline(g, w, y, RED, [6, 4]);
       label(g, `${ctx.text.amount} ≤ ${ctx.values.amount} dB`, w - 58, y + 14, RED, 'right');
@@ -194,7 +194,7 @@ export const GRAPHS = {
       const ax = dbAxis(h, -36, 3);
       dbGrid(g, w, h, ax, [-30, -20, -10, 0]);
       reductionBars(g, ctx, w, h, 2, 10);
-      trace(g, ctx, w, 1, ax.toY, 'rgba(25,24,21,.45)', 2);
+      trace(g, ctx, w, 1, ax.toY, 'rgba(25,63,70,.45)', 2);
       trace(g, ctx, w, 4, ax.toY, INK, 2.5);
       hline(g, w, ax.toY(ctx.values.ceiling), RED, [6, 4]);
       label(g, `${ctx.text.ceiling} ${ctx.values.ceiling} dBTP`, w - 58, ax.toY(ctx.values.ceiling) + 14, RED, 'right');
@@ -203,6 +203,7 @@ export const GRAPHS = {
     },
     handles(w, h, ctx) { const ax = dbAxis(h, -36, 3); return [{x: w - 40, y: ax.toY(ctx.values.ceiling), drag: (x, y) => ({ceiling: Math.round(clamp(ax.fromY(y), -12, 0) * 10) / 10})}]; }
   },
+  hush: hushGraph(),
   click: amountGraph('repair', 100),
   room: amountGraph('amount', 100),
   space: {
@@ -219,9 +220,9 @@ export const GRAPHS = {
       g.lineTo(fx(span), bottom); g.closePath(); g.fillStyle = MINT; g.fill(); g.strokeStyle = INK; g.lineWidth = 2; g.stroke(); g.lineWidth = 1;
       // 右邊：這一刻真的出去多大聲（核心錶頭）。
       const ax = dbAxis(h, -60, 0), bx = w * .84, bw = w * .12;
-      g.strokeStyle = 'rgba(25,24,21,.35)'; g.strokeRect(bx, ax.toY(0), bw, ax.toY(-60) - ax.toY(0));
+      g.strokeStyle = 'rgba(25,63,70,.35)'; g.strokeRect(bx, ax.toY(0), bw, ax.toY(-60) - ax.toY(0));
       const lin = at(ctx, 0), lout = at(ctx, 1);
-      if (lin !== null) { g.fillStyle = 'rgba(25,24,21,.3)'; g.fillRect(bx + 3, ax.toY(lin), bw / 2 - 4, ax.toY(-60) - ax.toY(lin)); }
+      if (lin !== null) { g.fillStyle = 'rgba(25,63,70,.3)'; g.fillRect(bx + 3, ax.toY(lin), bw / 2 - 4, ax.toY(-60) - ax.toY(lin)); }
       if (lout !== null) { g.fillStyle = RED; g.fillRect(bx + bw / 2 + 1, ax.toY(lout), bw / 2 - 4, ax.toY(-60) - ax.toY(lout)); }
       label(g, ctx.text.input, bx + 2, h - 5); label(g, ctx.text.output, bx + bw / 2 + 2, h - 5);
       for (const hd of this.handles(w, h, ctx)) dot(g, hd.x, hd.y, hd.main);
@@ -260,7 +261,7 @@ function pitchTrace(g, ctx, w, h, k, lo, hi, toY, color, width) {
   return outside;
 }
 
-// Click Zapper、Room Shaver：左邊是進來與出去的音量線，紅色是這一刻拿掉了多少；右邊直立的點是強度。
+// 去口水音、去回音：左邊是進來與出去的音量線，紅色是這一刻拿掉了多少；右邊直立的點是強度。
 function amountGraph(key, max) {
   return {
     tag: ctx => `${ctx.text.reduction} ${fmt(Math.abs(at(ctx, 2) ?? NaN))} dB`,
@@ -270,7 +271,7 @@ function amountGraph(key, max) {
       g.save(); g.beginPath(); g.rect(0, 0, gw, h); g.clip();
       dbGrid(g, gw, h, ax, [-48, -36, -24, -12]);
       reductionBars(g, ctx, gw, h, 2, 6);
-      trace(g, ctx, gw, 0, ax.toY, 'rgba(25,24,21,.4)', 2);
+      trace(g, ctx, gw, 0, ax.toY, 'rgba(25,63,70,.4)', 2);
       trace(g, ctx, gw, 1, ax.toY, INK, 2.5);
       playhead(g, gw, h);
       g.restore();
@@ -282,6 +283,29 @@ function amountGraph(key, max) {
     handles(w, h, ctx) {
       const x = w * .92, top = 18, bottom = h - 18;
       return [{x, y: bottom - ctx.values[key] / max * (bottom - top), drag: (_, y) => ({[key]: Math.round(clamp((bottom - y) / (bottom - top), 0, 1) * max * 10) / 10})}];
+    }
+  };
+}
+
+// 鎮水降噪：灰線是進來多大聲，虛線是估到的底噪，紅色是這一刻壓掉多少；右邊直立的點是最多降多少。
+function hushGraph() {
+  const base = amountGraph('amount', 30);
+  return {...base,
+    tag: ctx => `${ctx.text.noiseFloor} ${fmt(at(ctx, 1), 0)} dB・${ctx.text.reduction} ${fmt(at(ctx, 2))} dB`,
+    draw(g, w, h, ctx) {
+      frame(g, w, h);
+      const ax = dbAxis(h, -90, 12), gw = w * .84;
+      g.save(); g.beginPath(); g.rect(0, 0, gw, h); g.clip();
+      dbGrid(g, gw, h, ax, [-75, -60, -45, -30, -15]);
+      reductionBars(g, ctx, gw, h, 2, 3);
+      trace(g, ctx, gw, 0, ax.toY, 'rgba(25,63,70,.5)', 2);
+      trace(g, ctx, gw, 1, ax.toY, INK, 2.5, MINT);
+      playhead(g, gw, h);
+      g.restore();
+      const x = w * .92, top = 18, bottom = h - 18;
+      g.strokeStyle = INK; g.lineWidth = 4; g.beginPath(); g.moveTo(x, top); g.lineTo(x, bottom); g.stroke(); g.lineWidth = 1;
+      label(g, `${ctx.values.amount.toFixed(0)} dB`, x, h - 4, INK, 'center');
+      const hd = base.handles(w, h, ctx)[0]; dot(g, hd.x, hd.y, true);
     }
   };
 }

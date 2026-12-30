@@ -13,7 +13,7 @@ import {tidy} from '../../../web/app/tidy.mjs';
 
 // 各核心的錶頭數量（見 studio/core）：0 輸入 dB、1 輸出 dB、2 壓了多少 dB、3 LUFS、4 真峰值；
 // eq 另有 8 段動態量，magnet 的 5 是唱到的音、6 是吸到的音、7 修了幾分、8 把握度。
-export const METER_COUNT = {eq: 13, magnet: 9, space: 2, click: 3, room: 3};
+export const METER_COUNT = {eq: 13, magnet: 9, space: 2, click: 3, room: 3, hush: 3};
 export const meterCount = id => METER_COUNT[id] ?? 5;
 
 export class Cancelled extends Error { constructor() { super('cancelled'); this.cancelled = true; } }

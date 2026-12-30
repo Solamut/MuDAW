@@ -5,7 +5,7 @@ set -euo pipefail
 out=build-web
 mkdir -p "$out"
 flags=(-std=c++17 -O3 -DNDEBUG -Icommon -Wall -Wextra)
-tools=(push eq glue ess ride click room space magnet)
+tools=(push eq glue ess ride click room space magnet hush)
 sources() { [ "$1" = eq ] && echo core/eq/eq.cpp core/eq/ivantsov_svf_coeff.cpp || echo "core/$1/$1.cpp"; }
 all=()
 for t in "${tools[@]}"; do all+=($(sources "$t")); done

@@ -7,7 +7,8 @@ import {createHash} from 'node:crypto';
 import {gzipSync} from 'node:zlib';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {dirname, resolve, relative} from 'node:path';
-import {ORDER} from '../web/app/tools.mjs';
+import {ORDER} from './src/core/tools.mjs';
+import {SITE} from './src/ui/strings.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url)), studio = resolve(here, '..');
 const read = p => readFileSync(p, 'utf8').replace(/\r\n/g, '\n');
@@ -52,36 +53,48 @@ export function bundle(entry) {
   return `'use strict';\nconst __m = {};\n${parts.join('\n')}\n`;
 }
 
-const mime = {svg: 'image/svg+xml', png: 'image/png', woff2: 'font/woff2'};
-const art = n => `data:${mime[n.split('.').pop()]};base64,${readFileSync(resolve(studio, 'web/app/art', n)).toString('base64')}`;
-const font = n => `data:font/woff2;base64,${readFileSync(resolve(studio, 'web/app/fonts', n)).toString('base64')}`;
+const mime = {svg: 'image/svg+xml', png: 'image/png', webp: 'image/webp'};
+const art = n => `data:${mime[n.split('.').pop()]};base64,${readFileSync(resolve(here, 'src/ui/art', n)).toString('base64')}`;
 
 export function build(wasmDir = 'build-web') {
-  const app = bundle(resolve(here, 'src/main.mjs'));
+  // AGPL 第 13 條：正式站的「原始碼」要指到這一版，不是一直在變的主分支。要在算 CSP 雜湊之前換好。
+  const sha = process.env.GITHUB_SHA ?? '', link = `source: '${SITE.source}'`;
+  let app = bundle(resolve(here, 'src/main.mjs'));
+  if (/^[0-9a-f]{40}$/.test(sha)) {
+    if (!app.includes(link)) throw new Error('找不到原始碼連結');
+    app = app.replace(link, `source: '${SITE.source}/tree/${sha}'`);
+  }
   const worker = bundle(resolve(here, 'src/audio/render.worker.mjs'));
   const mixer = bundle(resolve(here, 'src/audio/mixer.worklet.mjs'));
   const recorder = bundle(resolve(here, 'src/audio/recorder.worklet.mjs'));
   for (const s of [app, worker, mixer, recorder]) if (/<\/script|<!--/i.test(s)) throw new Error('程式碼不能直接放進網頁');
-  const css = read(resolve(here, 'src/ui/style.css')) + read(resolve(here, 'src/ui/studio.css'));
-  const cssDone = css.replace(/url\((art|fonts)\/([\w.-]+)\)/g, (_, d, n) => `url(${d === 'art' ? art(n) : font(n)})`);
+  const css = read(resolve(here, 'src/ui/mujiu.css'));
+  const cssDone = css.replace(/url\(art\/([\w.-]+)\)/g, (_, n) => `url(${art(n)})`);
   const hash = createHash('sha256').update(app).digest('base64');
-  // connect-src 'none'：瀏覽器自己擋掉所有連線，想上傳也傳不出去。blob: 只給自己產生的背景程式與 AudioWorklet。
-  const csp = `default-src 'none'; script-src 'sha256-${hash}' blob: 'wasm-unsafe-eval'; worker-src blob:; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src blob:; connect-src 'none'; form-action 'none'; base-uri 'none'`;
+  // connect-src 'none'：禁止程式用 fetch、XHR、WebSocket、sendBeacon 對外連線。之後要加伴奏下載，先改隱私說明再放行。
+  // blob: 只給自己產生的背景程式與 AudioWorklet。
+  const csp = `default-src 'none'; script-src 'sha256-${hash}' blob: 'wasm-unsafe-eval'; worker-src blob:; style-src 'unsafe-inline'; img-src data: blob:; media-src blob:; connect-src 'none'; form-action 'none'; base-uri 'none'`;
   const wasm = Object.fromEntries(ORDER.map(id => [id, readFileSync(resolve(wasmDir, `${id}-simd.wasm`))]));
   const cores = ORDER.map(id => `<script type="text/plain" id="core-${id}">${wasm[id].toString('base64')}</script>`).join('\n');
   const arts = ORDER.map(id => `<script type="text/plain" id="art-${id}">${art(id + '.svg')}</script>`).join('\n');
   const escape = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
-  const legalFiles = ['web/app/NOTICE.txt', 'core/push/COPYING.libebur128', 'core/room/LICENSE.nara-wpe', 'core/space/LICENSE.CloudSeed', 'web/app/fonts/OFL-Anton.txt', 'web/app/fonts/OFL-NotoSansTC.txt', 'LICENSE'];
-  const legal = ['ScissorSound 翻唱錄音室：AGPL-3.0-only。完整原始碼就在這個檔案裡（沒有壓縮），C++ 核心在 studio/core。', ...legalFiles.map(f => read(resolve(studio, f)).trim())].join(`\n\n${'='.repeat(60)}\n\n`);
+  const legalFiles = ['web-studio/NOTICE.txt', 'core/push/COPYING.libebur128', 'core/room/LICENSE.nara-wpe', 'core/space/LICENSE.CloudSeed', 'web-studio/ART-LICENSE.md', 'LICENSE'];
+  const legal = [...legalFiles.map(f => read(resolve(studio, f)).trim())].join(`\n\n${'='.repeat(60)}\n\n`);
   const fill = {csp, css: cssDone, app, worker, mixer, recorder, cores, arts, legal: escape(legal)};
   const html = read(resolve(here, 'src/ui/index.src.html')).replace(/\{\{(?:art:([\w.-]+)|(\w+))\}\}/g, (_, a, k) => a ? art(a) : fill[k]);
+  // 成品再核對一次：雜湊對不上，瀏覽器會擋掉整支程式。
+  const run = html.match(/<script>([\s\S]*?)<\/script>/)?.[1];
+  if (!run || !html.includes(`sha256-${createHash('sha256').update(run).digest('base64')}`)) throw new Error('CSP 雜湊和程式碼不符');
   return {html, app, worker, mixer, recorder};
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const [wasmDir = 'build-web', out = 'web-studio/dist'] = process.argv.slice(2);
+  const args = process.argv.slice(2), [wasmDir = 'build-web', out = 'web-studio/dist'] = args.filter(a => !a.startsWith('--'));
+  // 公開部署用 --release：營運者與聯絡方式沒填就不給過（個資法第 8 條要告知）。
+  if (args.includes('--release') && !(SITE.operator && SITE.contact)) { console.error('src/ui/strings.mjs 的 SITE.operator 與 SITE.contact 還沒填，不能公開部署。'); process.exit(1); }
   const {html} = build(wasmDir);
   mkdirSync(out, {recursive: true});
   writeFileSync(resolve(out, 'index.html'), html);
+  writeFileSync(resolve(out, '_headers'), readFileSync(resolve(here, 'public/_headers')));
   console.log(`index.html ${(html.length / 1e6).toFixed(2)} MB，gzip ${(gzipSync(html, {level: 9}).length / 1e6).toFixed(2)} MB`);
 }

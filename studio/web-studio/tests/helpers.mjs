@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // 測試共用：在 studio/ 執行。WASM 來自 build-web/（bash web/build.sh 或 scripts/wasm-from-try.mjs）。
 import {readFileSync} from 'node:fs';
-import {ORDER} from '../../web/app/tools.mjs';
+import {ORDER} from '../src/core/tools.mjs';
 import {TrackRenderer} from '../src/core/render.mjs';
 import {Mixer} from '../src/core/mix.mjs';
 

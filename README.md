@@ -18,6 +18,8 @@
 
 </div>
 
+> 這個 fork 另外包含沐玖主題的網頁錄音室「雲間留聲閣」，說明在 [studio/web-studio](studio/web-studio)。沐玖的美術有[獨立的授權條款](studio/web-studio/ART-LICENSE.md)，除條款允許的直播與影片露出外，不得用於商業用途。以下是上游 ScissorSound 的說明。
+
 ## 為什麼做這個
 
 學混音要花的時間跟錢，對大多數人來說真的太多了。

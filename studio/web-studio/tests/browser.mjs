@@ -1,17 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// 真的瀏覽器（本機 Edge 無頭、靜音）把錄音室從頭操作一遍。在 studio/ 執行：
+// 真的瀏覽器（無頭、靜音）把錄音室從頭操作一遍。在 studio/ 執行：
 //   node web-studio/build.mjs build-web web-studio/dist && node web-studio/tests/browser.mjs
 // 麥克風：一律用 Chromium 的假裝置或「播放接回錄音」的延遲線，不碰真的麥克風。
 import {writeFileSync, mkdirSync, readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
-import {pathToFileURL} from 'node:url';
-import {launch} from './browser-lib.mjs';
+import {launch, serve} from './browser-lib.mjs';
 import {voice} from '../../web/signal.mjs';
 import {wav24, readWav24} from '../src/core/wav.mjs';
 
 const dist = resolve('web-studio/dist'), shots = resolve('web-studio/dist/shots');
 mkdirSync(shots, {recursive: true});
-const url = (q = '') => `${pathToFileURL(resolve(dist, 'index.html')).href}?mute&lang=zh-TW${q}`;
+const site = await serve(), url = site.url;
 const results = [];
 const check = (ok, what, detail = '') => { results.push({ok: !!ok, what, detail}); console.log(`${ok ? '✔' : '✖'} ${what}${detail ? ` — ${detail}` : ''}`); };
 
@@ -29,7 +28,7 @@ try {
   await page.goto(url(`&loopback=${LOOP}`));
   await page.waitForFunction(() => window.__studio);
   await page.screenshot({path: `${shots}/empty.png`});
-  check(await page.locator('.et-card').count() === 9, '第一次打開：空白狀態列出九款工具');
+  check(await page.locator('.et-card').count() === 10, '第一次打開：空白狀態列出十款工具');
 
   // 1. 匯入伴奏（真的走檔案選擇視窗）
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('#btnImportBacking')]);
@@ -41,10 +40,10 @@ try {
     const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
     await window.__studio.importFiles([new File([bytes], 'dry.wav', {type: 'audio/wav'})], window.__studio.project.tracks[1].id, 96000);
   }, Buffer.from(vocal).toString('base64'));
-  await page.click('[data-preset="auto"]');
+  await page.click('[data-preset="cloud"]');
   const idle = async () => { await page.waitForTimeout(400); return page.waitForFunction(() => { const s = window.__studio; return s.project.tracks.every(t => !s.engine.jobs.has(t.id)) && s.project.tracks.every(t => s.engine.result(t.id)); }, null, {timeout: 120000}); }; // 先等改動的 120 ms 排程
   await idle();
-  check(await page.locator('.tool-sticker').count() === 6, '一鍵情境：鏈上 6 張貼紙', String(await page.locator('.tool-sticker').count()));
+  check(await page.locator('.tool-sticker').count() === 7, '一鍵調聲：鏈上 7 個工具', String(await page.locator('.tool-sticker').count()));
 
   // 2b. 改一個旋鈕：播放頭附近先出預覽（畫面標示「預覽」），整段算完和不用存檔點、從頭算的結果逐樣本相同
   for (const round of [1, 2]) {
@@ -92,14 +91,14 @@ try {
   await page.waitForTimeout(300);
   const eqCurve = await page.evaluate(() => window.__studio.ui.curve);
   const at = f => eqCurve.reduce((a, b) => Math.abs(Math.log(b.f / f)) < Math.abs(Math.log(a.f / f)) ? b : a).db;
-  check(eqCurve && at(3600) > 2.5 && at(3600) < 4.5 && at(30) < -3, 'EQ 曲線用真的核心量：3.6 kHz 約 +3.5 dB、低頻被切', `3.6k ${at(3600).toFixed(2)} dB，30 Hz ${at(30).toFixed(1)} dB`);
+  check(eqCurve && at(3600) > 2 && at(3600) < 4.5 && at(30) < -3, 'EQ 曲線用真的核心量：3.6 kHz 約 +3 dB、低頻被切', `3.6k ${at(3600).toFixed(2)} dB，30 Hz ${at(30).toFixed(1)} dB`);
 
   // 圖上的點可以拖：拖 EQ 第 6 段
   await page.click('[data-band="6"]');
   const box = await page.locator('canvas.tool-graph').boundingBox();
   const before = await page.evaluate(() => window.__studio.project.tracks[1].chain.find(s => s.id === 'eq').values.gain6);
   const fx = f => box.x + Math.log10(f / 20) / 3 * box.width, dy = db => box.y + box.height / 2 - db / 18 * box.height * .42;
-  await page.mouse.move(fx(3600), dy(3.5)); await page.mouse.down(); await page.mouse.move(fx(3600), dy(9), {steps: 6}); await page.mouse.up();
+  await page.mouse.move(fx(3600), dy(before)); await page.mouse.down(); await page.mouse.move(fx(3600), dy(9), {steps: 6}); await page.mouse.up();
   const after = await page.evaluate(() => window.__studio.project.tracks[1].chain.find(s => s.id === 'eq').values.gain6);
   check(after > before + 3, '拖 EQ 圖上的點：第 6 段增益跟著變', `${before} → ${after}`);
   const undoSteps = await page.evaluate(() => window.__studio.doc.undoList.length);
@@ -225,27 +224,27 @@ try {
   check((await page.textContent('#toast')).includes('上次的草稿'), '告訴使用者已打開上次的草稿');
 
   // 10. 草稿壞掉：直接把 IndexedDB 裡的專案改壞，重新整理
-  await page.evaluate(() => new Promise(r => { const q = indexedDB.open('scissorsound-studio', 1); q.onsuccess = () => { const tx = q.result.transaction('draft', 'readwrite'); tx.objectStore('draft').put('{"sum":"0","json":"{}"}', 'project'); tx.oncomplete = r; }; }));
+  await page.evaluate(() => new Promise(r => { const q = indexedDB.open('mujiu-studio', 1); q.onsuccess = () => { const tx = q.result.transaction('draft', 'readwrite'); tx.objectStore('draft').put('{"sum":"0","json":"{}"}', 'project'); tx.oncomplete = r; }; }));
   await page.reload();
   await page.waitForFunction(() => window.__studio);
-  check((await page.textContent('#toast')).includes('壞掉'), '草稿壞掉：不硬開、清楚告知、從空白開始', await page.textContent('#toast'));
-  const kept = await page.evaluate(() => new Promise(r => { const q = indexedDB.open('scissorsound-studio', 1); q.onsuccess = () => { const g = q.result.transaction('draft').objectStore('draft').getAllKeys(); g.onsuccess = () => r(g.result.filter(k => String(k).startsWith('broken:')).length); }; }));
+  check((await page.textContent('#toast')).includes('打不開'), '草稿壞掉：不硬開、清楚告知、從空白開始', await page.textContent('#toast'));
+  const kept = await page.evaluate(() => new Promise(r => { const q = indexedDB.open('mujiu-studio', 1); q.onsuccess = () => { const g = q.result.transaction('draft').objectStore('draft').getAllKeys(); g.onsuccess = () => r(g.result.filter(k => String(k).startsWith('broken:')).length); }; }));
   check(kept === 1, '壞掉的草稿另外留著，沒有刪');
 
   // 11. 不能存草稿時清楚警告
-  const p2 = await ctx.newPage();
+  const c2 = await browser.newContext(), p2 = await c2.newPage();
   await p2.goto(url('&nostorage'));
   await p2.waitForFunction(() => window.__studio);
   check(await p2.locator('.storage-bar').isVisible() && (await p2.textContent('.storage-bar')).includes('不能存草稿'), '不能存草稿：畫面上方紅色警告');
-  await p2.close();
+  await c2.close();
 
   // 12. 三種語言
   for (const [lang, word] of [['en', 'Export mix'], ['ja', 'ミックスを書き出す']]) {
-    const p3 = await ctx.newPage();
+    const c3 = await browser.newContext(), p3 = await c3.newPage();
     await p3.goto(url().replace('lang=zh-TW', `lang=${lang}`));
     await p3.waitForFunction(() => window.__studio);
     check((await p3.textContent('#btnExport')) === word, `${lang} 介面文字`);
-    await p3.close();
+    await c3.close();
   }
 
   // 13. 手機：老實的通知，不是壞掉的編輯器
@@ -255,10 +254,12 @@ try {
   await pp.waitForTimeout(800);
   check(await pp.locator('#phone').isVisible() && !(await pp.locator('#shell').isVisible()), '手機：顯示說明，不開編輯器');
   await pp.screenshot({path: `${shots}/phone.png`});
+  await pp.click('#phone [data-open=privacy]');
+  check((await pp.textContent('#privacyBody')).includes('Cloudflare') && (await pp.getAttribute('#phone [data-source]', 'href')).startsWith('https://github.com/'), '手機頁也看得到隱私說明與原始碼');
   await phone.close();
 
-  // 13b. 真的走 getUserMedia（Chromium 假麥克風裝置，會發出嗶聲），在 file:// 下錄 1.5 秒
-  const pm = await ctx.newPage();
+  // 13b. 真的走 getUserMedia（Chromium 假麥克風裝置，會發出嗶聲）錄 1.5 秒
+  const cm = await browser.newContext(), pm = await cm.newPage();
   await pm.goto(url('&nostorage'));
   await pm.waitForFunction(() => window.__studio);
   await pm.evaluate(() => { window.__studio.doc.change('t', p => { p.countIn = 0; p.metronome = false; }); });
@@ -272,15 +273,16 @@ try {
     const x = s.engine.sources.get(c.source)[0]; let peak = 0; for (const v of x) peak = Math.max(peak, Math.abs(v));
     return {ok: true, secure: window.isSecureContext, seconds: x.length / 48000, peak};
   });
-  check(mic.ok && mic.peak > .01 && mic.seconds > 1, 'file:// 下真的用 getUserMedia 錄到聲音（假麥克風）', JSON.stringify(mic));
-  await pm.close();
+  check(mic.ok && mic.peak > .01 && mic.seconds > 1, '真的用 getUserMedia 錄到聲音（假麥克風）', JSON.stringify(mic));
+  await cm.close();
 
+  check(site.hits.every(h => /^GET \/(\?|favicon)/.test(h)), '從匯入、錄音到匯出，除了載入頁面沒有別的連線', [...new Set(site.hits)].join('，').slice(0, 200));
   // 14. CSP：連線一律被擋
   const blocked = await page.evaluate(async () => { try { await fetch('https://example.com'); return false; } catch { return true; } });
   check(blocked, "CSP connect-src 'none'：網頁連不出去");
   check(!errors.filter(e => !/Content Security Policy|example\.com|Failed to fetch/.test(e)).length, '過程中沒有程式錯誤', errors.join(' | ').slice(0, 400));
 } finally {
-  await browser.close();
+  await browser.close(); site.close();
 }
 writeFileSync(resolve(dist, 'browser-report.json'), JSON.stringify(results, null, 1));
 const failed = results.filter(r => !r.ok);

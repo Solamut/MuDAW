@@ -17,6 +17,7 @@ export class Mixer {
     this.ceiling = 10 ** (CEILING_DB / 20);
     this.release = Math.exp(-1 / (RELEASE_MS / 1000 * rate));
     this.limiter = true;
+    this.params = new Map(); // 最新的音量與聲像：聲音比參數晚到、或聲道數變了，都要重算增益
     this.reset();
   }
   // data：從時間軸 0 開始、已套好工具鏈的整軌聲音（每聲道一個 Float32Array）。
@@ -25,22 +26,26 @@ export class Mixer {
     t.data = data;
     t.patch = null; // 正式結果到了，預覽作廢
     this.tracks.set(id, t);
+    this.regain(id);
   }
   // 預覽：時間軸 at 起蓋上一小段新算的聲音，頭尾 5 ms 和舊的交叉淡化。匯出永遠不會有這個（匯出等正式結果）。
   setPatch(id, patch) {
     const t = this.tracks.get(id) ?? {gL: 0, gR: 0, peak: 0, data: null};
     t.patch = patch && patch.data[0].length ? {...patch, fade: Math.min(240, patch.data[0].length >> 1)} : null;
     this.tracks.set(id, t);
+    this.regain(id);
   }
-  remove(id) { this.tracks.delete(id); }
+  remove(id) { this.tracks.delete(id); this.params.delete(id); }
+  regain(id) {
+    const t = this.tracks.get(id), p = this.params.get(id);
+    if (t && p) [t.gL, t.gR] = p.audible ? gains(p.vol, p.pan, (t.data ?? t.patch?.data)?.length ?? 1) : [0, 0];
+  }
   // list：[{id, vol, pan, mute, solo}]，靜音與獨奏在這裡算成增益，不用重剪。
   setParams(list, limiter = true) {
     const solo = list.some(t => t.solo && !t.mute);
     for (const p of list) {
-      const t = this.tracks.get(p.id);
-      if (!t) continue;
-      const audible = !p.mute && (!solo || p.solo);
-      [t.gL, t.gR] = audible ? gains(p.vol, p.pan, t.data?.length ?? 1) : [0, 0];
+      this.params.set(p.id, {vol: p.vol, pan: p.pan, audible: !p.mute && (!solo || p.solo)});
+      this.regain(p.id);
     }
     this.limiter = limiter;
   }
@@ -92,14 +97,17 @@ export class Mixer {
   }
 }
 
-// 節拍器：只在監聽時加進去，不會進匯出。重拍 1.5 kHz，其他拍 1 kHz，各 30 ms。
-export function metronome(L, R, from, n, bpm, rate, perBar, level = .25) {
-  const beat = rate * 60 / bpm, len = Math.round(rate * .03);
+// 節拍器：只在監聽時加進去，不會進匯出。重拍高、其他拍低。
+// tick：短促的敲擊聲（30 ms）；chime：風鈴，幾個不成整數倍的泛音慢慢散掉。
+const CHIME = [[1, 1], [2.76, .45], [5.4, .2]];
+export function metronome(L, R, from, n, bpm, rate, perBar, level = .25, kind = 'tick') {
+  const beat = rate * 60 / bpm, chime = kind === 'chime', len = Math.round(rate * (chime ? Math.min(.45, 54 / bpm) : .03));
   const first = Math.floor((from - len) / beat) + 1;
   for (let k = first; k * beat < from + n; ++k) {
-    const at = Math.round(k * beat), f = ((k % perBar) + perBar) % perBar === 0 ? 1500 : 1000;
+    const at = Math.round(k * beat), strong = ((k % perBar) + perBar) % perBar === 0, f = chime ? (strong ? 1760 : 1319) : strong ? 1500 : 1000;
     for (let j = Math.max(0, from - at); j < len && at + j < from + n; ++j) {
-      const v = level * Math.sin(2 * Math.PI * f * j / rate) * (1 - j / len) ** 2;
+      const t = j / rate, fall = (1 - j / len) ** 2;
+      const v = chime ? level * .6 * fall * CHIME.reduce((s, [r, a]) => s + a * Math.exp(-t * 7 * r) * Math.sin(2 * Math.PI * f * r * t), 0) : level * Math.sin(2 * Math.PI * f * t) * fall;
       L[at + j - from] += v; R[at + j - from] += v;
     }
   }

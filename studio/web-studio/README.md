@@ -1,51 +1,61 @@
-# ScissorSound 網頁翻唱錄音室
+# 雲間留聲閣：沐玖的錄音室
 
-**線上版：** https://scissorsoundaudio.com/cover-studio/ · [English](#scissorsound-web-cover-studio)
+在瀏覽器裡錄歌、修聲音、匯出。1 軌伴奏加最多 4 軌人聲，每軌十款工具，有一鍵調聲、錄音中途存檔、專案備份，介面有繁中、英文、日文。
 
-1 軌伴奏＋最多 4 軌人聲：邊放伴奏邊錄（預備拍、節拍器、延遲補償）、匯入乾聲、剪接、靜音獨奏音量聲像，每軌掛九款工具與一鍵情境，自動存草稿，匯出立體聲 24-bit WAV。
-九款核心和 `/try/` 共用（`studio/core` 編成 WebAssembly，`web/host.mjs`、`web/app/engine.mjs`、`tools.mjs`、`lang.mjs` 直接引用），全部包進一個 `index.html`。
-聲音只在瀏覽器裡處理，頁面的 CSP 設了 `connect-src 'none'`，傳不出去。建議用電腦的 Chrome 或 Edge，手機會顯示說明頁。
+錄音和草稿留在使用者的瀏覽器裡，這個網頁沒有上傳功能。建議用電腦的 Chrome 或 Edge。
+
+改自蘇白（Subaiyaya）的 [ScissorSound](https://github.com/Subaiyaya/scissorsound) 網頁翻唱錄音室。沒有使用原作者的插圖。
 
 ## 建置
 
-在 `studio/` 執行，需要 Node.js 22 以上，以及 `build-web/` 裡的九個 `*-simd.wasm`：
+在 `studio/` 執行，需要 Node.js 22 以上與 Emscripten 7.0.5（安裝方式見 [web/README.md](../web/README.md)）。
 
 ~~~bash
-bash web/build.sh                                         # 有 Emscripten 7.0.5 時（見 web/README.md）
-node web-studio/scripts/wasm-from-try.mjs ../try/index.html build-web   # 或從已發布的 /try/ 取出同一份核心
-node web/chain-test.mjs 48000                             # 與原生版逐樣本比對（需要 build-web/render）
-node web-studio/build.mjs build-web ../cover-studio       # 產生 ../cover-studio/index.html
+bash web/build.sh                                      # C++ 核心編成 build-web/*.wasm
+node web-studio/build.mjs build-web web-studio/dist    # 產生單一 index.html
+node web-studio/serve.mjs                              # 打開 http://localhost:8765/
 ~~~
+
+`scripts/wasm-from-try.mjs` 只能取出上游已發布的九款核心，降噪（hush）一定要自己編。
 
 ## 測試
 
-都不出聲，也不碰真的麥克風（瀏覽器測試用假裝置或把播放接回錄音的延遲線）。
+不出聲，也不碰真的麥克風。
 
 ~~~bash
-node --test web-studio/tests/*.test.mjs                   # 引擎、剪輯模型、草稿、快速預覽
-npm i --no-save playwright && node web-studio/tests/browser.mjs   # 真的瀏覽器操作一遍（預設找本機 Edge，EDGE=路徑可改）
+node --test web-studio/tests/*.test.mjs                # 引擎、剪輯、草稿、錄音日誌、備份、降噪
+node web/compare.mjs hush-simd                         # 降噪的網頁版與原生版逐樣本比對
+npm i --no-save playwright && npx playwright install chromium
+node web-studio/tests/browser.mjs                      # 從匯入到匯出操作一遍
+node web-studio/tests/browser-safety.mjs               # 當機、拔麥克風、空間滿、兩個分頁、匯出失敗
 ~~~
+
+## 部署
+
+GitHub Actions 的 `studio` 流程在每次改動時編譯並測試。要發布，手動執行它並勾選 `deploy`。第一次之前要準備：
+
+1. 沐玖 APP（MujiuApp 的 `vite.config.ts`）的 `navigateFallbackDenylist` 加上 `/^\/daw(?:[/?]|$)/` 並先部署，否則開過 APP 的人打開 `/daw` 會看到 APP 的畫面。
+2. GitHub 建立 `production` 環境，放入 `CLOUDFLARE_API_TOKEN` 與 `CLOUDFLARE_ACCOUNT_ID`。token 除了 Workers Scripts: Edit，還要 `solamut.com` 的 Workers Routes: Edit。
+3. 不要在 Cloudflare 對這個網域開 Web Analytics、Rocket Loader 或會放 Cookie 的機器人防護，隱私說明才會屬實。
+
+正式網址是 `https://mujiu.solamut.com/daw/`。草稿跟著網域走，之後換網域，使用者會看不到舊草稿。錄音室和 APP 同網域，APP 的程式技術上讀得到錄音室的草稿，所以 APP 不要讀寫 `mujiu-studio` 這個 IndexedDB，也不要清空整個網域的資料。
+
+R2 伴奏庫還沒接上。要加伴奏下載時，先改隱私說明，再放寬 `build.mjs` 的 `connect-src`。
 
 ## 檔案
 
-- `src/core/`：不碰瀏覽器的部分（專案格式、剪輯、復原、時間軸、混音、渲染、延遲量測、草稿、WAV）
-- `src/audio/`：播放與錄音的 AudioWorklet、背景渲染
-- `src/platform/browser.mjs`：唯一碰聲卡、麥克風、檔案、儲存的地方（見 `PLATFORM.md`）
-- `src/ui/`：畫面、工具鏈元件、三語文字、樣式
-- `FORMAT.md`：專案檔格式 v1
+- `src/core/`：不碰瀏覽器的部分。格式見 [FORMAT.md](FORMAT.md)
+- `src/audio/`：播放與錄音的 AudioWorklet、背景運算
+- `src/platform/browser.mjs`：唯一碰聲卡、麥克風、檔案、儲存的地方，見 [PLATFORM.md](PLATFORM.md)
+- `src/ui/`：畫面、三語文字、隱私說明、樣式與美術
+- `../core/hush/`：降噪核心
 
 ## 授權
 
-© 2026 蘇白（Subaiyaya）。程式採 [AGPL-3.0-only](../LICENSE)，無擔保；完整原始碼就在發布的 `index.html` 裡（沒有壓縮）。
-插圖、字型與上游程式的授權見 [../web/app/NOTICE.txt](../web/app/NOTICE.txt)，頁面裡也附了全文。
+程式採 [AGPL-3.0-only](../LICENSE)，第三方聲明見 [NOTICE.txt](NOTICE.txt)。
+
+**沐玖的名稱、標誌、立繪與舞台美術不在 AGPL 內**，除條款允許的直播與影片露出外，不得下載後用於商業用途，完整條款見 [ART-LICENSE.md](ART-LICENSE.md)。散布修改版之前請換掉這些美術。
 
 ---
 
-# ScissorSound web cover studio
-
-**Live:** https://scissorsoundaudio.com/cover-studio/
-
-One backing track plus up to four vocal tracks: record over the backing (count-in, click, latency compensation), import dry vocals, edit, mute/solo/volume/pan, nine tools and one-tap situations per track, an auto-saved draft and stereo 24-bit WAV export.
-It shares the nine WebAssembly cores and engine with `/try/` and is packed into one `index.html`. Audio never leaves the browser (`connect-src 'none'`). Best on desktop Chrome or Edge.
-
-**Build and test:** see the commands above. **Licence:** © 2026 Subaiyaya, AGPL-3.0-only, no warranty; third-party notices in `../web/app/NOTICE.txt`.
+**English.** Mujiu's in-browser recording studio: one backing track, up to four vocal tracks, ten tools per track. Recordings stay in your browser. Based on ScissorSound by Subaiyaya, AGPL-3.0-only. Mujiu's name, logo and artwork are not covered by the AGPL and may not be downloaded for commercial use. See [ART-LICENSE.md](ART-LICENSE.md).

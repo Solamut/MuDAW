@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // 剪輯動作。每個都直接改傳進來的專案複本（由 Doc.change 提供），不碰畫面或瀏覽器。
 import {newId, findClip, track, vocalTrack, slot, presetChain, MAX_VOCALS} from './project.mjs';
-import {defaults} from '../../../web/app/tools.mjs';
+import {defaults} from './tools.mjs';
 
 const MIN = 64; // 片段最短 64 個樣本，避免剪出看不到也點不到的碎片
 

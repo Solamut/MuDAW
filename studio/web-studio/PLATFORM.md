@@ -12,15 +12,20 @@ platform.audio
   openMic({processing})        開麥克風（預設關掉降噪、回音消除、自動音量）；失敗丟出 {code: denied|nomic|nosecure}
   closeMic()
   guessMs()                    系統自己報的延遲（只當參考）
+  onLost(fn)                   中途出事：mic（拔掉）／mute／unmute／audio（聲卡停了）／engine（處理器壞了）
 platform.files
   pick({accept, multiple})     讓使用者選檔，回傳 File 陣列
   decode(file)                 解碼成 48 kHz 的 Float32Array[]
-  save(name, bytes, type)      存檔（網頁是下載）
+  save(name, bytes, type)      存檔（網頁是下載）；bytes 可以是片段陣列，大檔不用先接成一整塊
 platform.storage
   open()                       回傳鍵值儲存 {get, put, del, keys}；不能用就丟錯（畫面會警告）
   persist(), estimate()
+  lock({wait})                 同時只准一個分頁：true 拿到、false 別的分頁在用、null 做不到（畫面會提醒）
 platform.renderer
   render({track, rate, audio, slots, stale, progress})   套工具鏈，回傳 {audio, meters, latency, ...}；被新設定取代時丟出 {cancelled: true}
+  parallel                     同時最多算幾軌（依記憶體與核心數）
+platform.shortLived            這個瀏覽器可能一週就清資料（Safari）
+platform.reload()              重新載入
 ```
 
 訊息內容的規格就是 `src/audio/mixer.worklet.mjs` 與 `recorder.worklet.mjs`。時間一律用**聲卡時鐘的樣本數**（`currentFrame`），播放與錄音共用同一個時鐘，錄音擺位置靠它（`core/latency.mjs` 的 `placeTake`）。

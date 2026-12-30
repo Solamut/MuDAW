@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // 工具鏈＋工具面板：獨立元件，給一份工具定義與狀態就能畫，動作全部用 onAction 丟出去。
-// 下半部的版型照核准的 mock：編號貼紙由左到右、箭頭、開關小標，選中的貼紙抬起來指向下面打開的面板
+// 編號牌由左到右、開關小標，選中的牌子指向下面打開的面板
 // （圖示、名稱、一句話、大圖、少數大控制、「更多細節」）。桌機版和其他頁面可以原封不動拿去用。
 //
 // createToolRack(root, {defs, text, art, graphs, onAction})
@@ -40,7 +40,7 @@ export function createToolRack(root, {defs, text, art, graphs, onAction}) {
     view = v;
     const chips = [];
     v.chain.forEach((s, i) => {
-      if (i) chips.push('<span class="chain-arrow" aria-hidden="true">→</span>');
+      if (i) chips.push('<span class="chain-arrow" aria-hidden="true"></span>');
       const on = s.on && !v.bypassAll, open = v.open === s.id, tt = text.tools[s.id];
       chips.push(`<div class="tool-sticker${on ? '' : ' off'}${open ? ' active' : ''}" role="listitem" tabindex="0" draggable="false" data-tool="${s.id}" data-index="${i}" aria-current="${open}" aria-label="${i + 1}. ${esc(tt.nick)}（${esc(defs[s.id].name)}）${s.on ? T.on : T.off}" title="${esc(T.moveHint)}">
         <span class="ts-order">${i + 1}</span>
@@ -213,7 +213,7 @@ export function createToolRack(root, {defs, text, art, graphs, onAction}) {
     const dx = e.clientX - sticker.x0;
     if (!sticker.moved && Math.abs(dx) < 6) return;
     if (!sticker.moved) { sticker.moved = true; sticker.el.setPointerCapture(e.pointerId); sticker.el.classList.add('dragging'); }
-    sticker.el.style.transform = `translateX(${dx}px) rotate(-2deg)`;
+    sticker.el.style.transform = `translateX(${dx}px) `;
     const others = [...strip.querySelectorAll('.tool-sticker')];
     let to = 0;
     for (const o of others) { if (o === sticker.el) continue; const r = o.getBoundingClientRect(); if (e.clientX > r.left + r.width / 2) ++to; }

@@ -1,0 +1,36 @@
+雲間留聲閣 / Pavilion of Clouds（沐玖的錄音室）
+修改版 © 2026 朔沐工作室 (Solamut). AGPL-3.0-only. 無擔保 / No warranty.
+原始碼 / Source: https://github.com/Solamut/MuDAW
+
+改自 / Based on
+  ScissorSound，© 2026 蘇白（Subaiyaya），AGPL-3.0-only
+  https://github.com/Subaiyaya/scissorsound
+  2026-12-30 起由 Solamut 修改：新增降噪工具、錄音中途存檔與救回、專案備份，重做介面、文字與美術。
+  Modified by Solamut from 2026-12-30: noise reduction, take journalling and recovery, project
+  backups, and an entirely new interface. 原作者沒有為本站背書。No endorsement by the original author.
+  本頁沒有使用原作者的插圖與紙紋。The original illustrations and paper textures are not used here.
+
+美術 / Artwork
+  沐玖的名稱、標誌、立繪與舞台美術不適用 AGPL，條款見後文 ART-LICENSE。
+  Mujiu's name, logo, character art and stage art are not under the AGPL. See ART-LICENSE below.
+
+聲音處理 / Audio processing
+  EQ adapts ZLEqualizer 1.4.2, Copyright (C) 2026 zsliu98, GNU AGPL v3
+    https://github.com/ZL-Audio/ZLEqualizer
+  Limiter adapts libebur128 1.2.6, Copyright (c) 2011 Jan Kokemüller, MIT
+    https://github.com/jiixyj/libebur128 （全文在後 / text below）
+  De-click adapts the click detection of Audacity 3.7.9 ClickRemovalBase.cpp (Craig DeForest),
+    GPL-2.0-or-later, used under GPLv3 and combined with AGPLv3. https://github.com/audacity/audacity
+  De-reverb adapts NARA-WPE 0.0.11, Copyright (c) 2018 Communications Engineering Group,
+    Paderborn University, MIT. https://github.com/fgnt/nara_wpe （全文在後 / text below）
+  Reverb adapts CloudSeed, Copyright (c) 2024 Ghost Note Audio / Ghost Note Engineering Ltd, MIT.
+    https://github.com/GhostNoteAudio/CloudSeedCore （全文在後 / text below）
+  Pitch correction is original work by 蘇白, based on published papers only (YIN; McLeod & Wyvill 2005;
+    Moulines & Charpentier 1990). No code from the papers' authors is included.
+  Noise reduction (hush) is original work in this fork, based on published papers only (Ephraim &
+    Malah 1984, 1985; Martin 2001). No code from the papers' authors is included.
+
+編譯工具帶入的執行環境 / Runtime linked by the compiler
+  Emscripten 7.0.5, MIT or University of Illinois/NCSA, https://github.com/emscripten-core/emscripten
+  musl libc, MIT, https://musl.libc.org
+  LLVM libc++ and compiler-rt, Apache-2.0 WITH LLVM-exception, https://llvm.org

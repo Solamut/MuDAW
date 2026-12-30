@@ -1,26 +1,33 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// 瀏覽器測試共用：一次只開一個無頭瀏覽器、全程靜音、用假的麥克風裝置，不碰真的麥克風。
-// 要 Playwright：npm i --no-save playwright（或設 PW=其他專案的 node_modules/playwright 路徑）；瀏覽器用本機 Edge（EDGE=路徑可改）。
+// 瀏覽器測試共用：無頭、靜音、假的麥克風裝置，不碰真的麥克風。
+// 要 Playwright：npm i --no-save playwright（或 PW=別處的 playwright／playwright-core 路徑）。
+// 瀏覽器：BROWSER=執行檔路徑；沒給就用 Playwright 自己下載的 Chromium。
 import {createRequire} from 'node:module';
-import {existsSync, writeFileSync, readFileSync, unlinkSync} from 'node:fs';
+import {createServer} from 'node:http';
+import {readFileSync} from 'node:fs';
+import {resolve} from 'node:path';
 import {execSync} from 'node:child_process';
-const require = createRequire(import.meta.url);
-const pw = require(process.env.PW ?? 'playwright');
-const EDGE = process.env.EDGE ?? 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
-const LOCK = process.env.BROWSER_LOCK ?? 'browser.lock'; // 同一台機器上一次只開一個測試瀏覽器
+const pw = createRequire(import.meta.url)(process.env.PW ?? 'playwright');
+
+const memoryUsed = () => {
+  try {
+    if (process.platform === 'darwin') return 100 - Number(execSync('memory_pressure', {stdio: ['ignore', 'pipe', 'ignore']}).toString().match(/free percentage: (\d+)/)[1]);
+    if (process.platform === 'linux') { const m = readFileSync('/proc/meminfo', 'utf8'), g = k => Number(m.match(new RegExp(`${k}:\\s+(\\d+)`))[1]); return 100 - g('MemAvailable') / g('MemTotal') * 100; }
+  } catch { /* 量不到就不管 */ }
+  return 0;
+};
 export async function launch() {
-  if (existsSync(LOCK)) throw new Error(`browser.lock 被占用：${readFileSync(LOCK, 'utf8')}`);
-  writeFileSync(LOCK, String(process.pid));
-  const browser = await pw.chromium.launch({executablePath: EDGE, headless: true,
-    args: ['--mute-audio', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required', '--allow-file-access-from-files']});
+  const browser = await pw.chromium.launch({executablePath: process.env.BROWSER, headless: true,
+    args: ['--mute-audio', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required']});
   const close = browser.close.bind(browser);
-  // 看門狗：系統記憶體到 74.5% 就立刻關掉瀏覽器（規矩是不能超過 75%）。
-  const dog = setInterval(() => {
-    let used = 0;
-    try { used = Number(execSync('powershell -NoProfile -c "$o=Get-CimInstance Win32_OperatingSystem; [math]::Round(100-($o.FreePhysicalMemory/$o.TotalVisibleMemorySize*100),1)"').toString().trim()); } catch {}
-    if (used >= Number(process.env.WATCHDOG ?? 74.5)) { console.log(`看門狗：系統記憶體 ${used}%，關掉瀏覽器`); browser.memoryAbort = used; browser.close().catch(() => {}); }
-  }, 2000);
-  browser.close = async () => { clearInterval(dog); await close(); try { unlinkSync(LOCK); } catch {} };
-  process.on('exit', () => { try { if (readFileSync(LOCK, 'utf8') === String(process.pid)) unlinkSync(LOCK); } catch {} });
+  const dog = setInterval(() => { const used = memoryUsed(); if (used >= Number(process.env.WATCHDOG ?? 92)) { console.log(`系統記憶體用到 ${used}%，關掉瀏覽器`); close().catch(() => {}); } }, 3000);
+  browser.close = async () => { clearInterval(dog); await close(); };
   return browser;
+}
+// 用 http://127.0.0.1 開（分頁鎖、麥克風都要安全環境），並記下每一個連線：錄音室只能有載入頁面那一次。
+export async function serve() {
+  const file = resolve('web-studio/dist/index.html'), hits = [];
+  const server = createServer((q, r) => { hits.push(`${q.method} ${q.url}`); r.setHeader('content-type', 'text/html; charset=utf-8'); r.end(readFileSync(file)); });
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  return {hits, url: (q = '') => `http://127.0.0.1:${server.address().port}/?mute&lang=zh-TW${q}`, close: () => server.close()};
 }
