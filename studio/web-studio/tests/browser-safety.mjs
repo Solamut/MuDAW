@@ -111,11 +111,13 @@ async function wiped() {
 }
 async function twoTabs() {
   const c = await context(), a = await open(c), b = await c.newPage();
-  await b.goto(site.url('&b')); await b.waitForTimeout(1200);
+  await b.goto(site.url('&b')); await b.locator('#phone').waitFor({timeout: 15000}).catch(() => {});
   check(await b.locator('#phone').isVisible() && !await b.evaluate(() => !!window.__studio?.project), '第二個分頁不會打開草稿，會說明原因', await b.textContent('#phoneTitle'));
-  await a.evaluate(() => window.__studio.doc.change('n', q => { q.name = '甲'; })); await a.waitForTimeout(1200);
+  await a.evaluate(() => window.__studio.doc.change('n', q => { q.name = '甲'; }));
+  // 等真的存好再關，不能只等固定秒數：機器慢時會還沒存就被關掉。
+  check(await until(a, () => window.__studio.ui.savedRev === window.__studio.ui.rev), '關掉之前，第一個分頁自動存好');
   await a.close({runBeforeUnload: false});
-  check(await until(b, () => window.__studio?.project.name === '甲'), '關掉第一個，第二個自動打開最新草稿');
+  check(await until(b, () => window.__studio?.project.name === '甲'), '關掉第一個，第二個自動打開最新草稿', await b.evaluate(() => window.__studio?.project?.name ?? '沒有打開'));
   await c.close();
 }
 async function micGone() {
