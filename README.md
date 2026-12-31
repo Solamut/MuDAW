@@ -4,175 +4,139 @@
 
 # 雲間留聲閣
 
-沐玖的網頁錄音室。打開瀏覽器就能錄歌、修聲音、匯出。
-
-**[打開錄音室](https://mujiu.solamut.com/daw/)** · [開發說明](studio/web-studio/README.md) · [美術授權](studio/web-studio/ART-LICENSE.md)
-
-</div>
-
-- **錄音**：1 軌伴奏加最多 4 軌人聲，錄到一半當機也能救回。
-- **修聲音**：每軌十款工具，包含降噪，也可以一鍵調聲。工具用到才下載。
-- **片段控制**：滑過聲音片段，左上角可以調進效果器之前的增益，也可以只靜音或只聽這一段。
-- **匯出**：立體聲 WAV，或每軌一個檔的分軌（Pre-FX、Pre-Fader、Post-Fader）。
-- **手機**：有自己的版面，可以錄音、匯入、一鍵調聲、對拍和匯出。多軌剪輯建議用電腦。
-- **裝置**：在設定選麥克風和播放裝置。Safari 和 Firefox 不能選播放裝置，會用系統預設的。
-- **語言**：繁體中文和英文，自動偵測，也可以在設定更改。
-- **隱私**：錄音和草稿留在你的瀏覽器裡，沒有上傳功能。重要的錄音請下載備份。
-
-真麥克風、iPhone、Safari 和 Windows 還沒有完整實測，建議先錄一小段試試。
-
-這個專案改自蘇白（Subaiyaya）的 [ScissorSound](https://github.com/Subaiyaya/scissorsound)，程式採 AGPL-3.0。沐玖的名稱、標誌和美術不在 AGPL 內，除條款允許的直播、影片與縮圖外，不得用於商業用途。
-
----
-
-以下是上游 ScissorSound 桌面版和外掛的說明，下載連結也都指向上游。
-
-<div align="center">
-
-# ScissorSound
-
-歌錄好了，接下來怎麼辦？<br>一個錄音混音軟體，加一堆名字很鬧的人聲工具。免費，開源。
+想唱歌，打開網頁就能錄。<br>沐玖的線上錄音室：錄人聲、修聲音、匯出，一頁做完。免費，開源。
 
 <p>
-  <a href="https://github.com/Subaiyaya/scissorsound/releases/tag/v1.1.0"><img src="https://img.shields.io/badge/%E4%B8%8B%E8%BC%89-v1.1.0-C32B20?style=for-the-badge&labelColor=191815" alt="下載 v1.1.0"></a>
-  <a href="https://scissorsoundaudio.com/"><img src="https://img.shields.io/badge/%E5%AE%98%E7%B6%B2-ScissorSound-FFD045?style=for-the-badge&labelColor=191815" alt="官網"></a>
-  <a href="README-INSTALL.txt"><img src="https://img.shields.io/badge/Windows-x64-16478C?style=for-the-badge&labelColor=191815" alt="Windows x64"></a>
-  <a href="#工具總覽"><img src="https://img.shields.io/badge/VST3_+_DAW-195743?style=for-the-badge" alt="VST3 + DAW"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPLv3-453B76?style=for-the-badge&labelColor=191815" alt="AGPLv3"></a>
+  <a href="https://mujiu.solamut.com/daw/"><img src="https://img.shields.io/badge/%E6%89%93%E9%96%8B-%E9%9B%B2%E9%96%93%E7%95%99%E8%81%B2%E9%96%A3-1C6E73?style=for-the-badge&labelColor=173A41" alt="打開雲間留聲閣"></a>
+  <a href="#30-秒開始用"><img src="https://img.shields.io/badge/%E5%85%8D%E5%AE%89%E8%A3%9D-%E9%9B%BB%E8%85%A6%E8%88%87%E6%89%8B%E6%A9%9F-46656D?style=for-the-badge&labelColor=173A41" alt="免安裝，電腦與手機"></a>
+  <a href="#工具總覽"><img src="https://img.shields.io/badge/%E5%8D%81%E6%AC%BE-%E4%BA%BA%E8%81%B2%E5%B7%A5%E5%85%B7-B98A3C?style=for-the-badge&labelColor=173A41" alt="十款人聲工具"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPLv3-453B76?style=for-the-badge&labelColor=173A41" alt="AGPLv3"></a>
 </p>
 
-<a href="https://github.com/Subaiyaya/scissorsound/releases/tag/v1.1.0"><img src="docs/images/hero.webp" width="100%" alt="Cover Cooker 混音畫面，旁邊貼著 Vocal Squeezer、Space Inflater 和 Pitch Magnet"></a>
+<a href="https://mujiu.solamut.com/daw/"><img src="docs/images/mujiu/studio.png" width="100%" alt="雲間留聲閣的電腦版畫面：上面是伴奏和人聲的時間軸，下面是調聲工具"></a>
 
 </div>
 
-## 為什麼做這個
+## 這是什麼
 
-學混音要花的時間跟錢，對大多數人來說真的太多了。
+雲間留聲閣是 VTuber 沐玖的錄音室，誰都可以進來唱。放一首伴奏，戴上耳機，按錄音，唱完選一個情境，就能帶走一首歌。
 
-所以我想開源一個專案，讓大家可以簡單混一下自己的人聲，邊用邊學一點基礎。哪天想要更進階的效果，再花錢找專業混音師就好。
+工具都寫正式的功能名稱，例如等化、壓縮、限幅。看不懂的按右上角的「？」，滑鼠移過去就有說明。
 
-壓齒音的是一條蛇，壓縮是一台榨汁機。畫成這樣是因為我比較記得住。旁邊都有寫正式的叫法，用久了，混音教學就聽得懂了。
-
-蘇白（Subaiyaya）
-
-## 先在網頁上玩玩看
-
-不想先下載的話，[網頁試用版](https://scissorsoundaudio.com/try/)打開就能用。直接用麥克風錄 1 分鐘、丟一段自己的歌聲，或用示範的，選一個情境，九款工具（含 Pitch Magnet）也能自己開關、排順序、轉參數，再切換前後聽差在哪，滿意就存成 WAV。
-
-裡面是五款效果器的同一份核心程式：Volume Babysitter、Tone Barber、Snake Silencer、Vocal Squeezer、Loudness Bouncer。聲音只在你的瀏覽器裡處理，不會上傳。原始碼和建置方式在 [studio/web](studio/web)。
+聲音只在你的瀏覽器裡處理，這個網頁沒有上傳功能。
 
 ## 30 秒開始用
 
-1. 到[下載頁](https://github.com/Subaiyaya/scissorsound/releases/tag/v1.1.0)抓 `ScissorSound-v1.1.0-Windows-x64.zip`，整包解壓縮。
-2. 打開 `Cover Cooker` 資料夾裡的 `cover-daw.exe`。
-3. 把伴奏拖進去，選好麥克風，按錄音。唱完按「一鍵完成整首」，它會先幫你掛好一組效果。
+1. 打開[錄音室](https://mujiu.solamut.com/daw/)，不用安裝，也不用註冊。
+2. 把伴奏拖進去，戴上耳機，按紅色的錄音鈕，允許使用麥克風。
+3. 唱完選一個「一鍵調聲」，聽聽看，再按「匯出」。
 
-程式還沒簽章，Windows 可能會跳警告。不放心的話，下載頁有 `SHA256SUMS.txt` 可以核對。
+手機也能錄，按鈕比較大、步驟比較少。要剪很多軌的話，建議用電腦的 Chrome 或 Edge。
 
-**本來就有在用別的 DAW？** 先關掉它，把 `VST3` 裡的 `ScissorSound` 資料夾整個複製到 `C:\Program Files\Common Files\VST3\`，再打開重新掃描。這步需要管理員權限。Pitch Rescuer 也要裝到這裡，Cover Cooker 才找得到。
-
-更新、移除和備份寫在[安裝說明](README-INSTALL.txt)。這版改了什麼，看[更新紀錄](CHANGELOG.md)。
+草稿會自動存在瀏覽器裡，清掉網站資料就會不見。**重要的錄音，請到「本機資料」下載備份。**這版改了什麼，看[更新紀錄](CHANGELOG.md)。
 
 ## 工具總覽
 
-| 名字 | 一般叫什麼 | 什麼時候用 |
-|:-:|---|---|
-| <img src="assets/art/daw.svg" width="64" alt=""><br>[**Cover Cooker**](studio/daw) | DAW | 放伴奏、錄人聲、剪一剪、混完匯出。錄翻唱夠用了。 |
-| <img src="assets/art/magnet.svg" width="64" alt=""><br>[**Pitch Magnet**](studio/plugins/magnet) | Live Pitch | 邊唱邊修，走音會被吸回調上。介面有繁體中文和英文，可以全螢幕。 |
-| <img src="assets/art/pitch.svg" width="64" alt=""><br>[**Pitch Rescuer**](rescuer) | Pitch | 錄完才發現有幾個字走音，一個一個拉回來。 |
-| <img src="assets/art/ess.svg" width="64" alt=""><br>[**Snake Silencer**](studio/plugins/ess) | De-ess | ㄙ、ㄘ太刺耳，把蛇嘴夾起來就沒那麼嘶了。 |
-| <img src="assets/art/click.svg" width="64" alt=""><br>[**Click Zapper**](studio/plugins/click) | De-click | 嘴巴的啪搭聲都錄進去了。電它。 |
-| <img src="assets/art/room.svg" width="64" alt=""><br>[**Room Shaver**](studio/plugins/room) | De-reverb | 房間空空的，錄起來有回音。刮短一點。 |
-| <img src="assets/art/ride.svg" width="64" alt=""><br>[**Volume Babysitter**](studio/plugins/ride) | Vocal Rider | 有幾句太小聲，有幾句太大聲，它幫你推音量。 |
-| <img src="assets/art/glue.svg" width="64" alt=""><br>[**Vocal Squeezer**](studio/plugins/glue) | Comp | 有些字突然衝出來，把它榨回去。 |
-| <img src="assets/art/eq.svg" width="64" alt=""><br>[**Tone Barber**](studio/plugins/eq) | EQ | 聲音悶悶的、太尖，或鼻音很重，就修掉一點。 |
-| <img src="assets/art/space.svg" width="64" alt=""><br>[**Space Inflater**](studio/plugins/space) | Reverb | 人聲太乾，加一點空間。開大就變教堂。 |
-| <img src="assets/art/push.svg" width="64" alt=""><br>[**Loudness Bouncer**](studio/plugins/push) | Limiter | 放在最後面，擋住太大聲的地方，不然會爆音。 |
-| <img src="assets/art/cloud-a.webp" width="64" alt=""><br>[**Air Restorer**](https://github.com/Subaiyaya/AirRestore) | Hi-Freq Restore | 伴奏悶悶的，因為高音被切掉了。用這個補。（[另外下載](https://github.com/Subaiyaya/AirRestore/releases/latest)） |
-| <img src="assets/art/noise.svg" width="64" alt=""><br>**Hiss Hunter** | Denoise | 冷氣聲、電腦風扇、底噪，拿網子撈一撈。（還沒做完，這包沒有） |
+每一軌都能掛這十款，用到才下載。
 
-前 11 款都在同一包裡。每一款怎麼調、有什麼限制，寫在[效果器手冊](studio/release/Guide.md)和 [Pitch Rescuer 手冊](rescuer/release/Guide.md)。
+| 工具 | 一般叫什麼 | 什麼時候用 |
+|:-:|---|---|
+| <img src="studio/web-studio/src/ui/art/hush.svg" width="56" alt=""><br>**降噪** | Denoise | 錄到風扇、冷氣、電流聲這種一直都在的底噪。 |
+| <img src="studio/web-studio/src/ui/art/click.svg" width="56" alt=""><br>**去口水音** | De-click | 嘴巴的啪搭聲，或噴麥的砰聲。 |
+| <img src="studio/web-studio/src/ui/art/room.svg" width="56" alt=""><br>**去回音** | De-reverb | 房間空空的，聲音聽起來很遠。 |
+| <img src="studio/web-studio/src/ui/art/magnet.svg" width="56" alt=""><br>**音準** | Pitch | 有幾個音飄掉了，帶回最近的音。 |
+| <img src="studio/web-studio/src/ui/art/ride.svg" width="56" alt=""><br>**音量平衡** | Vocal Rider | 有幾句太小聲，有幾句太大聲。 |
+| <img src="studio/web-studio/src/ui/art/eq.svg" width="56" alt=""><br>**等化** | EQ | 聲音悶、太尖，或鼻音很重。 |
+| <img src="studio/web-studio/src/ui/art/ess.svg" width="56" alt=""><br>**齒音** | De-ess | ㄙ、ㄘ太刺耳。 |
+| <img src="studio/web-studio/src/ui/art/glue.svg" width="56" alt=""><br>**壓縮** | Compressor | 大小聲差太多，想讓聲音更集中。 |
+| <img src="studio/web-studio/src/ui/art/space.svg" width="56" alt=""><br>**空間感** | Reverb | 人聲太乾，加一點餘韻。 |
+| <img src="studio/web-studio/src/ui/art/push.svg" width="56" alt=""><br>**限幅** | Limiter | 放在最後面，擋住太大聲的地方，不會爆音。 |
+
+不想自己調，就用一鍵調聲：
+
+| 情境 | 適合 |
+|---|---|
+| **雲間清唱** | 通透乾淨，帶一點空間 |
+| **九天仙闕** | 寬廣殘響、清亮高音，古風和戲腔 |
+| **雨夜高閣** | 溫暖貼耳，抒情和哄睡 |
+| **鎮水降噪** | 只壓下底噪，音色不變 |
+
+另外還有聲音悶、忽大忽小、齒音刺耳、房間回音、音有點飄，照你遇到的問題選。
 
 ## 打開長這樣
 
-<img src="docs/images/plugins.webp" width="100%" alt="八款效果器和 Pitch Magnet 的剪紙拼貼介面">
-
 <table>
 <tr>
-<td width="50%"><img src="docs/images/ess.webp" alt="Snake Silencer 正在壓齒音，亮色是被壓下來的地方"><br>Snake Silencer：亮色就是被壓下來的齒音。</td>
-<td width="50%"><img src="assets/shots/pitch.webp" alt="Pitch Rescuer 的音符編輯畫面"><br>Pitch Rescuer：上下拖改音高，左右拖改時間。</td>
+<td width="68%"><img src="docs/images/mujiu/stems.png" alt="匯出視窗，可以選立體聲混音或分軌"><br>匯出立體聲 WAV，或每軌一個檔的分軌。分軌可選 Pre-FX、Pre-Fader、Post-Fader，方便交給混音師。</td>
+<td width="32%"><img src="docs/images/mujiu/phone.png" alt="手機版畫面"><br>手機版：錄音、匯入、一鍵調聲、匯出。</td>
 </tr>
 </table>
 
-想先聽聽看，[官網](https://scissorsoundaudio.com/)有 Air Restorer 的前後對比可以切。
+- **一段一段調**：滑過聲音片段，左上角可以調進效果器之前的音量，也能只靜音或只聽這一段。
+- **當掉也不怕**：邊錄邊存，錄到一半分頁關掉，下次打開可以救回來。
+- **選裝置**：在設定選麥克風和播放裝置。
+- **兩種語言**：繁體中文和英文，自動偵測，也可以自己選。
 
 ## 先講缺點
 
-- 目前只有 Windows x64，Mac 還沒有。
-- 只有 Pitch Magnet 和 Cover Cooker 可以切繁體中文和英文，其他外掛的介面還是中文。這個 repo 只保留這兩種語言；上游的 v1.1.0 安裝檔另外還有簡中、日文、韓文。
-- 剛放出來，一定還有我沒遇到的問題。重要的錄音請先備份。
+- 最多 1 軌伴奏加 4 軌人聲，一首最長 15 分鐘。
+- 真的麥克風、iPhone、Safari 和 Windows 還沒完整實測，請先錄一小段試試。
+- Safari 和 Firefox 不能選播放裝置，會用系統預設的。Safari 約一週沒打開，可能會清掉草稿。
+- 沒有內建伴奏，請用你有權使用的檔案。
 
-壞掉或有怪點子，[開個 issue](https://github.com/Subaiyaya/scissorsound/issues) 跟我說。用起來覺得不錯的話，幫我按顆星星，我會很開心。
+壞掉或有想法，寫信到 solamut.studio@gmail.com 告訴我們。
 
 ## 給想自己動手的人
 
 <details>
 <summary><b>從原始碼建置</b></summary>
 
-使用 Windows x64、Visual Studio 2022 C++ 桌面開發工具、Windows SDK、CMake 3.24 以上、Git 與 Rust stable MSVC。在 x64 開發人員 PowerShell 從倉庫根目錄執行。JUCE 和 WORLD 由上游取得，版本分別固定在下列指令與 fetch.ps1。工具程式採 [AGPLv3](LICENSE)。
+需要 Node.js 22 以上與 Emscripten 7.0.5。
 
-~~~powershell
-git clone --depth 1 --branch 8.0.4 https://github.com/juce-framework/JUCE.git JUCE
-cmake -S studio -B build-studio -G "Visual Studio 17 2022" -A x64 -DCT_VST3=ON "-DJUCE_DIR=$PWD/JUCE"
-cmake --build build-studio --config Release
-Push-Location rescuer
-./fetch.ps1
-cmake -S . -B ../build-rescuer -G "Visual Studio 17 2022" -A x64
-cmake --build ../build-rescuer --config Release --target PT_VST3
-Pop-Location
-Push-Location studio/daw
-cargo build --release --locked
-Pop-Location
+~~~bash
+git clone https://github.com/Solamut/MuDAW.git
+cd MuDAW/studio
+bash web/build.sh                                      # 效果器核心編成 WASM
+node web-studio/build.mjs build-web web-studio/dist    # 產生網頁
+node web-studio/serve.mjs                              # 打開 http://localhost:8765/
 ~~~
 
-外掛成品在各建置目錄內的 *_artefacts/Release/VST3。獨立程式在 studio/daw/target/release/cover-daw.exe。若要匯出 MP3，請將發布包的獨立 lame.exe 放在程式旁。發布時將 Rust 相依套件的本機來源路徑改為相對診斷字串，程式碼區段未變動。
+測試、部署和檔案說明在[開發說明](studio/web-studio/README.md)，專案檔格式在 [FORMAT.md](studio/web-studio/FORMAT.md)。
 
 </details>
 
 <details>
-<summary><b>改網站的筆記</b></summary>
+<summary><b>這個 repo 裡有什麼</b></summary>
 
-直接開 `index.html` 就能看，沒有建置步驟，也不會連到外部網站。推到 `main` 就會更新。
-
-- `try/index.html` 是網頁試用版，由 [studio/web](studio/web) 產生，不要直接改。
-- `docs/images/` 是 README 用的圖，網站沒有用到。
-- 改完字要跑 `python tools/build.py`，不然新的字會變成系統字型。
-- 樣式改 `tools/styles.src.css`，再跑 `python tools/build.py --css`。
-- 換網域要改 `index.html` 的 `og:url`、`og:image`、`canonical`。
-- 檢查用 `python tools/check.py <截圖資料夾>`，不會開視窗也不會出聲。設 `SITE_URL` 就是測線上版。
-
-素材和字型的授權在 [CREDITS.txt](CREDITS.txt)。
+- `studio/web-studio/`：雲間留聲閣，也就是線上這一版。
+- `studio/core/`：十款工具的核心，用 C++ 寫成。
+- `studio/daw/`、`studio/plugins/`、`rescuer/` 等：原專案的桌面程式和外掛原始碼。我們沒有發布這些，也沒有提供安裝檔。
+- README 的截圖用 `node web-studio/tests/readme-shots.mjs` 重拍。
 
 </details>
 
 ## 用到的開源程式
 
-這個專案不是 Audacity 的修改版，但**去口水音（Click Zapper）改寫自 Audacity**。其他改寫自別人的部分：
+雲間留聲閣改自蘇白（Subaiyaya）的 [ScissorSound](https://github.com/Subaiyaya/scissorsound)（AGPL-3.0）。整個專案不是 Audacity 的修改版，但**去口水音改寫自 Audacity**。
 
-| 哪裡用到 | 來源 | 授權 |
+| 工具 | 來源 | 授權 |
 |---|---|---|
-| 去口水音（Click Zapper） | [Audacity 3.7.9](https://github.com/audacity/audacity/blob/Audacity-3.7.9/libraries/lib-builtin-effects/ClickRemovalBase.cpp) 的 `ClickRemovalBase.cpp`，Craig DeForest | GPL-2.0-or-later，採 GPLv3 |
-| 等化（Tone Barber） | [ZLEqualizer 1.4.2](https://github.com/ZL-Audio/ZLEqualizer)，zsliu98 | AGPLv3 |
-| 去回音（Room Shaver） | [NARA-WPE 0.0.11](https://github.com/fgnt/nara_wpe)，Paderborn University | MIT |
-| 空間感（Space Inflater） | [CloudSeedCore](https://github.com/GhostNoteAudio/CloudSeedCore)，Ghost Note Audio | MIT |
-| 限幅（Loudness Bouncer） | [libebur128 1.2.6](https://github.com/jiixyj/libebur128)，Jan Kokemüller | MIT |
-| 桌面版 Cover Cooker 的時間軸與混音 | [Xirius 1.1.0-beta.52](https://github.com/tekalu1/xirius) | MIT |
-| Pitch Rescuer 的音高工具 | [OpenTune 1.7.7](https://github.com/YuFeng926/OpenTune)、[WORLD](https://github.com/mmorise/World) | AGPLv3、BSD |
+| 去口水音 | [Audacity 3.7.9](https://github.com/audacity/audacity/blob/Audacity-3.7.9/libraries/lib-builtin-effects/ClickRemovalBase.cpp) 的 `ClickRemovalBase.cpp`，Craig DeForest | GPL-2.0-or-later，採 GPLv3 |
+| 等化 | [ZLEqualizer 1.4.2](https://github.com/ZL-Audio/ZLEqualizer)，zsliu98 | AGPLv3 |
+| 去回音 | [NARA-WPE 0.0.11](https://github.com/fgnt/nara_wpe)，Paderborn University | MIT |
+| 空間感 | [CloudSeedCore](https://github.com/GhostNoteAudio/CloudSeedCore)，Ghost Note Audio | MIT |
+| 限幅 | [libebur128 1.2.6](https://github.com/jiixyj/libebur128)，Jan Kokemüller | MIT |
 
-前五項同時用在網頁錄音室和外掛。片段的音量旋鈕、靜音和獨奏參考了 REAPER 的操作方式（細節不完全相同），沒有使用 REAPER 的程式碼。每一項改了什麼，寫在[來源與授權](studio/release/Credits.md)和[網頁錄音室的聲明](studio/web-studio/NOTICE.txt)。
+片段的音量旋鈕、靜音和獨奏參考了 REAPER 的操作方式（細節不完全相同），沒有使用 REAPER 的程式碼。
+
+每一項改了什麼，寫在[網頁錄音室的聲明](studio/web-studio/NOTICE.txt)和[來源與授權](studio/release/Credits.md)。桌面程式與外掛用到的，列在 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
 ## 授權
 
-程式是 [AGPLv3](LICENSE)，可以用、可以改、可以傳給別人，改過的版本要散布的話，程式碼也得公開。插圖是 CC BY 4.0。Air Restorer 是 MIT。用到的第三方東西列在 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+程式是 [AGPLv3](LICENSE)，可以用、可以改、可以傳給別人。改過的版本要散布，或架成網站給人用，程式碼也得公開。
 
-VST is a trademark of Steinberg Media Technologies GmbH.
+**沐玖的名稱、標誌和美術不在 AGPL 內，保留所有權利**，不得用於商業用途。直播、影片和縮圖可以露出網站畫面，開營利也可以。散布你自己的修改版之前，請換掉名稱和美術。完整條款在[美術授權](studio/web-studio/ART-LICENSE.md)。
+
+repo 裡留著的原專案插圖是 CC BY 4.0，Air Restorer 是 MIT，出處列在 [CREDITS.txt](CREDITS.txt)。網站沒有用到這些插圖。
+
+你錄的聲音是你的，我們不主張任何權利。

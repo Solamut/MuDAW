@@ -4,159 +4,139 @@
 
 # Pavilion of Clouds
 
-Mujiu's recording studio in the browser. Record a song, fix the sound, export it.
-
-**[Open the studio](https://mujiu.solamut.com/daw/?lang=en)** · [Developer notes](studio/web-studio/README.md) · [Artwork terms](studio/web-studio/ART-LICENSE.md)
-
-</div>
-
-- **Recording:** one backing track and up to four vocal tracks. A take can be recovered after a crash.
-- **Fixing the sound:** ten tools per track, including noise reduction, plus one-tap presets. Tools download when you first use them.
-- **Clip controls:** hover over a clip to set its level before the effects, mute it or solo it.
-- **Export:** a stereo WAV, or stems with one file per track (Pre-FX, Pre-Fader or Post-Fader).
-- **Phones:** a separate layout for recording, importing, presets, timing and export. Use a computer for multitrack editing.
-- **Devices:** choose your microphone and playback device in Settings. Safari and Firefox cannot choose a playback device and use the system default.
-- **Languages:** Traditional Chinese and English, detected automatically and changeable in Settings.
-- **Privacy:** recordings and drafts stay in your browser. There is no upload. Download a backup of anything important.
-
-Real microphones, iPhone, Safari and Windows have not been fully tested yet, so record a short test first.
-
-Based on [ScissorSound](https://github.com/Subaiyaya/scissorsound) by Subaiyaya, AGPL-3.0. Mujiu's name, logo and artwork are not covered by the AGPL and may not be used commercially, except for the stream, video and thumbnail use their terms allow.
-
----
-
-The rest of this page describes the upstream ScissorSound desktop app and plug-ins. Its download links go to upstream.
-
-<div align="center">
-
-# ScissorSound
-
-Recorded it. Now what?<br>A small DAW and a pile of vocal tools with silly names. Free and open source.
+Feel like singing? Open a page and record.<br>Mujiu's online studio: record vocals, fix the sound and export, all in one page. Free and open source.
 
 <p>
-  <a href="https://github.com/Subaiyaya/scissorsound/releases/tag/v1.1.0"><img src="https://img.shields.io/badge/Download-v1.1.0-C32B20?style=for-the-badge&labelColor=191815" alt="Download v1.1.0"></a>
-  <a href="https://scissorsoundaudio.com/?lang=en"><img src="https://img.shields.io/badge/Website-ScissorSound-FFD045?style=for-the-badge&labelColor=191815" alt="Website"></a>
-  <a href="README-INSTALL.txt"><img src="https://img.shields.io/badge/Windows-x64-16478C?style=for-the-badge&labelColor=191815" alt="Windows x64"></a>
-  <a href="#the-tools"><img src="https://img.shields.io/badge/VST3_+_DAW-195743?style=for-the-badge" alt="VST3 + DAW"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPLv3-453B76?style=for-the-badge&labelColor=191815" alt="AGPLv3"></a>
+  <a href="https://mujiu.solamut.com/daw/?lang=en"><img src="https://img.shields.io/badge/Open-the_studio-1C6E73?style=for-the-badge&labelColor=173A41" alt="Open the studio"></a>
+  <a href="#start-in-30-seconds"><img src="https://img.shields.io/badge/No_install-computer_%26_phone-46656D?style=for-the-badge&labelColor=173A41" alt="No install, computer and phone"></a>
+  <a href="#the-tools"><img src="https://img.shields.io/badge/Ten-vocal_tools-B98A3C?style=for-the-badge&labelColor=173A41" alt="Ten vocal tools"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-AGPLv3-453B76?style=for-the-badge&labelColor=173A41" alt="AGPLv3"></a>
 </p>
 
-<a href="https://github.com/Subaiyaya/scissorsound/releases/tag/v1.1.0"><img src="docs/images/hero-en.webp" width="100%" alt="Cover Cooker mixing a song, with Vocal Squeezer, Space Inflater and Pitch Magnet pasted around it"></a>
+<a href="https://mujiu.solamut.com/daw/?lang=en"><img src="docs/images/mujiu/studio-en.png" width="100%" alt="The studio on a computer: backing and vocal tracks on the timeline, vocal tools below"></a>
 
 </div>
 
-## Why I made this
+## What this is
 
-Learning to mix takes more time and money than most people can spare.
+Pavilion of Clouds is the recording studio of the VTuber Mujiu, and anyone can come in and sing. Add a backing track, put on headphones, press record, pick a preset, and leave with a finished song.
 
-So I wanted to open-source something that lets anyone do a simple vocal mix and pick up the basics along the way. If you want something fancier later on, you can always pay a professional mixing engineer.
+Tools go by their real names, such as EQ, compressor and limiter. If one is new to you, press "?" at the top right and hover over it for an explanation.
 
-The de-esser is a snake. The compressor is a juice press. I drew them that way because I remember pictures better than knob names. The real term is always written next to it, so after a while mixing tutorials start to make sense.
+Sound is processed in your browser. The page has no upload.
 
-Subaiyaya (蘇白)
+## Start in 30 seconds
 
-## Try it in your browser first
+1. Open the [studio](https://mujiu.solamut.com/daw/?lang=en). Nothing to install, no account.
+2. Drag in a backing track, put on headphones, press the red record button and allow the microphone.
+3. When you are done, pick a one-tap preset, listen, then press Export.
 
-Don't feel like downloading anything? The [web version](https://scissorsoundaudio.com/try/?lang=en) just opens. Record up to 1 minute from your mic, drop in a bit of your own singing or use the demo, pick a preset, and switch, reorder or tweak all nine tools including Pitch Magnet. Flip between before and after, then save a WAV.
+Phones work too, with bigger buttons and fewer steps. For a lot of multitrack editing, use Chrome or Edge on a computer.
 
-It runs the same core code as five of the plug-ins: Volume Babysitter, Tone Barber, Snake Silencer, Vocal Squeezer and Loudness Bouncer. Your audio stays in your browser and is never uploaded. Source and build steps are in [studio/web](studio/web).
-
-## Up and running in 30 seconds
-
-1. Grab `ScissorSound-v1.1.0-Windows-x64.zip` from the [release page](https://github.com/Subaiyaya/scissorsound/releases/tag/v1.1.0) and extract the whole thing.
-2. Open `cover-daw.exe` in the `Cover Cooker` folder.
-3. Drop in a backing track, pick your mic, hit record. When you're done singing, click **Mix song** and it puts a full set of effects on for you.
-
-The builds aren't signed yet, so Windows may throw a warning. There's a `SHA256SUMS.txt` on the release page if you want to check the file.
-
-**Already have a DAW?** Close it, copy the whole `ScissorSound` folder from `VST3` into `C:\Program Files\Common Files\VST3\`, then open it and rescan. You'll need admin rights. Pitch Rescuer has to be installed there too, or Cover Cooker won't find it.
-
-Updating, removing and backups are covered in the [install notes](README-INSTALL.txt). For what changed in this version, see the [changelog](CHANGELOG.md).
+Drafts are saved in your browser and disappear if you clear site data. **Download a backup of anything important from Local data.** See the [changelog](CHANGELOG.md) for what is new.
 
 ## The tools
 
-| Name | Normally called | When you need it |
-|:-:|---|---|
-| <img src="assets/art/daw.svg" width="64" alt=""><br>[**Cover Cooker**](studio/daw) | DAW | Add a backing track, record, cut, mix, export. Enough for a cover. |
-| <img src="assets/art/magnet.svg" width="64" alt=""><br>[**Pitch Magnet**](studio/plugins/magnet) | Live Pitch | Fixes your pitch while you sing. English and Traditional Chinese, goes fullscreen. |
-| <img src="assets/art/pitch.svg" width="64" alt=""><br>[**Pitch Rescuer**](rescuer) | Pitch | A few notes are off in the recording? Drag them back one by one. |
-| <img src="assets/art/ess.svg" width="64" alt=""><br>[**Snake Silencer**](studio/plugins/ess) | De-ess | S sounds that stab your ears. Clip the snake's mouth. |
-| <img src="assets/art/click.svg" width="64" alt=""><br>[**Click Zapper**](studio/plugins/click) | De-click | Mouth clicks all over the take. Zap them. |
-| <img src="assets/art/room.svg" width="64" alt=""><br>[**Room Shaver**](studio/plugins/room) | De-reverb | Echoey room. Shaves the echo down a bit. |
-| <img src="assets/art/ride.svg" width="64" alt=""><br>[**Volume Babysitter**](studio/plugins/ride) | Vocal Rider | Some lines too quiet, some too loud. It rides the volume for you. |
-| <img src="assets/art/glue.svg" width="64" alt=""><br>[**Vocal Squeezer**](studio/plugins/glue) | Comp | A word jumped out way too loud. Squeeze it back in. |
-| <img src="assets/art/eq.svg" width="64" alt=""><br>[**Tone Barber**](studio/plugins/eq) | EQ | Muddy, too sharp, kind of nasal. Trim a bit off. |
-| <img src="assets/art/space.svg" width="64" alt=""><br>[**Space Inflater**](studio/plugins/space) | Reverb | Dry vocals. Add some space, or crank it into a cathedral. |
-| <img src="assets/art/push.svg" width="64" alt=""><br>[**Loudness Bouncer**](studio/plugins/push) | Limiter | Goes last. Holds back the loud peaks so it doesn't clip. |
-| <img src="assets/art/cloud-a.webp" width="64" alt=""><br>[**Air Restorer**](https://github.com/Subaiyaya/AirRestore) | Hi-Freq Restore | For backing tracks that sound dull because the highs got cut. ([separate download](https://github.com/Subaiyaya/AirRestore/releases/latest)) |
-| <img src="assets/art/noise.svg" width="64" alt=""><br>**Hiss Hunter** | Denoise | AC, computer fans, background hiss. Scoop it out. (not finished, not in this ZIP) |
+Every track can use all ten. Each one downloads the first time you need it.
 
-The first 11 come in one ZIP. Settings and limits for each one are in the [effects guide](studio/release/Guide.md) and the [Pitch Rescuer guide](rescuer/release/Guide.md).
+| Tool | Also called | When to use it |
+|:-:|---|---|
+| <img src="studio/web-studio/src/ui/art/hush.svg" width="56" alt=""><br>**Denoise** | Noise reduction | A fan, air conditioning or hum that never stops. |
+| <img src="studio/web-studio/src/ui/art/click.svg" width="56" alt=""><br>**De-click** | Mouth de-click | Mouth clicks, or pops from breath hitting the mic. |
+| <img src="studio/web-studio/src/ui/art/room.svg" width="56" alt=""><br>**De-reverb** | Room reduction | An empty room makes you sound far away. |
+| <img src="studio/web-studio/src/ui/art/magnet.svg" width="56" alt=""><br>**Pitch** | Pitch correction | A few notes drifted. This brings them to the nearest pitch. |
+| <img src="studio/web-studio/src/ui/art/ride.svg" width="56" alt=""><br>**Level** | Vocal rider | Some lines are too quiet, others too loud. |
+| <img src="studio/web-studio/src/ui/art/eq.svg" width="56" alt=""><br>**EQ** | Equalizer | The voice is muffled, harsh or nasal. |
+| <img src="studio/web-studio/src/ui/art/ess.svg" width="56" alt=""><br>**De-ess** | De-esser | S sounds are too sharp. |
+| <img src="studio/web-studio/src/ui/art/glue.svg" width="56" alt=""><br>**Compress** | Compressor | Loud and quiet are too far apart. |
+| <img src="studio/web-studio/src/ui/art/space.svg" width="56" alt=""><br>**Reverb** | Reverb | The voice is too dry and needs a tail. |
+| <img src="studio/web-studio/src/ui/art/push.svg" width="56" alt=""><br>**Limit** | Limiter | Goes last and stops loud parts from clipping. |
+
+Prefer not to tweak? Use a one-tap preset:
+
+| Preset | Good for |
+|---|---|
+| **Among Clouds** | Clear and open, with a little space |
+| **Ninth Heaven** | Wide reverb and bright highs |
+| **Rainy Night** | Warm and close, for ballads and lullabies |
+| **Still Water** | Lowers constant noise, keeps the tone |
+
+There are also presets for common problems: muffled sound, uneven volume, harsh S sounds, room echo and drifting pitch.
 
 ## What it looks like
 
-<img src="docs/images/plugins.webp" width="100%" alt="Paper-collage screens of the eight effects and Pitch Magnet">
-
 <table>
 <tr>
-<td width="50%"><img src="docs/images/ess.webp" alt="Snake Silencer turning down S sounds, shown in bright green"><br>Snake Silencer. The bright parts are the S sounds it turned down.</td>
-<td width="50%"><img src="assets/shots/pitch.webp" alt="Pitch Rescuer note editor"><br>Pitch Rescuer. Drag up and down for pitch, sideways for timing.</td>
+<td width="68%"><img src="docs/images/mujiu/stems-en.png" alt="Export window with a choice of stereo mix or stems"><br>Export a stereo WAV, or stems with one file per track. Take them Pre-FX, Pre-Fader or Post-Fader, ready for a mix engineer.</td>
+<td width="32%"><img src="docs/images/mujiu/phone-en.png" alt="The phone layout"><br>On a phone: record, import, presets and export.</td>
 </tr>
 </table>
 
-If you'd rather listen first, the [website](https://scissorsoundaudio.com/?lang=en) has a before/after of Air Restorer.
+- **Clip by clip:** hover over a clip to set its level before the effects, mute it or solo it.
+- **Crash recovery:** takes are saved while you record. If the tab closes halfway, you can recover the take next time.
+- **Your devices:** choose the microphone and playback device in Settings.
+- **Two languages:** Traditional Chinese and English, detected automatically or set by you.
 
-## The not-so-good bits
+## The catches
 
-- Windows x64 only. No Mac version yet.
-- Pitch Magnet and Cover Cooker come in English and Traditional Chinese. The other plug-ins are still in Chinese only. This repo keeps just those two languages; the upstream v1.1.0 download also has Simplified Chinese, Japanese and Korean.
-- It only just came out, so there are bound to be bugs I haven't hit. Back up recordings you care about.
+- One backing track and up to four vocal tracks, 15 minutes at most.
+- Real microphones, iPhone, Safari and Windows have not been fully tested yet. Record a short test first.
+- Safari and Firefox cannot choose a playback device and use the system default. Safari may clear drafts after about a week without a visit.
+- There are no built-in backing tracks. Use files you have the right to use.
 
-If something breaks or you have a weird idea for a tool, [open an issue](https://github.com/Subaiyaya/scissorsound/issues). If you end up liking it, a star would make my day.
+Something broken, or an idea? Write to solamut.studio@gmail.com.
 
-## Building it yourself
-
-You need Windows x64, Visual Studio 2022 with the C++ desktop tools, the Windows SDK, CMake 3.24+, Git and Rust stable (MSVC). Run this from the repo root in an x64 developer PowerShell.
+## For people who want to build it
 
 <details>
-<summary><b>Build commands</b></summary>
+<summary><b>Build from source</b></summary>
 
-~~~powershell
-git clone --depth 1 --branch 8.0.4 https://github.com/juce-framework/JUCE.git JUCE
-cmake -S studio -B build-studio -G "Visual Studio 17 2022" -A x64 -DCT_VST3=ON "-DJUCE_DIR=$PWD/JUCE"
-cmake --build build-studio --config Release
-Push-Location rescuer
-./fetch.ps1
-cmake -S . -B ../build-rescuer -G "Visual Studio 17 2022" -A x64
-cmake --build ../build-rescuer --config Release --target PT_VST3
-Pop-Location
-Push-Location studio/daw
-cargo build --release --locked
-Pop-Location
+You need Node.js 22 or later and Emscripten 7.0.5.
+
+~~~bash
+git clone https://github.com/Solamut/MuDAW.git
+cd MuDAW/studio
+bash web/build.sh                                      # compile the effects to WASM
+node web-studio/build.mjs build-web web-studio/dist    # build the page
+node web-studio/serve.mjs                              # open http://localhost:8765/
 ~~~
 
-The plug-ins end up in `*_artefacts/Release/VST3` inside each build folder. The app is `studio/daw/target/release/cover-daw.exe`. MP3 export needs the `lame.exe` from the release ZIP next to it.
+Tests, deployment and file layout are in the [developer notes](studio/web-studio/README.md), and the project format is in [FORMAT.md](studio/web-studio/FORMAT.md) (both in Chinese).
+
+</details>
+
+<details>
+<summary><b>What is in this repo</b></summary>
+
+- `studio/web-studio/`: Pavilion of Clouds, the version that is online.
+- `studio/core/`: the ten tools, in C++.
+- `studio/daw/`, `studio/plugins/`, `rescuer/` and others: source for the original project's desktop app and plug-ins. We do not release these or provide installers.
+- Retake the README screenshots with `node web-studio/tests/readme-shots.mjs`.
 
 </details>
 
 ## Open-source code used here
 
-This project is not a modified Audacity, but **the de-click tool (Click Zapper) is adapted from Audacity**. Everything adapted from other projects:
+Pavilion of Clouds is based on [ScissorSound](https://github.com/Subaiyaya/scissorsound) by Subaiyaya (AGPL-3.0). The project as a whole is not a modified Audacity, but **the de-click tool is adapted from Audacity**.
 
-| Where | Source | Licence |
+| Tool | Source | Licence |
 |---|---|---|
-| De-click (Click Zapper) | `ClickRemovalBase.cpp` from [Audacity 3.7.9](https://github.com/audacity/audacity/blob/Audacity-3.7.9/libraries/lib-builtin-effects/ClickRemovalBase.cpp), Craig DeForest | GPL-2.0-or-later, used under GPLv3 |
-| EQ (Tone Barber) | [ZLEqualizer 1.4.2](https://github.com/ZL-Audio/ZLEqualizer), zsliu98 | AGPLv3 |
-| De-reverb (Room Shaver) | [NARA-WPE 0.0.11](https://github.com/fgnt/nara_wpe), Paderborn University | MIT |
-| Reverb (Space Inflater) | [CloudSeedCore](https://github.com/GhostNoteAudio/CloudSeedCore), Ghost Note Audio | MIT |
-| Limiter (Loudness Bouncer) | [libebur128 1.2.6](https://github.com/jiixyj/libebur128), Jan Kokemüller | MIT |
-| Timeline and mixing in the Cover Cooker desktop app | [Xirius 1.1.0-beta.52](https://github.com/tekalu1/xirius) | MIT |
-| Pitch tools in Pitch Rescuer | [OpenTune 1.7.7](https://github.com/YuFeng926/OpenTune), [WORLD](https://github.com/mmorise/World) | AGPLv3, BSD |
+| De-click | `ClickRemovalBase.cpp` from [Audacity 3.7.9](https://github.com/audacity/audacity/blob/Audacity-3.7.9/libraries/lib-builtin-effects/ClickRemovalBase.cpp), Craig DeForest | GPL-2.0-or-later, used under GPLv3 |
+| EQ | [ZLEqualizer 1.4.2](https://github.com/ZL-Audio/ZLEqualizer), zsliu98 | AGPLv3 |
+| De-reverb | [NARA-WPE 0.0.11](https://github.com/fgnt/nara_wpe), Paderborn University | MIT |
+| Reverb | [CloudSeedCore](https://github.com/GhostNoteAudio/CloudSeedCore), Ghost Note Audio | MIT |
+| Limit | [libebur128 1.2.6](https://github.com/jiixyj/libebur128), Jan Kokemüller | MIT |
 
-The first five are used by both the web studio and the plug-ins. The clip volume knob, mute and solo are inspired by REAPER, though the details differ; no REAPER code is used. What was changed in each is listed in the [credits](studio/release/Credits.md) and the [web studio notice](studio/web-studio/NOTICE.txt).
+The clip volume knob, mute and solo are inspired by REAPER, though the details differ. No REAPER code is used.
+
+What was changed in each is listed in the [web studio notice](studio/web-studio/NOTICE.txt) and the [credits](studio/release/Credits.md). Code used by the desktop app and plug-ins is listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Licence
 
-The code is [AGPLv3](LICENSE). Use it, change it, share it. If you share a changed version, share that code too. The drawings are CC BY 4.0, and Air Restorer is MIT. Third-party stuff is listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+The code is [AGPLv3](LICENSE). Use it, change it, share it. If you share a changed version or run it as a website for others, publish that code too.
 
-VST is a trademark of Steinberg Media Technologies GmbH.
+**Mujiu's name, logo and artwork are not covered by the AGPL. All rights are reserved**, and commercial use is not allowed. Streams, videos and thumbnails may show the site, including monetised ones. Before you distribute your own version, replace the name and artwork. Full terms are in the [artwork licence](studio/web-studio/ART-LICENSE.md).
+
+The original project's drawings are still in this repo under CC BY 4.0, and Air Restorer is MIT. Credits are in [CREDITS.txt](CREDITS.txt). The site does not use those drawings.
+
+Your recordings are yours. We claim no rights to them.
