@@ -1,11 +1,12 @@
 {
-  // 雲間留聲閣：只有靜態檔案，沒有伺服器程式，所以沒有地方可以收到錄音，也不會產生程式紀錄。
+  // 雲間留聲閣：靜態檔案，加上一小段只負責送壓縮版的程式（edge.mjs）。它不接收、不記錄、不儲存任何內容。
   // 在 studio/web-studio/ 執行 wrangler。
   // R2 伴奏庫（mujiu-backing）還沒接：等有授權的伴奏，並先更新隱私說明，再加綁定與下載功能。
   "$schema": "https://unpkg.com/wrangler/config-schema.json",
   "name": "mujiu-studio",
   "compatibility_date": "2026-12-01",
-  "assets": {"directory": "./site", "base_path": "/daw", "html_handling": "auto-trailing-slash"},
+  "main": "./edge.mjs",
+  "assets": {"directory": "./site", "binding": "ASSETS", "run_worker_first": true, "base_path": "/daw", "html_handling": "auto-trailing-slash"},
   // 掛在沐玖 APP 的網域下，做法和 MuOffice 一樣：路由優先於 APP 的自訂網域。只寫 "/daw" 會漏掉 "/daw?x=1"。
   // 上線前 APP 的 service worker 要把 /daw 排除（navigateFallbackDenylist），否則開過 APP 的人會看到 APP 的畫面。
   "routes": [{"pattern": "mujiu.solamut.com/daw*", "zone_name": "solamut.com"}],

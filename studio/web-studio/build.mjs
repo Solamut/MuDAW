@@ -4,7 +4,7 @@
 // 每個模組包在自己的函式裡（名字不會互撞），import/export 換成物件存取；不做壓縮，原始碼完整留在檔案裡（AGPL）。
 import {readFileSync, writeFileSync, mkdirSync} from 'node:fs';
 import {createHash} from 'node:crypto';
-import {gzipSync} from 'node:zlib';
+import {brotliCompressSync, constants} from 'node:zlib';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {dirname, resolve, relative} from 'node:path';
 import {ORDER} from './src/core/tools.mjs';
@@ -96,5 +96,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   mkdirSync(out, {recursive: true});
   writeFileSync(resolve(out, 'index.html'), html);
   writeFileSync(resolve(out, '_headers'), readFileSync(resolve(here, 'public/_headers')));
-  console.log(`index.html ${(html.length / 1e6).toFixed(2)} MB，gzip ${(gzipSync(html, {level: 9}).length / 1e6).toFixed(2)} MB`);
+  // 先壓好，由 edge.mjs 送出：下載量約剩三分之一。
+  const raw = Buffer.from(html), br = brotliCompressSync(raw, {params: {[constants.BROTLI_PARAM_QUALITY]: 11, [constants.BROTLI_PARAM_LGWIN]: 24, [constants.BROTLI_PARAM_SIZE_HINT]: raw.length}});
+  writeFileSync(resolve(out, 'index.html.br'), br);
+  console.log(`index.html ${(raw.length / 1e6).toFixed(2)} MB，Brotli ${(br.length / 1e6).toFixed(2)} MB`);
 }
