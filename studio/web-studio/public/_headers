@@ -5,4 +5,4 @@
   Content-Security-Policy: frame-ancestors 'none'
   Permissions-Policy: microphone=(self), camera=(), geolocation=(), payment=(), usb=(), display-capture=()
   Cross-Origin-Opener-Policy: same-origin
-  Cache-Control: no-cache
+  Cache-Control: no-cache, no-transform
