@@ -51,8 +51,6 @@ node web-studio/build.mjs build-web web-studio/dist    # 產生 index.html 和 f
 node web-studio/serve.mjs                              # 打開 http://localhost:8765/
 ~~~
 
-`scripts/wasm-from-try.mjs` 只能取出上游已發布的九款核心，降噪（hush）一定要自己編。
-
 ## 測試
 
 不出聲，也不碰真的麥克風。

@@ -111,7 +111,7 @@ node web-studio/serve.mjs                              # 打開 http://localhost
 
 - `studio/web-studio/`：雲間留聲閣，也就是線上這一版。
 - `studio/core/`：十款工具的核心，用 C++ 寫成。
-- `studio/daw/`、`studio/plugins/`、`rescuer/` 等：原專案的桌面程式和外掛原始碼。我們沒有發布這些，也沒有提供安裝檔。
+- `studio/web/`：把核心編成 WebAssembly，以及和原生版比對的測試。
 - README 的截圖用 `node web-studio/tests/readme-shots.mjs` 重拍。
 
 </details>
@@ -130,14 +130,12 @@ node web-studio/serve.mjs                              # 打開 http://localhost
 
 片段的音量旋鈕、靜音和獨奏，還有版面拖拉，參考了 REAPER 的操作方式（細節不完全相同），沒有使用 REAPER 的程式碼。
 
-每一項改了什麼，寫在[網頁錄音室的聲明](studio/web-studio/NOTICE.txt)和[來源與授權](studio/release/Credits.md)。桌面程式與外掛用到的，列在 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+每一項的來源、授權和改動，列在[來源與授權](THIRD_PARTY_NOTICES.md)。
 
 ## 授權
 
 程式是 [AGPLv3](LICENSE)，可以用、可以改、可以傳給別人。改過的版本要散布，或架成網站給人用，程式碼也得公開。
 
 **沐玖的名稱、標誌和美術不在 AGPL 內，保留所有權利**，不得用於商業用途。直播、影片和縮圖可以露出網站畫面，開營利也可以。散布你自己的修改版之前，請換掉名稱和美術。完整條款在[美術授權](studio/web-studio/ART-LICENSE.md)。
-
-repo 裡留著的原專案插圖是 CC BY 4.0，Air Restorer 是 MIT，出處列在 [CREDITS.txt](CREDITS.txt)。網站沒有用到這些插圖。
 
 你錄的聲音是你的，我們不主張任何權利。

@@ -111,7 +111,7 @@ Tests, deployment and file layout are in the [developer notes](studio/web-studio
 
 - `studio/web-studio/`: Pavilion of Clouds, the version that is online.
 - `studio/core/`: the ten tools, in C++.
-- `studio/daw/`, `studio/plugins/`, `rescuer/` and others: source for the original project's desktop app and plug-ins. We do not release these or provide installers.
+- `studio/web/`: compiles the tools to WebAssembly and tests them against native builds.
 - Retake the README screenshots with `node web-studio/tests/readme-shots.mjs`.
 
 </details>
@@ -130,14 +130,12 @@ Pavilion of Clouds is based on [ScissorSound](https://github.com/Subaiyaya/sciss
 
 The clip volume knob, mute, solo and layout resizing are inspired by REAPER, though the details differ. No REAPER code is used.
 
-What was changed in each is listed in the [web studio notice](studio/web-studio/NOTICE.txt) and the [credits](studio/release/Credits.md). Code used by the desktop app and plug-ins is listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Sources, licences and changes for each are in [Credits and licences](THIRD_PARTY_NOTICES.md).
 
 ## Licence
 
 The code is [AGPLv3](LICENSE). Use it, change it, share it. If you share a changed version or run it as a website for others, publish that code too.
 
 **Mujiu's name, logo and artwork are not covered by the AGPL. All rights are reserved**, and commercial use is not allowed. Streams, videos and thumbnails may show the site, including monetised ones. Before you distribute your own version, replace the name and artwork. Full terms are in the [artwork licence](studio/web-studio/ART-LICENSE.md).
-
-The original project's drawings are still in this repo under CC BY 4.0, and Air Restorer is MIT. Credits are in [CREDITS.txt](CREDITS.txt). The site does not use those drawings.
 
 Your recordings are yours. We claim no rights to them.

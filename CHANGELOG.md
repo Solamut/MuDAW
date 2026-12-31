@@ -15,6 +15,7 @@
 - 點片段會把播放線移過去，再按 S 就從那裡剪開。滑鼠停在按鈕上，會出現它的快速鍵。
 - README 補上用到的開源程式，包括去口水音改寫自 Audacity。
 - 這個 repo 的語言只留繁體中文和英文。
+- 移除原專案的插圖，以及用到它們的官網、試用頁、Air Restorer、桌面程式和外掛原始碼。這些都還在上游的 ScissorSound。
 
 Mujiu's web studio, versioned separately from ScissorSound below.
 
@@ -29,6 +30,7 @@ Mujiu's web studio, versioned separately from ScissorSound below.
 - The README now lists the open-source code used here, including the mouth-click remover adapted from Audacity.
 - Using a different microphone for one take no longer changes the project's latency setting.
 - This repo now keeps only Traditional Chinese and English.
+- Removed the original project's drawings, along with the site, web demo, Air Restorer, desktop app and plug-in source that used them. They remain available in upstream ScissorSound.
 
 ## v1.1.0
 

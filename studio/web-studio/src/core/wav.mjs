@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// 24-bit PCM WAV，寫法和 /try/ 相同。
+// 24-bit PCM WAV。
 export function wav24(channels, rate) {
   const ch = channels.length, frames = channels[0].length, size = frames * ch * 3;
   const out = new Uint8Array(44 + size + (size & 1)), head = new DataView(out.buffer);

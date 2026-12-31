@@ -1,3 +1,0 @@
-#pragma once
-static const unsigned char ctBadgeBytes[] = { @CT_SVG@ 0 };
-static const char* const ctBadgeData = reinterpret_cast<const char*>(ctBadgeBytes);

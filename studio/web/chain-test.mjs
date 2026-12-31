@@ -97,18 +97,9 @@ for (const channels of [1, 2]) {
   check(measure([s.fill(0)]).value === -Infinity, '靜音響度');
 }
 
-// 7. 每種語言的項目都要齊，字型也要包含每個字。
+// 7. 每種語言的項目都要齊。
 const shape = v => typeof v === 'string' ? 0 : Array.isArray(v) ? v.map(shape) : Object.fromEntries(Object.keys(v).sort().map(k => [k, shape(v[k])]));
-const cover = JSON.parse(readFileSync(new URL('app/fonts/coverage.json', import.meta.url)));
-const fonts = {'zh-TW': ['sans', 'serif'], en: ['sans', 'poster']};
-const letters = v => typeof v === 'string' ? v : Object.values(v).map(letters).join('');
-for (const [id, table] of Object.entries(LANGS)) {
-  check(JSON.stringify(shape(table)) === JSON.stringify(shape(LANGS['zh-TW'])), `${id} 少了項目`);
-  for (const f of fonts[id] ?? []) {
-    const {name, ...rest} = table, missing = [...new Set(letters(rest))].filter(c => !cover[f].includes(c));
-    check(!missing.length, `${id} 的 ${f} 缺字 ${missing.join('')}`);
-  }
-}
+for (const [id, table] of Object.entries(LANGS)) check(JSON.stringify(shape(table)) === JSON.stringify(shape(LANGS['zh-TW'])), `${id} 少了項目`);
 
 // 8. 60 秒立體聲、九款全開：每款各花多少時間、檔案多大。
 const x = voice(rate, 2, LIMIT), full = await compare('60 秒立體聲九款', x, ORDER.map(id => ({id, set: defaults(id)})));
