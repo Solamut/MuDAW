@@ -18,7 +18,7 @@ Recorded it. Now what?<br>A small DAW and a pile of vocal tools with silly names
 
 </div>
 
-> This fork also contains Mujiu's web recording studio, documented in [studio/web-studio](studio/web-studio). Mujiu's artwork has [its own terms](studio/web-studio/ART-LICENSE.md) and may not be used commercially, except for the stream and video use those terms allow. The rest of this page describes upstream ScissorSound.
+> This fork also contains Mujiu's web recording studio, documented in [studio/web-studio](studio/web-studio). Mujiu's artwork has [its own terms](studio/web-studio/ART-LICENSE.md) and may not be used commercially, except for the stream, video and thumbnail use those terms allow. The rest of this page describes upstream ScissorSound.
 
 ## Why I made this
 

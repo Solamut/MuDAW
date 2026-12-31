@@ -43,7 +43,7 @@ export const STUDIO = {
     openYes: '打開', openNewer: '這份備份是用較新的版本做的，請重新整理取得新版。', openFormat: '這不是雲間留聲閣的備份檔（.mujiu）。', openDamaged: '這份備份不完整或壞掉了，目前的歌沒有動。', openDone: '備份打開了。',
     openUnsaved: '備份打開了，但還沒存進這台裝置。先不要關掉分頁。', newTitle: '開新的歌？', newBody: '目前這首會被換掉。這一頁關掉之前都可以按「復原」回來。', newYes: '開新的', wipeBtn: '刪除本機資料', wipeTitle: '刪除這台裝置上的全部資料？',
     wipeBody: '草稿、所有錄音和沒收好的錄音都會刪掉，不能復原。', wipeYes: '全部刪除', privacyTitle: '隱私說明', legalTitle: '授權與來源',
-    legalLead: '程式以 AGPL-3.0-only 公開，改自蘇白（Subaiyaya）的 ScissorSound。沐玖的名稱、標誌、立繪與舞台美術不在這個授權內：可以在使用本站時觀看，也可以在直播和影片裡露出本站畫面（包括有收益的）；不得下載、擷取或改作後用於商業用途。'
+    legalLead: '程式以 AGPL-3.0-only 公開，改自蘇白（Subaiyaya）的 ScissorSound。沐玖的名稱、標誌、立繪與舞台美術不在這個授權內：可以在使用本站時觀看，也可以在直播、影片和縮圖裡使用本站畫面（包括有收益的），或非商業地分享截圖；不得下載、擷取或改作後用於商業用途。'
   },
   en: {
     title: 'Pavilion of Clouds | Mujiu Recording Studio', untitled: 'Untitled song', rewind: 'Back to start', play: 'Play', pause: 'Pause', rec: 'Record',
@@ -129,7 +129,7 @@ export const STUDIO = {
     newBody: 'It replaces the current one. You can undo this until you close the page.', newYes: 'Start new', wipeBtn: 'Delete local data',
     wipeTitle: 'Delete everything on this device?', wipeBody: 'The draft, all recordings and unfinished takes will be deleted. This cannot be undone.',
     wipeYes: 'Delete everything', privacyTitle: 'Privacy', legalTitle: 'Licences and credits',
-    legalLead: 'The code is open source under AGPL-3.0-only and is based on ScissorSound by Subaiyaya. Mujiu’s name, logo, character art and stage art are not covered by that licence: you may view them while using this site and show the site on screen in streams and videos, including monetised ones, but may not download, extract or adapt them for commercial use.'
+    legalLead: 'The code is open source under AGPL-3.0-only and is based on ScissorSound by Subaiyaya. Mujiu’s name, logo, character art and stage art are not covered by that licence: you may view them while using this site, show the site in streams, videos and their thumbnails, including monetised ones, and share screenshots non-commercially, but may not download, extract or adapt them for commercial use.'
   },
   ja: {
     title: '雲間留聲閣｜沐玖の録音室', untitled: '無題の歌', rewind: '先頭へ', play: '再生', pause: '一時停止', rec: '録音', stopRec: '録音を止める', loop: '選んだクリップをループ', bpm: 'テンポ（BPM）、クリックで入力', metro: 'メトロノーム',
@@ -179,7 +179,7 @@ export const STUDIO = {
     openFormat: '雲間留聲閣のバックアップ（.mujiu）ではありません。', openDamaged: 'バックアップが不完全か壊れています。今の歌は変わっていません。', openDone: 'バックアップを開きました。',
     openUnsaved: 'バックアップを開きましたが、まだ端末に保存されていません。タブを閉じないでください。', newTitle: '新しい歌を始めますか？', newBody: '今の歌と入れ替わります。このページを閉じるまでは「元に戻す」で戻れます。', newYes: '始める', wipeBtn: '端末内データを削除',
     wipeTitle: 'この端末のデータをすべて削除しますか？', wipeBody: '下書き、すべての録音、途中の録音を削除します。元に戻せません。', wipeYes: 'すべて削除', privacyTitle: 'プライバシーについて', legalTitle: 'ライセンスと出典',
-    legalLead: 'プログラムは AGPL-3.0-only で公開しており、蘇白（Subaiyaya）の ScissorSound をもとにしています。沐玖の名前、ロゴ、立ち絵、舞台美術はこのライセンスの対象外です。本サイトの利用中に見ることや、配信や動画（収益化したものを含む）で本サイトの画面を映すことはできますが、ダウンロード、抽出、改変して商用利用することはできません。'
+    legalLead: 'プログラムは AGPL-3.0-only で公開しており、蘇白（Subaiyaya）の ScissorSound をもとにしています。沐玖の名前、ロゴ、立ち絵、舞台美術はこのライセンスの対象外です。本サイトの利用中に見ること、配信や動画とそのサムネイル（収益化したものを含む）で本サイトの画面を使うこと、非商用でスクリーンショットを共有することはできますが、ダウンロード、抽出、改変して商用利用することはできません。'
   }
 };
 export const TOOLTEXT = {

@@ -30,7 +30,7 @@ Illustrations © Subaiyaya, CC BY 4.0. Resized, rotated, cropped and converted f
 VST is a trademark of Steinberg Media Technologies GmbH.
 
 雲間留聲閣 / Mujiu studio (studio/web-studio/)
-  沐玖的名稱、標誌、立繪與舞台美術保留所有權利，除條款允許的直播與影片露出外，不得用於商業用途，也不適用本專案的程式授權。
-  Mujiu's name, logo and artwork: all rights reserved, no commercial use except the stream and
-  video use allowed by the terms, not under the code licence.
+  沐玖的名稱、標誌、立繪與舞台美術保留所有權利，除條款允許的直播、影片與縮圖外，不得用於商業用途，也不適用本專案的程式授權。
+  Mujiu's name, logo and artwork: all rights reserved, no commercial use except the stream,
+  video and thumbnail use allowed by the terms, not under the code licence.
   條款 / Terms: studio/web-studio/ART-LICENSE.md

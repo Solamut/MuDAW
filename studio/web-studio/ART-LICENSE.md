@@ -14,11 +14,15 @@
 
 - 使用本站時，在瀏覽器裡觀看這些美術。瀏覽器為了顯示網頁而產生的暫存副本包括在內。
 - 為了開發、測試或檢查本專案，在自己的電腦上保留儲存庫的副本。
-- 在直播和影片裡露出本站畫面，包括開啟營利、有抖內或業配收入的內容，也包括為了直播或剪片而做的裁切、縮放與疊字。前提是你正在使用或介紹本站，而且沒有把美術單獨截出來當成頭像、素材或商品。
+- 在直播和影片裡露出本站畫面，包括開啟營利、有抖內或業配收入的內容。
+- 用本站畫面的截圖當這些直播或影片的縮圖。
+- 非商業地分享本站畫面的截圖，例如貼在社群。
+
+後三項可以為了直播、剪片或排版而裁切、縮放與疊字。前提是你正在使用或介紹本站，而且沒有把美術單獨截出來當成頭像、素材或商品。
 
 ## 不可以
 
-除了上面允許的直播與影片露出：
+除了上面允許的直播、影片與縮圖：
 
 - 下載、擷取、截圖或以其他方式取得這些美術後，用於任何商業用途，包括販售、周邊商品、廣告、付費內容、募資，以及商業網站或應用程式。
 - 改作、去背、重新上色或拼貼後用於商業用途。
@@ -47,9 +51,9 @@ Effective 30 December 2026. If the two versions differ, the Traditional Chinese 
 
 The source code is licensed under AGPL-3.0-only. **The following is not, and all rights are reserved** by Mujiu and the respective artists: the names "沐玖" and "Mujiu" and the logo; Mujiu's character art, character design and any recognisable image of Mujiu, including files added later; and the stage and interface art listed above. The ten tool icons and `favicon.svg` are part of the program and are under AGPL-3.0-only.
 
-**You may** view the art in your browser while using this site, and keep a copy of the repository on your own computer to develop, test or inspect the project. You may also show the site on screen in streams and videos, including monetised or sponsored ones, and crop, scale or overlay text on it for that stream or video, as long as you are using or presenting the site and do not extract the art on its own for avatars, assets or merchandise.
+**You may** view the art in your browser while using this site, and keep a copy of the repository on your own computer to develop, test or inspect the project. You may also show the site on screen in streams and videos, including monetised or sponsored ones, use a screenshot of the site as the thumbnail of such a stream or video, and share screenshots of the site non-commercially, for example on social media. You may crop, scale or overlay text for the stream, video, thumbnail and sharing uses, as long as you are using or presenting the site and do not extract the art on its own for avatars, assets or merchandise.
 
-**Except for the stream and video use allowed above, you may not** download, extract, screenshot or otherwise obtain the art for any commercial use, including sales, merchandise, advertising, paid content, fundraising, or commercial sites and apps; or adapt, cut out, recolour or collage it for commercial use.
+**Except for the stream, video and thumbnail use allowed above, you may not** download, extract, screenshot or otherwise obtain the art for any commercial use, including sales, merchandise, advertising, paid content, fundraising, or commercial sites and apps; or adapt, cut out, recolour or collage it for commercial use.
 
 **In no case may you** redistribute the art files on their own or as an asset pack; use them to train, fine-tune or generate AI image, voice or character models; or impersonate Mujiu or imply Mujiu's endorsement.
 
