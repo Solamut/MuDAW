@@ -8,12 +8,11 @@ from fontTools.ttLib import TTFont
 from fontTools.varLib import instancer
 here, src = Path(__file__).parent, Path(sys.argv[1])
 blocks = dict(re.findall(r"^  '?([\w-]+)'?: \{\n(.*?)^  \}", (here / 'lang.mjs').read_text(encoding='utf-8'), re.M | re.S))
-assert set(blocks) == {'zh-TW', 'en', 'ja'}, '新語言請在下面指定字型'
+assert set(blocks) == {'zh-TW', 'en'}, '新語言請在下面指定字型'
 always = {chr(c) for c in range(32, 127)} | set('中文日本語…’，。、：（）')
-west, tc, ja = always | set(blocks['en']), always | set(blocks['zh-TW']) | set(blocks['en']), always | set(blocks['ja'])
+west, tc = always | set(blocks['en']), always | set(blocks['zh-TW']) | set(blocks['en'])
 jobs = [
     ('sanstc.ttf', 'sans', 'SS Sans', (500, 900), tc), ('seriftc.ttf', 'serif', 'SS Serif', 900, tc),
-    ('sansjp.ttf', 'sans-jp', 'SS Sans JP', (500, 900), ja), ('serifjp.ttf', 'serif-jp', 'SS Serif JP', 900, ja),
     ('anton.ttf', 'poster', 'SS Poster', None, west)]
 
 

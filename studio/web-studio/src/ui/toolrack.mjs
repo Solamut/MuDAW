@@ -10,6 +10,7 @@
 //   回傳 {render(view), tick(live)}
 //   view：{chain: [{id,on,values}], open, bypassAll, band, more, busy, progress, curve, focus}
 //   live：{frame, rate, series(toolId, k)}
+import {icon} from './help.mjs';
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
 const fill = (s, a, b) => String(s).replace('{a}', a).replace('{b}', b);
 
@@ -42,15 +43,12 @@ export function createToolRack(root, {defs, text, art, graphs, onAction}) {
     v.chain.forEach((s, i) => {
       if (i) chips.push('<span class="chain-arrow" aria-hidden="true"></span>');
       const on = s.on && !v.bypassAll, open = v.open === s.id, tt = text.tools[s.id];
-      chips.push(`<div class="tool-sticker${on ? '' : ' off'}${open ? ' active' : ''}" role="listitem" tabindex="0" draggable="false" data-tool="${s.id}" data-index="${i}" aria-current="${open}" aria-label="${i + 1}. ${esc(tt.nick)}（${esc(defs[s.id].name)}）${s.on ? T.on : T.off}" title="${esc(T.moveHint)}">
-        <span class="ts-order">${i + 1}</span>
-        <img src="${art[s.id]}" alt="" draggable="false">
-        <div class="ts-head"><span class="ts-nick">${esc(tt.nick)}</span>
-          <button type="button" class="ts-sw" data-toggle="${s.id}" role="switch" aria-checked="${s.on}">${s.on ? T.on : T.off}</button></div>
-        <span class="ts-en">${esc(defs[s.id].name)}</span>
+      chips.push(`<div class="tool-sticker${on ? '' : ' off'}${open ? ' active' : ''}" role="listitem" tabindex="0" draggable="false" data-tool="${s.id}" data-index="${i}" aria-current="${open}" aria-label="${i + 1}. ${esc(tt.fn)}：${on ? T.on : T.off}" data-help="tool:${s.id}">
+        <img src="${art[s.id]}" alt="" draggable="false"><span class="ts-nick">${esc(tt.fn)}</span>
+        <button type="button" class="ts-power" data-toggle="${s.id}" data-help="toolPower" role="switch" aria-checked="${s.on}" aria-label="${esc(tt.fn)}">${icon('power')}</button>
       </div>`);
     });
-    chips.push(`<button type="button" class="add-tool-btn" data-add><span>＋</span><span>${esc(T.addTool)}</span></button>`);
+    chips.push(`<button type="button" class="add-tool-btn" data-add data-help="addTool" aria-label="${esc(T.addTool)}">${icon('plus')}</button>`);
     strip.innerHTML = chips.join('');
     if (v.focus) strip.querySelector(`[data-tool="${v.focus}"]`)?.focus();
     renderPanel();
@@ -59,7 +57,7 @@ export function createToolRack(root, {defs, text, art, graphs, onAction}) {
   function renderPanel() {
     const v = view, s = slotOf(v.open) ?? v.chain[0];
     canvas = null;
-    if (!s) { wrap.innerHTML = `<div class="tool-card"><div class="tc-info"><p class="tc-role">${esc(T.noToolYet)}</p></div></div>`; return; }
+    if (!s) { wrap.innerHTML = `<p class="tc-none">${esc(T.noToolYet)}</p>`; return; }
     const def = defs[s.id], tt = text.tools[s.id], isEq = s.id === 'eq';
     let params = def.params;
     if (isEq) params = params.filter(p => p.id.replace(/\D+/, '') === String(v.band));
@@ -77,18 +75,13 @@ export function createToolRack(root, {defs, text, art, graphs, onAction}) {
     };
     const status = v.busy ? `<span class="viz-busy${v.preview ? ' preview' : ''}">${esc(v.busyText ?? fill(T.busy, Math.round((v.progress ?? 0) * 100)))}</span>` : !s.on || v.bypassAll ? `<span class="viz-busy off">${esc(T.offTool)}</span>` : '';
     wrap.innerHTML = `<div class="tool-card" data-tool="${s.id}">
-      <div class="tc-info"><div>
-        <div class="tc-head"><img src="${art[s.id]}" alt=""><div><div class="tc-nick">${esc(tt.nick)}</div><span class="tc-brand">${esc(def.name)}</span></div></div>
-        <p class="tc-role">${esc(tt.role)}</p></div>
-        <div class="tc-foot"><button type="button" class="mini-btn" data-reset>${esc(T.reset)}</button><button type="button" class="mini-btn danger" data-remove>${esc(T.remove)}</button></div>
-      </div>
-      <div class="tc-body with-viz">
-        <div class="eq-viz-box"><canvas class="tool-graph" tabindex="0" aria-label="${esc(tt.nick)}"></canvas><span class="eq-viz-tag"></span>${status}${isEq ? `<span class="viz-note">${esc(T.staticCurve)}</span>` : ''}</div>
-        <div class="tc-controls scroller">
-          ${isEq ? `<div class="band-row"><div class="band-chips" role="group">${[1, 2, 3, 4, 5, 6, 7, 8].map(i => `<button type="button" class="band-chip${s.values['on' + i] ? ' lit' : ''}" data-band="${i}" aria-pressed="${i === v.band}">${i}</button>`).join('')}</div><span class="band-title">${esc(fill(T.bandTitle, v.band, text.eqTypes[s.values['type' + v.band]]))}</span></div>` : ''}
-          <div class="params-grid">${shown.map(control).join('')}</div>
-          ${more.length ? `<button type="button" class="more-btn" data-more aria-expanded="${!!v.more}">${esc(v.more ? T.less : T.more)}</button>` : ''}
-        </div>
+      <div class="eq-viz-box"><canvas class="tool-graph" tabindex="0" data-help="graph" aria-label="${esc(tt.fn)}"></canvas><span class="eq-viz-tag"></span>${status}</div>
+      <div class="tc-side">
+        <div class="tc-bar">${isEq ? `<div class="band-chips" role="group" data-help="band">${[1, 2, 3, 4, 5, 6, 7, 8].map(i => `<button type="button" class="band-chip${s.values['on' + i] ? ' lit' : ''}" data-band="${i}" aria-pressed="${i === v.band}">${i}</button>`).join('')}</div>` : `<b class="tc-nick">${esc(tt.fn)}</b>`}<span class="tc-gap"></span>
+          ${more.length ? `<button type="button" class="ic-btn" data-more data-help="more" aria-expanded="${!!v.more}" aria-label="${esc(v.more ? T.less : T.more)}">${icon('more')}</button>` : ''}
+          <button type="button" class="ic-btn" data-reset data-help="reset" aria-label="${esc(T.reset)}">${icon('reset')}</button>
+          <button type="button" class="ic-btn danger" data-remove data-help="removeTool" aria-label="${esc(T.remove)}">${icon('trash')}</button></div>
+        <div class="tc-controls scroller"><div class="params-grid">${shown.map(control).join('')}</div></div>
       </div></div>`;
     wrap.querySelectorAll('input[type=range]').forEach(syncRange);
     canvas = wrap.querySelector('canvas');
@@ -194,7 +187,7 @@ export function createToolRack(root, {defs, text, art, graphs, onAction}) {
       if (to < 0 || to >= view.chain.length) return;
       e.preventDefault();
       onAction({type: 'move', from: i, to, focus: st.dataset.tool});
-      say.textContent = fill(T.moved, text.tools[st.dataset.tool].nick, to + 1);
+      say.textContent = fill(T.moved, text.tools[st.dataset.tool].fn, to + 1);
     } else if (e.key === 'Enter' || e.key === ' ') {
       if (e.target.closest('button')) return;
       e.preventDefault(); onAction({type: 'open', id: st.dataset.tool});

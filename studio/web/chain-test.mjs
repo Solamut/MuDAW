@@ -100,7 +100,7 @@ for (const channels of [1, 2]) {
 // 7. 每種語言的項目都要齊，字型也要包含每個字。
 const shape = v => typeof v === 'string' ? 0 : Array.isArray(v) ? v.map(shape) : Object.fromEntries(Object.keys(v).sort().map(k => [k, shape(v[k])]));
 const cover = JSON.parse(readFileSync(new URL('app/fonts/coverage.json', import.meta.url)));
-const fonts = {'zh-TW': ['sans', 'serif'], en: ['sans', 'poster'], ja: ['sans-jp', 'serif-jp']};
+const fonts = {'zh-TW': ['sans', 'serif'], en: ['sans', 'poster']};
 const letters = v => typeof v === 'string' ? v : Object.values(v).map(letters).join('');
 for (const [id, table] of Object.entries(LANGS)) {
   check(JSON.stringify(shape(table)) === JSON.stringify(shape(LANGS['zh-TW'])), `${id} 少了項目`);

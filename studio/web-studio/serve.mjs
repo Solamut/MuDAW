@@ -4,8 +4,12 @@
 import {createServer} from 'node:http';
 import {readFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
-const file = fileURLToPath(new URL('dist/index.html', import.meta.url)), port = Number(process.env.PORT ?? 8765);
+const dist = new URL('dist/', import.meta.url), port = Number(process.env.PORT ?? 8765);
 createServer((req, res) => {
-  if (req.url !== '/' && !req.url.startsWith('/?') && !req.url.startsWith('/index.html')) { res.writeHead(404).end(); return; }
-  res.writeHead(200, {'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store'}).end(readFileSync(file));
+  // 只有首頁和 fx/ 裡用到才下載的效果器，其他一律沒有。
+  const path = req.url.split('?')[0], fx = path.match(/^\/(fx\/[\w-]+\.js)$/)?.[1];
+  let body = null;
+  if (fx || path === '/' || path === '/index.html') try { body = readFileSync(fileURLToPath(new URL(fx ?? 'index.html', dist))); } catch { /* 還沒建置，或是舊版的檔名 */ }
+  if (!body) { res.writeHead(404).end(); return; }
+  res.writeHead(200, {'content-type': `${fx ? 'text/javascript' : 'text/html'}; charset=utf-8`, 'cache-control': 'no-store'}).end(body);
 }).listen(port, '127.0.0.1', () => console.log(`http://localhost:${port}/`));

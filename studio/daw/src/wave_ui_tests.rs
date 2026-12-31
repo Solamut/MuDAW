@@ -218,7 +218,7 @@ fn import_keeps_view() -> Res<()> {
 }
 #[test]
 fn wave_translations() {
-    let tables = [include_str!("../lang/zh-TW.json"),include_str!("../lang/en.json"),include_str!("../lang/ja.json"),include_str!("../lang/ko.json")].map(|s|serde_json::from_str::<Vec<String>>(s).unwrap());
+    let tables = [include_str!("../lang/zh-TW.json"),include_str!("../lang/en.json")].map(|s|serde_json::from_str::<Vec<String>>(s).unwrap());
     for row in 584..tables[0].len(){
         for table in &tables[1..] {
             assert_eq!(table.len(),tables[0].len());

@@ -137,8 +137,6 @@ pub fn missing(names: &str) -> String {
     let text = [
         "找不到 VST3，已改用內建效果",
         "VST3 missing. Using built-in effect",
-        "VST3 が見つからないため内蔵エフェクトを使用します",
-        "VST3를 찾을 수 없어 내장 효과를 사용합니다",
     ][i18n::index()];
     format!("⚠ {text} · {names}")
 }

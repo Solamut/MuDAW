@@ -7,7 +7,7 @@ const BACK = 3.5, AHEAD = .5; // 圖上顯示播放頭前 3.5 秒到後 0.5 秒
 
 function frame(g, w, h) {
   g.clearRect(0, 0, w, h);
-  g.font = '600 12px system-ui, sans-serif';
+  g.font = '600 11px system-ui, sans-serif';
   g.lineWidth = 1;
 }
 function hline(g, w, y, color = GRID, dash = []) { g.strokeStyle = color; g.setLineDash(dash); g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); g.setLineDash([]); }
@@ -39,7 +39,7 @@ function playhead(g, w, h) { const x = w * BACK / (BACK + AHEAD); g.strokeStyle 
 function dot(g, x, y, active, text = '') {
   g.beginPath(); g.arc(x, y, active ? 9 : 7, 0, Math.PI * 2);
   g.fillStyle = active ? RED : YEL; g.fill(); g.lineWidth = 2; g.strokeStyle = INK; g.stroke(); g.lineWidth = 1;
-  if (text) { g.fillStyle = active ? '#fff' : INK; g.font = '700 12px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, x, y + .5); g.font = '600 12px system-ui, sans-serif'; }
+  if (text) { g.fillStyle = active ? '#fff' : INK; g.font = '700 11px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, x, y + .5); g.font = '600 11px system-ui, sans-serif'; }
 }
 const at = (ctx, k) => { const f = ctx.series(k); return f ? f(ctx.frame) : null; };
 const fmt = (v, d = 1) => v === null || !Number.isFinite(v) ? '—' : v.toFixed(d);

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // 用真的瀏覽器操作網頁，全程靜音。用法：node web/page-test.mjs 瀏覽器 部分 [截圖資料夾]
-// 部分：flow 情境與匯出、edit 自己排鏈與調參數、files 各種檔案與挑 1 分鐘、rec 麥克風（Chromium 假裝置）、looks 三語版面與截圖、long 九款全開速度
+// 部分：flow 情境與匯出、edit 自己排鏈與調參數、files 各種檔案與挑 1 分鐘、rec 麥克風（Chromium 假裝置）、looks 兩語版面與截圖、long 九款全開速度
 import {createServer} from 'node:http';
 import {readFileSync, writeFileSync, mkdirSync, truncateSync, appendFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';

@@ -56,14 +56,16 @@ async function crash() {
   check(await until(p, () => document.getElementById('askDlg').open), '重開後主動詢問要不要放回');
   // 再抽掉中間一塊
   const blocks = left.filter(k => !k.endsWith('meta')).sort();
+  const at = k => Number(k.split(':').pop()) - Number(blocks[0].split(':').pop()), next = await p.evaluate(async k => [...new Float32Array(await window.__studio.store.kv.get(k))], blocks[3]);
   await p.evaluate(k => window.__studio.store.kv.del(k), blocks[2]);
   await p.reload(); await p.waitForFunction(() => window.__studio);
   await until(p, () => document.getElementById('askDlg').open);
   await p.click('#askYes'); await until(p, () => window.__studio.project.tracks[1].clips.length);
   const [k] = await clips(p), seconds = k?.frames / 48000;
   check(k && seconds > 4.5, '救回來，長度不因缺一塊而縮短', `${seconds?.toFixed(2)} 秒`);
-  const hole = await p.evaluate(() => { const s = window.__studio, x = s.engine.sources.get(s.project.tracks[1].clips[0].source)[0]; let z = 0, most = 0; for (const v of x) { z = v === 0 ? z + 1 : 0; most = Math.max(most, z); } return most / 48000; });
-  check(hole > .8 && hole < 1.6, '缺的那塊是靜音，後面沒有往前擠', `${hole.toFixed(2)} 秒`);
+  // 缺的那段全是 0，下一塊的每個樣本都還在原本的位置
+  const hole = await p.evaluate(([a, b, next]) => { const s = window.__studio, x = s.engine.sources.get(s.project.tracks[1].clips[0].source)[0]; return [x.subarray(a, b).every(v => v === 0), next.some(v => v !== 0) && next.every((v, i) => x[b + i] === v)]; }, [at(blocks[2]), at(blocks[3]), next]);
+  check(hole.every(Boolean), '缺的那塊是靜音，後面沒有往前擠', hole.join());
   await until(p, async () => !(await window.__studio.store.kv.keys()).some(x => x.startsWith('rec:')));
   await p.reload(); await p.waitForFunction(() => window.__studio); await p.waitForTimeout(600);
   check(!await p.evaluate(() => document.getElementById('askDlg').open) && (await clips(p)).length === 1, '放回之後不會再問一次');
@@ -111,8 +113,8 @@ async function wiped() {
 }
 async function twoTabs() {
   const c = await context(), a = await open(c), b = await c.newPage();
-  await b.goto(site.url('&b')); await b.locator('#phone').waitFor({timeout: 15000}).catch(() => {});
-  check(await b.locator('#phone').isVisible() && !await b.evaluate(() => !!window.__studio?.project), '第二個分頁不會打開草稿，會說明原因', await b.textContent('#phoneTitle'));
+  await b.goto(site.url('&b')); await b.locator('#notice').waitFor({timeout: 15000}).catch(() => {});
+  check(await b.locator('#notice').isVisible() && !await b.evaluate(() => !!window.__studio?.project), '第二個分頁不會打開草稿，會說明原因', await b.textContent('#noticeTitle'));
   await a.evaluate(() => window.__studio.doc.change('n', q => { q.name = '甲'; }));
   // 等真的存好再關，不能只等固定秒數：機器慢時會還沒存就被關掉。
   check(await until(a, () => window.__studio.ui.savedRev === window.__studio.ui.rev), '關掉之前，第一個分頁自動存好');
@@ -150,7 +152,7 @@ async function full() {
 async function exportFails() {
   const c = await context(), p = await open(c);
   await quiet(p); await take(p, 1500); await p.click('#btnRec'); await until(p, () => window.__studio.project.tracks[1].clips.length);
-  await p.evaluate(() => { window.__killWorkers = true; }); await p.click('[data-preset=calm]');
+  await p.evaluate(() => { window.__killWorkers = true; }); await p.click('#btnRack'); await p.click('[data-preset=calm]');
   await p.click('#btnExport'); await p.click('#exportGo');
   const said = await until(p, () => /處理失敗/.test(document.getElementById('exportStatus').textContent));
   check(said && await p.locator('#exportGo').isEnabled(), '匯出時背景執行緒死掉：說出是哪一軌，按鈕可以再按', await p.textContent('#exportStatus'));

@@ -19,3 +19,12 @@ test('收不下 br、HEAD、304、404、壓好的檔不見：原封不動', asyn
   for (const status of [304, 404]) assert.equal((await edge.fetch(ask('br'), env(() => new Response(null, {status, headers: html})))).status, status);
   assert.equal(await (await edge.fetch(ask('br'), env(undefined, () => new Response(null, {status: 404})))).text(), '<p>原文</p>');
 });
+test('效果器：一樣送壓好的，而且可以永久快取；找不到就照實回 404', async () => {
+  const js = () => new Response('原', {headers: {'content-type': 'text/javascript', 'cache-control': 'no-cache, no-transform'}}), at = a => new Request('https://mujiu.solamut.com/daw/fx/eq-0123456789ab.js', {headers: {'accept-encoding': a}});
+  for (const [a, text, enc] of [['br', 'BR', 'br'], ['gzip', '原', null]]) {
+    const r = await edge.fetch(at(a), env(js)); assert.equal(await r.text(), text); assert.equal(r.headers.get('content-encoding'), enc);
+    assert.match(r.headers.get('cache-control'), /immutable/); assert.equal(r.headers.get('content-type'), 'text/javascript');
+  }
+  const gone = await edge.fetch(at('br'), env(() => new Response('', {status: 404, headers: {'cache-control': 'no-cache'}})));
+  assert.equal(gone.status, 404); assert.doesNotMatch(gone.headers.get('cache-control'), /immutable/);
+});

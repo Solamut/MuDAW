@@ -68,6 +68,8 @@ export function check(p) {
     if (t.kind !== 'backing' && t.kind !== 'vocal') fail('音軌種類');
     num(t.vol, '音量', -60, 12); num(t.pan, '聲像', -1, 1);
     for (const k of ['mute', 'solo', 'arm', 'bypassAll']) flag(t[k], k);
+    if (t.nudge !== undefined) num(t.nudge, '對拍', -10000, 10000);
+    if (t.recorded !== undefined) flag(t.recorded, '錄音軌');
     if (!Array.isArray(t.chain) || !Array.isArray(t.clips)) fail('音軌內容');
     const tools = new Set();
     for (const s of t.chain) {

@@ -28,7 +28,8 @@ try {
   await page.goto(url(`&loopback=${LOOP}`));
   await page.waitForFunction(() => window.__studio);
   await page.screenshot({path: `${shots}/empty.png`});
-  check(await page.locator('.et-card').count() === 10, '第一次打開：空白狀態列出十款工具');
+  check(await page.locator('#emptyBox .pick-tool-btn').count() === 10 && !await page.locator('#rackBody').isVisible(), '第一次打開：調聲台收著，裡面列出十款工具');
+  await page.click('#btnRack');
 
   // 1. 匯入伴奏（真的走檔案選擇視窗）
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('#btnImportBacking')]);
@@ -106,7 +107,7 @@ try {
   const order = () => page.evaluate(() => window.__studio.project.tracks[1].chain.map(s => s.id).join(','));
   const o1 = await order();
   const a = await page.locator('.tool-sticker').nth(0).boundingBox(), c = await page.locator('.tool-sticker').nth(2).boundingBox();
-  await page.mouse.move(a.x + 40, a.y + 20); await page.mouse.down(); await page.mouse.move(c.x + c.width - 5, c.y + 20, {steps: 10}); await page.mouse.up();
+  await page.mouse.move(a.x + 40, a.y + a.height / 2); await page.mouse.down(); await page.mouse.move(c.x + c.width - 5, c.y + c.height / 2, {steps: 10}); await page.mouse.up();
   const o2 = await order();
   check(o2 !== o1 && o2.split(',')[0] !== o1.split(',')[0], '拖拉貼紙換順序', `${o1} → ${o2}`);
   await page.locator('.tool-sticker').nth(0).focus();
@@ -238,25 +239,12 @@ try {
   check(await p2.locator('.storage-bar').isVisible() && (await p2.textContent('.storage-bar')).includes('不能存草稿'), '不能存草稿：畫面上方紅色警告');
   await c2.close();
 
-  // 12. 三種語言
-  for (const [lang, word] of [['en', 'Export mix'], ['ja', 'ミックスを書き出す']]) {
-    const c3 = await browser.newContext(), p3 = await c3.newPage();
-    await p3.goto(url().replace('lang=zh-TW', `lang=${lang}`));
-    await p3.waitForFunction(() => window.__studio);
-    check((await p3.textContent('#btnExport')) === word, `${lang} 介面文字`);
-    await c3.close();
-  }
-
-  // 13. 手機：老實的通知，不是壞掉的編輯器
-  const phone = await browser.newContext({viewport: {width: 390, height: 844}, isMobile: true, hasTouch: true});
-  const pp = await phone.newPage();
-  await pp.goto(url());
-  await pp.waitForTimeout(800);
-  check(await pp.locator('#phone').isVisible() && !(await pp.locator('#shell').isVisible()), '手機：顯示說明，不開編輯器');
-  await pp.screenshot({path: `${shots}/phone.png`});
-  await pp.click('#phone [data-open=privacy]');
-  check((await pp.textContent('#privacyBody')).includes('Cloudflare') && (await pp.getAttribute('#phone [data-source]', 'href')).startsWith('https://github.com/'), '手機頁也看得到隱私說明與原始碼');
-  await phone.close();
+  // 12. 英文介面（語言偵測、設定頁在 ui.mjs；手機在 mobile.mjs）
+  const c3 = await browser.newContext(), p3 = await c3.newPage();
+  await p3.goto(url().replace('lang=zh-TW', 'lang=en'));
+  await p3.waitForFunction(() => window.__studio);
+  check((await p3.textContent('#btnExport')).trim() === 'Export', 'en 介面文字');
+  await c3.close();
 
   // 13b. 真的走 getUserMedia（Chromium 假麥克風裝置，會發出嗶聲）錄 1.5 秒
   const cm = await browser.newContext(), pm = await cm.newPage();
@@ -276,7 +264,7 @@ try {
   check(mic.ok && mic.peak > .01 && mic.seconds > 1, '真的用 getUserMedia 錄到聲音（假麥克風）', JSON.stringify(mic));
   await cm.close();
 
-  check(site.hits.every(h => /^GET \/(\?|favicon)/.test(h)), '從匯入、錄音到匯出，除了載入頁面沒有別的連線', [...new Set(site.hits)].join('，').slice(0, 200));
+  check(site.hits.every(h => /^GET \/(\?|favicon|fx\/)/.test(h)), '從匯入、錄音到匯出，除了頁面和效果器沒有別的連線', [...new Set(site.hits)].join('，').slice(0, 200));
   // 14. CSP：連線一律被擋
   const blocked = await page.evaluate(async () => { try { await fetch('https://example.com'); return false; } catch { return true; } });
   check(blocked, "CSP connect-src 'none'：網頁連不出去");

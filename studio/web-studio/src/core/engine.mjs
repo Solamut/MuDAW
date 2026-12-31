@@ -122,7 +122,7 @@ export class Engine {
           progress: v => { job.progress = v; this.onState(t.id, this.status(t.id)); }});
         let result;
         try { result = await attempt(dry(), keepAt, preview); } catch (e) {
-          if (e?.cancelled || stale()) throw e;
+          if (e?.cancelled || stale() || e?.code === 'fx') throw e; // 效果器沒下載到：重算也沒用，等有網路再試
           // 多半是記憶體不夠或背景執行緒掛了：收掉它、之後一次只算一軌，從乾聲重來一次。
           this.parallel = 1;
           this.renderer.drop?.(t.id);
@@ -137,7 +137,8 @@ export class Engine {
         this.jobs.delete(t.id);
         this.show(t.id, key, result, keep);
       } catch (e) {
-        if (!e?.cancelled) { if (this.jobs.get(t.id) === job) this.jobs.delete(t.id); this.onState(t.id, {busy: false, error: String(e?.message ?? e)}); throw Object.assign(e instanceof Error ? e : new Error(String(e)), {track: t.id}); }
+        // 已經被新設定取代的那次失敗了：不關新工作的事，別去動它的狀態。
+        if (!e?.cancelled && !stale()) { this.jobs.delete(t.id); this.onState(t.id, {busy: false, error: String(e?.message ?? e), code: e?.code}); throw Object.assign(e instanceof Error ? e : new Error(String(e)), {track: t.id}); }
       } finally { this.release(); }
     })();
     return job.promise;

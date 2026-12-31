@@ -7,7 +7,7 @@ const modules = {}, renderer = new TrackRenderer(modules);
 let ready = Promise.resolve();
 self.onmessage = async ({data: m}) => {
   // 編譯是非同步的，之後的工作要等它編完才能開始（不然會拿到還沒編好的核心）。
-  if (m.type === 'wasm') { ready = Promise.all(Object.entries(m.modules).map(async ([id, bytes]) => { modules[id] = await WebAssembly.compile(bytes); })); return; }
+  if (m.type === 'wasm') { const before = ready; ready = Promise.all([before, ...Object.entries(m.modules).map(async ([id, bytes]) => { modules[id] = await WebAssembly.compile(bytes); })]); return; }
   if (m.type === 'cancel') { renderer.cancel(m.serial); return; }
   if (m.type === 'forget') { renderer.forget(); return; }
   if (m.type !== 'render') return;

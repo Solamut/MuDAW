@@ -137,14 +137,14 @@ pub fn check(root: &Path, dir: Option<PathBuf>) -> Res<()> {
     for id in 1..=9 {
         let name = &theme.effects[id as usize];
         let label = surface::effect_name(name);
-        for i in 0..4 {
+        for i in 0..i18n::LANGS.len() {
             i18n::set(i);
             if i18n::tr(label) != label {
-                return Err("四語外掛名稱不一致".into());
+                return Err("兩語外掛名稱不一致".into());
             }
         }
         i18n::set(0);
-        writeln!(log, "{label} 四語一致 {:?}", path(name))?;
+        writeln!(log, "{label} 兩語一致 {:?}", path(name))?;
         if !installed(name) {
             writeln!(log, "{}", missing(name))?;
             continue;

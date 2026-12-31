@@ -84,7 +84,7 @@ If you'd rather listen first, the [website](https://scissorsoundaudio.com/?lang=
 ## The not-so-good bits
 
 - Windows x64 only. No Mac version yet.
-- Pitch Magnet speaks English, Traditional and Simplified Chinese, Japanese and Korean. The other plug-ins are still in Chinese only. Cover Cooker has English, Chinese, Japanese and Korean.
+- Pitch Magnet and Cover Cooker come in English and Traditional Chinese. The other plug-ins are still in Chinese only.
 - It only just came out, so there are bound to be bugs I haven't hit. Back up recordings you care about.
 
 If something breaks or you have a weird idea for a tool, [open an issue](https://github.com/Subaiyaya/scissorsound/issues). If you end up liking it, a star would make my day.

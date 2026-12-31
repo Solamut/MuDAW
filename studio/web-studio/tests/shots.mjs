@@ -20,6 +20,7 @@ try {
     await s.importFiles([f(b, '測試伴奏.wav')], 'backing');
     await s.importFiles([f(v, '測試主唱.wav')], s.project.tracks[1].id, 48000);
   }, [backing, vocal]);
+  await page.click('#btnRack');
   await page.click('[data-preset="pitchy"]');
   for (const id of ['space', 'hush']) await page.evaluate(([id]) => { const s = window.__studio; s.addTool(s.project.tracks[1].id, id); }, [id]);
   await page.waitForTimeout(500);

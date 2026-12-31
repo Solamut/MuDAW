@@ -53,7 +53,7 @@
 | 名字 | 一般叫什麼 | 什麼時候用 |
 |:-:|---|---|
 | <img src="assets/art/daw.svg" width="64" alt=""><br>[**Cover Cooker**](studio/daw) | DAW | 放伴奏、錄人聲、剪一剪、混完匯出。錄翻唱夠用了。 |
-| <img src="assets/art/magnet.svg" width="64" alt=""><br>[**Pitch Magnet**](studio/plugins/magnet) | Live Pitch | 邊唱邊修，走音會被吸回調上。介面有五種語言，可以全螢幕。 |
+| <img src="assets/art/magnet.svg" width="64" alt=""><br>[**Pitch Magnet**](studio/plugins/magnet) | Live Pitch | 邊唱邊修，走音會被吸回調上。介面有繁體中文和英文，可以全螢幕。 |
 | <img src="assets/art/pitch.svg" width="64" alt=""><br>[**Pitch Rescuer**](rescuer) | Pitch | 錄完才發現有幾個字走音，一個一個拉回來。 |
 | <img src="assets/art/ess.svg" width="64" alt=""><br>[**Snake Silencer**](studio/plugins/ess) | De-ess | ㄙ、ㄘ太刺耳，把蛇嘴夾起來就沒那麼嘶了。 |
 | <img src="assets/art/click.svg" width="64" alt=""><br>[**Click Zapper**](studio/plugins/click) | De-click | 嘴巴的啪搭聲都錄進去了。電它。 |
@@ -84,7 +84,7 @@
 ## 先講缺點
 
 - 目前只有 Windows x64，Mac 還沒有。
-- 只有 Pitch Magnet 可以切繁中、簡中、英文、日文、韓文，其他外掛的介面還是中文。Cover Cooker 可以切中文、英文、日文、韓文。
+- 只有 Pitch Magnet 和 Cover Cooker 可以切繁體中文和英文，其他外掛的介面還是中文。
 - 剛放出來，一定還有我沒遇到的問題。重要的錄音請先備份。
 
 壞掉或有怪點子，[開個 issue](https://github.com/Subaiyaya/scissorsound/issues) 跟我說。用起來覺得不錯的話，幫我按顆星星，我會很開心。

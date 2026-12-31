@@ -35,7 +35,7 @@ ScissorSound 網頁試用版（1 分鐘小錄音室）/ web try-it (1-minute stu
   LLVM libc++ and compiler-rt, Apache-2.0 WITH LLVM-exception, https://llvm.org
 
 字型 / Fonts, SIL Open Font License 1.1, subset and renamed for this page
-  SS Sans, SS Serif, SS Sans JP, SS Serif JP: Noto Sans/Serif TC, Noto Sans/Serif JP
+  SS Sans, SS Serif: Noto Sans/Serif TC
   SS Poster: Anton
 
 以下依序為 libebur128、NARA-WPE、CloudSeed、各字型與 AGPL-3.0 授權全文。

@@ -3,7 +3,7 @@
 <html lang="zh-Hant-TW">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="{{csp}}">
 <meta name="referrer" content="no-referrer">
 <title>雲間留聲閣｜沐玖的錄音室</title>
@@ -13,85 +13,91 @@
 <body>
 <div class="studio-shell" id="shell" hidden>
   <header class="topbar">
-    <div class="brand"><img src="{{art:mujiu-logo.svg}}" alt="沐玖 mujiu" width="150" height="62"><h1><span data-t="brand"></span><small data-t="brandSub"></small></h1></div>
+    <div class="brand"><h1><img src="{{art:mujiu-logo.svg}}" alt="" width="150" height="62"><span class="sr-only" data-t="brand"></span></h1>
+      <input class="proj-name" id="projName" spellcheck="false" maxlength="60" data-tip="songName">
+      <button type="button" class="save-chip" id="saveChip" aria-haspopup="dialog" data-icon="saved" data-help="save"><span id="saveTxt"></span></button></div>
     <div class="transport" role="group">
-      <button type="button" class="t-btn icon-only" id="btnRewind" data-tip="rewind"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h2.5v14H6zm3.5 7 9.5 6.5V5.5z"/></svg></button>
-      <button type="button" class="t-btn plaque" id="btnPlay" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path id="playIcon" d="M7 5v14l12-7z"/></svg><span id="playTxt"></span></button>
-      <button type="button" class="t-btn plaque rec-btn" id="btnRec" aria-pressed="false"><span class="rec-dot" aria-hidden="true"></span><span id="recTxt"></span></button>
-      <button type="button" class="t-btn icon-only toggle-btn" id="btnLoop" aria-pressed="false" data-tip="loop"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"/></svg></button>
-      <div class="time-box"><span class="time-cur" id="timeCur">00:00.0</span><span class="time-tot" id="timeTot">00:00.0</span></div>
-      <label class="bpm-val" data-tip="bpm"><input id="bpmNum" type="number" min="30" max="300" step="1" inputmode="numeric"><small>BPM</small></label>
-      <button type="button" class="mini-btn" id="btnMetro" aria-pressed="false" data-t="metro"></button>
+      <button type="button" class="ic-btn" id="btnRewind" data-tip="rewind" data-icon="rewind" data-help="rewind"></button>
+      <button type="button" class="ic-btn play-btn" id="btnPlay" aria-pressed="false" data-help="play"></button>
+      <button type="button" class="ic-btn rec-btn" id="btnRec" aria-pressed="false" data-help="rec"></button><span class="rec-txt" id="recTxt" role="status" hidden></span>
+      <button type="button" class="ic-btn toggle" id="btnLoop" aria-pressed="false" data-tip="loop" data-icon="loop" data-help="loop"></button>
+      <div class="time-box" data-help="time"><span class="time-cur" id="timeCur">00:00.0</span><span class="time-tot" id="timeTot">00:00.0</span></div>
+      <label class="bpm-val" data-help="bpm" aria-label="BPM"><input id="bpmNum" type="number" min="30" max="300" step="1" inputmode="numeric" data-tip="bpm"><small>BPM</small></label>
+      <button type="button" class="ic-btn toggle" id="btnMetro" aria-pressed="false" data-tip="metro" data-icon="metro" data-help="metro"></button>
     </div>
     <div class="top-right">
-      <div class="song"><input class="proj-name" id="projName" spellcheck="false" maxlength="60"><button type="button" class="save-chip" id="saveChip" aria-haspopup="dialog"></button></div>
-      <button type="button" class="t-btn plaque export-btn" id="btnExport" data-t="export"></button>
+      <span class="lim-chip" id="limChip" hidden></span>
+      <span class="flood" id="flood" role="status" hidden></span>
+      <div class="master" data-help="master"><div class="master-meter" aria-hidden="true"><div class="m-bar"><i id="mBarL"></i></div><div class="m-bar"><i id="mBarR"></i></div></div><span class="master-db" id="masterDb">–</span></div>
+      <button type="button" class="t-btn primary" id="btnExport" data-icon="export" data-help="export"><span data-t="export"></span></button>
     </div>
   </header>
 
   <section class="pool">
     <div class="subbar">
-      <div class="sub-left">
-        <span class="track-count" id="trackCount"></span>
-        <button type="button" class="mini-btn" id="btnImportBacking" data-t="addBacking"></button>
-        <button type="button" class="mini-btn" id="btnAddVocal" data-t="addVocal"></button>
+      <div class="tool-set">
+        <button type="button" class="ic-btn" id="btnImportBacking" data-tip="addBacking" data-icon="noteAdd" data-help="addBacking"></button>
+        <button type="button" class="ic-btn" id="btnAddVocal" data-tip="addVocal" data-icon="micAdd" data-help="addVocal"></button>
       </div>
-      <div class="edit-group">
-        <button type="button" class="mini-btn" id="btnCut" data-t="cut"></button>
-        <button type="button" class="mini-btn" id="btnUndo" data-t="undo"></button>
-        <button type="button" class="mini-btn" id="btnRedo" data-t="redo"></button>
-        <button type="button" class="mini-btn" id="btnSnap" aria-pressed="true" data-t="snap"></button>
-        <button type="button" class="mini-btn sq" id="btnZoomOut" data-tip="zoomOut">－</button>
-        <button type="button" class="mini-btn sq" id="btnZoomIn" data-tip="zoomIn">＋</button>
-        <button type="button" class="mini-btn" id="latChip" aria-haspopup="dialog"></button>
+      <div class="tool-set">
+        <button type="button" class="ic-btn" id="btnUndo" data-tip="undo" data-icon="undo" data-help="undo"></button>
+        <button type="button" class="ic-btn" id="btnRedo" data-tip="redo" data-icon="redo" data-help="redo"></button>
+        <button type="button" class="ic-btn" id="btnCut" data-tip="cut" data-icon="cut" data-help="cut"></button>
+        <button type="button" class="ic-btn toggle" id="btnSnap" aria-pressed="true" data-tip="snap" data-icon="snap" data-help="snap"></button>
       </div>
-      <div class="master">
-        <span class="sync-chip" id="syncChip" role="status" hidden></span>
-        <span class="lim-chip" id="limChip" hidden></span>
-        <span class="flood" id="flood" role="status" hidden></span>
-        <img class="bowl" src="{{art:fishbowl_water.svg}}" alt="" width="52" height="52">
-        <div class="master-meter-wrap"><span data-t="master"></span><div class="master-meter" aria-hidden="true"><div class="m-bar"><i id="mBarL"></i></div><div class="m-bar"><i id="mBarR"></i></div></div><span class="master-db" id="masterDb">-- dB</span></div>
+      <span class="sync-chip" id="syncChip" role="status" hidden></span>
+      <div class="tool-set end">
+        <button type="button" class="ic-btn" id="latChip" aria-haspopup="dialog" data-icon="latency" data-help="latency"></button>
+        <button type="button" class="ic-btn" id="btnZoomOut" data-tip="zoomOut" data-icon="zoomOut" data-help="zoomOut"></button>
+        <button type="button" class="ic-btn" id="btnZoomIn" data-tip="zoomIn" data-icon="zoomIn" data-help="zoomIn"></button>
+        <button type="button" class="ic-btn" id="btnSettings" aria-haspopup="dialog" data-tip="settings" data-icon="gear" data-help="settings"></button>
+        <button type="button" class="ic-btn toggle help-btn" id="btnHelp" aria-pressed="false" data-tip="help" data-icon="help" data-help="help"></button>
       </div>
     </div>
     <main class="workspace">
       <aside class="headers-col">
-        <div class="ruler-corner"><span data-t="trackCol"></span><span>48 kHz</span></div>
-        <div class="track-headers scroller" id="trackHeaders"></div>
-        <button type="button" class="add-track-row" id="btnAddTrackRow"></button>
+        <div class="ruler-corner"></div>
+        <div class="track-headers" id="trackHeaders"></div>
       </aside>
       <section class="timeline-col">
-        <div class="ruler" id="ruler"><div class="ruler-ticks" id="rulerTicks"></div></div>
+        <div class="water" id="water" aria-hidden="true"></div>
+        <div class="ruler" id="ruler" data-help="ruler"><div class="ruler-ticks" id="rulerTicks"></div></div>
         <div class="lanes-wrap scroller" id="lanesWrap">
           <div id="lanesInner"><div id="lanes"></div><div class="playhead" id="playhead"></div></div>
         </div>
-        <div class="lane-empty-footer" id="laneFooter"></div>
       </section>
     </main>
   </section>
 
-  <section class="rack">
+  <section class="rack closed" id="rack">
     <div class="rack-top">
-      <div class="rack-who"><span class="rack-track-pill" id="rackTrackPill"></span><span class="rack-label" id="rackLabel"></span></div>
-      <div class="presets-bar scroller" id="presetsBar" role="group"></div>
-      <button type="button" class="mini-btn bypass-all-btn" id="btnBypassAll" aria-pressed="false"></button>
+      <button type="button" class="rack-toggle" id="btnRack" aria-expanded="false" aria-controls="rackBody" data-icon="up" data-help="rack"><span class="rack-track-pill" id="rackTrackPill"></span></button>
+      <div class="rack-mini" id="rackMini"></div>
+      <div class="presets-bar scroller" id="presetsBar" role="group" data-tip="presets"></div>
+      <div class="fx-load" id="fxLoad" role="progressbar" aria-valuemin="0" hidden><span></span><i><b></b></i></div>
+      <span class="bypass-note" id="bypassNote"></span>
+      <button type="button" class="ic-btn toggle" id="btnBypassAll" aria-pressed="false" data-icon="bypass" data-help="bypass"></button>
     </div>
-    <div id="toolRack"></div>
-    <div class="empty-toolbox scroller" id="emptyBox" hidden></div>
-    <div class="sweep" id="sweep" aria-hidden="true"></div>
+    <div class="rack-body" id="rackBody">
+      <div id="toolRack"></div>
+      <div class="empty-toolbox scroller" id="emptyBox" hidden></div>
+      <div class="sweep" id="sweep" aria-hidden="true"></div>
+    </div>
   </section>
 
   <footer class="footbar">
-    <button type="button" class="link-btn" id="btnPrivacy" data-open="privacy" data-t="privacyBtn" title=""></button>
+    <button type="button" class="link-btn" id="btnPrivacy" data-open="privacy" data-t="privacyBtn"></button>
     <button type="button" class="link-btn" id="btnLegal" data-open="legal" data-t="legalBtn"></button>
     <a class="link-btn" id="sourceLink" data-source target="_blank" rel="noopener noreferrer" data-t="sourceBtn"></a>
     <span class="tags">#今天玖唱這首 #聲入玖境</span>
-    <select class="lang-sel" id="langSel" aria-label="語言 / Language"></select>
   </footer>
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 </div>
 
-<div class="phone-notice" id="phone" hidden>
-  <div class="pn-card"><img src="{{art:mujiu-logo.svg}}" alt="沐玖 mujiu" width="180" height="74"><h1 id="phoneTitle"></h1><p id="phoneBody"></p><p id="phoneTry"></p><p class="pn-links"><button type="button" class="link-btn" data-open="privacy" data-t="privacyBtn"></button><button type="button" class="link-btn" data-open="legal" data-t="legalBtn"></button><a class="link-btn" data-source target="_blank" rel="noopener noreferrer" data-t="sourceBtn"></a></p></div>
+<div class="m-app" id="mapp" hidden></div>
+
+<div class="phone-notice" id="notice" hidden>
+  <div class="pn-card"><img src="{{art:mujiu-logo.svg}}" alt="沐玖 mujiu" width="180" height="74"><h1 id="noticeTitle"></h1><p id="noticeBody"></p><p class="pn-links"><button type="button" class="link-btn" data-open="privacy" data-t="privacyBtn"></button><button type="button" class="link-btn" data-open="legal" data-t="legalBtn"></button><a class="link-btn" data-source target="_blank" rel="noopener noreferrer" data-t="sourceBtn"></a></p></div>
 </div>
 
 <dialog id="pickerDlg" class="ss-dialog"><h2 class="dlg-title" data-t="pickerTitle"></h2><div class="picker-grid" id="pickerGrid"></div><div class="dlg-acts"><button type="button" class="t-btn" id="pickerClose" data-t="close"></button></div></dialog>
@@ -100,31 +106,42 @@
   <h2 class="dlg-title" data-t="exportTitle"></h2>
   <p class="dlg-meta" id="exportMeta"></p>
   <ul class="dlg-list" id="exportList"></ul>
-  <p class="dlg-note" data-t="exportNote"></p>
   <div class="seal-row"><div class="seal" id="seal" aria-hidden="true" data-t="sealName" hidden></div><p class="dlg-note strong" id="exportStatus" role="status"></p></div>
   <label class="dlg-check"><input type="checkbox" id="limiterOn"> <span data-t="limiter"></span></label>
-  <div class="dlg-acts"><button type="button" class="t-btn" id="exportClose" data-t="exportNo"></button><button type="button" class="t-btn plaque" id="exportGo" data-t="exportGo"></button></div>
+  <div class="dlg-acts"><button type="button" class="t-btn" id="exportClose" data-t="exportNo"></button><button type="button" class="t-btn primary" id="exportGo" data-t="exportGo" data-help="say:exportNote"></button></div>
 </dialog>
 
 <dialog id="latDlg" class="ss-dialog">
-  <h2 class="dlg-title" data-t="latTitle"></h2>
-  <p class="dlg-note" data-t="latHelp"></p>
-  <label class="param-item"><span class="param-top"><span class="param-name" data-t="latManual"></span><span class="param-val" id="latVal"></span></span><input type="range" class="ss-range" id="latRange" min="0" max="400" step="1"></label>
-  <p class="dlg-note" id="latGuess"></p>
-  <div class="dlg-row"><button type="button" class="t-btn" id="latMeasure" data-t="latMeasure"></button><span class="dlg-note" id="latResult"></span></div>
+  <div class="dlg-head"><h2 class="dlg-title" data-t="latTitle"></h2><button type="button" class="ic-btn toggle help-btn" aria-pressed="false" data-tip="help" data-icon="help" data-help="help"></button></div>
+  <label class="param-item" data-help="say:latHelp"><span class="param-top"><span class="param-name" data-t="latManual"></span><span class="param-val" id="latVal"></span></span><input type="range" class="ss-range" id="latRange" min="0" max="400" step="1"></label>
+  <div class="dlg-row"><button type="button" class="t-btn" id="latMeasure" data-t="latMeasure"></button><span class="dlg-note" id="latResult" role="status"></span></div>
   <p class="dlg-note" data-t="latHow"></p>
+  <p class="dlg-note" id="latGuess"></p>
   <label class="param-item"><span class="param-top"><span class="param-name" data-t="countIn"></span><span class="param-val" id="countVal"></span></span><input type="range" class="ss-range" id="countRange" min="0" max="2" step="1"></label>
   <label class="dlg-check"><input type="checkbox" id="chimeOn"> <span data-t="chime"></span></label>
-  <label class="dlg-check"><input type="checkbox" id="procOn"> <span data-t="processing"></span></label>
-  <p class="dlg-note" data-t="processingHelp"></p>
+  <label class="dlg-check" data-help="say:processingHelp"><input type="checkbox" id="procOn"> <span data-t="processing"></span></label>
   <div class="dlg-acts"><button type="button" class="t-btn" id="latClose" data-t="close"></button></div>
+</dialog>
+
+<dialog id="settingsDlg" class="ss-dialog">
+  <h2 class="dlg-title" data-t="settings"></h2>
+  <fieldset class="set-row"><legend data-t="langLabel"></legend>
+    <div class="seg"><label><input type="radio" name="lang" value="auto"><span data-t="langAuto"></span></label><label lang="zh-Hant-TW"><input type="radio" name="lang" value="zh-TW"><span>繁體中文</span></label><label lang="en"><input type="radio" name="lang" value="en"><span>English</span></label></div></fieldset>
+  <label class="set-row"><span data-t="devIn"></span><select id="devIn" class="set-pick"></select></label>
+  <label class="set-row"><span data-t="devOut"></span><select id="devOut" class="set-pick"></select></label>
+  <p class="dlg-note" id="devFixed" data-t="outFixed" hidden></p>
+  <button type="button" class="t-btn" id="devAsk" data-t="devAsk" hidden></button>
+  <p class="dlg-note strong" id="devNote" role="status"></p>
+  <div class="set-row"><span data-t="latTitle"></span><button type="button" class="t-btn" id="setRec" data-t="openSet"></button></div>
+  <p class="set-links"><button type="button" class="link-btn" data-open="privacy" data-t="privacyBtn"></button><button type="button" class="link-btn" data-open="legal" data-t="legalBtn"></button><a class="link-btn" data-source target="_blank" rel="noopener noreferrer" data-t="sourceBtn"></a></p>
+  <div class="dlg-acts"><button type="button" class="t-btn" id="settingsClose" data-t="close"></button></div>
 </dialog>
 
 <dialog id="dataDlg" class="ss-dialog">
   <h2 class="dlg-title" data-t="dataTitle"></h2>
   <p class="dlg-note" data-t="dataNote"></p>
   <p class="dlg-note strong"><span id="dataUse"></span> <span id="dataKeep"></span></p>
-  <div class="dlg-row"><button type="button" class="t-btn plaque" id="btnBackup" data-t="backupBtn"></button><button type="button" class="t-btn" id="btnOpen" data-t="openBtn"></button><button type="button" class="t-btn" id="btnNew" data-t="newBtn"></button></div>
+  <div class="dlg-row"><button type="button" class="t-btn primary" id="btnBackup" data-t="backupBtn"></button><button type="button" class="t-btn" id="btnOpen" data-t="openBtn"></button><button type="button" class="t-btn" id="btnNew" data-t="newBtn"></button></div>
   <h3 class="dlg-sub" data-t="libTitle"></h3>
   <ul class="dlg-list lib" id="libList"></ul>
   <div class="dlg-acts"><button type="button" class="t-btn danger" id="btnWipe" data-t="wipeBtn"></button><button type="button" class="t-btn" id="dataClose" data-t="close"></button></div>
@@ -134,7 +151,7 @@
 
 <dialog id="legalDlg" class="ss-dialog wide"><h2 class="dlg-title" data-t="legalTitle"></h2><p class="dlg-note strong" data-t="legalLead"></p><pre class="prose scroller" id="legalText" tabindex="0"></pre><div class="dlg-acts"><button type="button" class="t-btn" id="legalClose" data-t="close"></button></div></dialog>
 
-<dialog id="askDlg" class="ss-dialog"><h2 class="dlg-title" id="askTitle"></h2><p class="dlg-note strong" id="askBody"></p><div class="dlg-acts"><button type="button" class="t-btn" id="askExtra" hidden></button><button type="button" class="t-btn" id="askNo"></button><button type="button" class="t-btn plaque" id="askYes"></button></div></dialog>
+<dialog id="askDlg" class="ss-dialog"><h2 class="dlg-title" id="askTitle"></h2><p class="dlg-note strong" id="askBody"></p><div class="dlg-acts"><button type="button" class="t-btn" id="askExtra" hidden></button><button type="button" class="t-btn" id="askNo"></button><button type="button" class="t-btn primary" id="askYes"></button></div></dialog>
 
 <script type="text/plain" id="code-worker">{{worker}}</script>
 <script type="text/plain" id="code-mixer">{{mixer}}</script>

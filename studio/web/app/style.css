@@ -1,11 +1,8 @@
 @font-face{font-family:"SS Sans";src:url(fonts/sans.woff2) format("woff2");font-weight:500 900}
 @font-face{font-family:"SS Serif";src:url(fonts/serif.woff2) format("woff2");font-weight:900}
-@font-face{font-family:"SS Sans JP";src:url(fonts/sans-jp.woff2) format("woff2");font-weight:500 900}
-@font-face{font-family:"SS Serif JP";src:url(fonts/serif-jp.woff2) format("woff2");font-weight:900}
 @font-face{font-family:"SS Poster";src:url(fonts/poster.woff2) format("woff2")}
 :root{--paper:#F2EDE1;--card:#FFFAF0;--ink:#191815;--red:#C32B20;--yellow:#FFD045;--sky:#A8DDF0;--body:"SS Sans","Noto Sans TC",system-ui,sans-serif;--head:"SS Serif","Noto Serif TC",serif;--dots:radial-gradient(circle,rgba(25,24,21,.2) 1.4px,transparent 1.8px) 0 0/9px 9px;--grain:url(art/grain.png);--pad:clamp(18px,4.5vw,64px)}
 html[lang=en]{--head:"SS Poster",Impact,sans-serif}
-html[lang=ja]{--body:"SS Sans JP","SS Sans","Noto Sans JP",system-ui,sans-serif;--head:"SS Serif JP","Noto Serif JP",serif}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 html{scroll-behavior:smooth;scroll-padding-top:74px;-webkit-text-size-adjust:100%}
@@ -51,7 +48,6 @@ button:disabled{cursor:default}
 .h-text{grid-area:text}
 h1{font:900 clamp(44px,6.2vw,82px)/1.12 var(--head);margin:0 0 20px -4px;filter:drop-shadow(5px 6px 0 rgba(25,24,21,.88))}
 html[lang=en] h1{font-size:clamp(40px,6.2vw,82px);line-height:1.02}
-html[lang=ja] h1{font-size:clamp(40px,5.8vw,76px)}
 .slab,.slip{display:inline-block;padding:.08em .22em .14em;white-space:nowrap}
 .slab{background:var(--grain),var(--red);color:#fff;clip-path:var(--torn-b);transform:rotate(-2deg)}
 .line2{display:flex;flex-wrap:wrap;align-items:center;margin-top:-.02em;white-space:nowrap}

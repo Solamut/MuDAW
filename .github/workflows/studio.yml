@@ -57,6 +57,8 @@ jobs:
           export PW="$RUNNER_TEMP/pw/node_modules/playwright"
           node web-studio/tests/browser.mjs
           node web-studio/tests/browser-safety.mjs
+          node web-studio/tests/ui.mjs
+          node web-studio/tests/mobile.mjs
       - name: 建置正式版（營運者與聯絡方式沒填會停在這裡）
         if: github.event_name == 'workflow_dispatch' && inputs.deploy
         run: node web-studio/build.mjs --release build-web web-studio/site

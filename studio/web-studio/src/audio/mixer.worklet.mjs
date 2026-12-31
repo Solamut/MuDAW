@@ -41,8 +41,8 @@ class MixerProcessor extends AudioWorkletProcessor {
     else if (m.type === 'patch') this.mixer.setPatch(m.id, m.patch);
     else if (m.type === 'params') { this.mixer.setParams(m.tracks, m.limiter); if (m.metro) this.metro = m.metro; }
     else if (m.type === 'play') { this.pending = m; }
-    else if (m.type === 'stop') { this.playing = false; this.pending = null; this.port.postMessage({type: 'stopped', pos: this.pos ?? 0}); }
-    else if (m.type === 'probe') { this.probe = {data: m.data, at: null}; }
+    else if (m.type === 'stop') { this.playing = false; this.pending = null; this.probe = null; this.port.postMessage({type: 'stopped', pos: this.pos ?? 0}); }
+    else if (m.type === 'probe') { this.probe = {data: m.data, id: m.id, at: null}; }
   }
   process(inputs, outputs) {
     const out = outputs[0], L = out[0], R = out[1] ?? out[0], n = L.length;
@@ -67,10 +67,10 @@ class MixerProcessor extends AudioWorkletProcessor {
     }
     if (this.probe) {
       const p = this.probe;
-      if (p.at === null) { p.at = currentFrame; this.port.postMessage({type: 'probe-start', ctx0: currentFrame}); }
+      if (p.at === null) { p.at = currentFrame; this.port.postMessage({type: 'probe-start', id: p.id, ctx0: currentFrame}); }
       const k = currentFrame - p.at;
       for (let i = 0; i < n && k + i < p.data.length; ++i) { L[i] += p.data[k + i]; if (R !== L) R[i] += p.data[k + i]; }
-      if (k + n >= p.data.length) { this.probe = null; this.port.postMessage({type: 'probe-end'}); }
+      if (k + n >= p.data.length) { this.probe = null; this.port.postMessage({type: 'probe-end', id: p.id}); }
     }
     if ((this.since += n) >= 2048) {
       this.since = 0;

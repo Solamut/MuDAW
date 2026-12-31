@@ -4,7 +4,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-NLPupMowOsPNtHpjwq0uqyyIYk3nzu2eIcDv2eCI5KQ=' blob: 'wasm-unsafe-eval'; worker-src blob:; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src blob:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-DfTTCn85dD53KOJ6zhC10JZ5cUmbawCp6FFzscdNxCE=' blob: 'wasm-unsafe-eval'; worker-src blob:; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src blob:; connect-src 'none'; form-action 'none'; base-uri 'none'">
 <title>ScissorSound 翻唱錄音室</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI+PHBhdGggZD0iTTMgNWw1Ny0zIDIgNTctNTggM3oiIGZpbGw9IiNDMzJCMjAiLz48ZyBmaWxsPSJub25lIiBzdHJva2U9IiNGRkZBRjAiIHN0cm9rZS13aWR0aD0iNyIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIj48Y2lyY2xlIGN4PSIxOCIgY3k9IjIwIiByPSI4Ii8+PGNpcmNsZSBjeD0iMTgiIGN5PSI0NCIgcj0iOCIvPjxwYXRoIGQ9Ik0yNSAyNWwyOCAxOU0yNSAzOWwyOC0xOSIvPjwvZz48L3N2Zz4K">
 <style>/* SPDX-License-Identifier: AGPL-3.0-only */
@@ -2368,40 +2368,6 @@ const STUDIO = {
     phoneTitle: 'Not ready for phones yet', phoneBody: 'This cover studio needs Chrome or Edge on a computer. Multitrack editing, latency compensation and nine tools at once are too much for phone memory and recording latency, and we would rather not give you a broken editor.',
     phoneTry: 'To try the nine tools on your phone, use the ScissorSound web try-it (1-minute mini studio).', oldBrowser: 'This browser is too old for the studio. Please use a current Chrome or Edge.',
     peak: 'Peak', renderFail: 'Rendering this track failed; you are hearing the previous version. Close other tabs and change a setting to retry.', rateFail: 'This audio device cannot run at 48 kHz, so the studio cannot keep time. Please use a current Chrome or Edge.', clipName: 'Take {a}', langLabel: 'Language', storageHint: 'Draft', help: 'Help'
-  },
-  ja: {
-    title: 'ScissorSound カバー録音スタジオ', studio: 'カバー録音', untitled: '無題のカバー', local: '音はこの端末だけ', localTip: 'アカウント不要・アップロードなし。このページはネットにつながりません',
-    rewind: '先頭へ', play: '再生', pause: '一時停止', rec: '録音', recing: '録音中', stopRec: '録音を止める', loop: '選んだクリップをループ', bpm: 'テンポ（BPM）、クリックで入力', metro: 'メトロノーム',
-    export: 'ミックスを書き出す', tracks: 'トラック {a}', addBacking: '+ 伴奏', addVocal: '+ ボーカル', addVocalRow: '+ ボーカルトラックを追加（ハモリ／ダブル）', addVocalFull: 'ボーカルは 4 トラックまで',
-    cut: '分割', undo: '元に戻す', redo: 'やり直す', snap: '拍に合わせる', zoomOut: '縮小', zoomIn: '拡大',
-    latency: '補正 {a} ms', master: 'マスター', trackCol: 'トラック', backing: '伴奏', vocal: 'ボーカル', lead: 'メイン', harmony: 'ハモリ', double: 'ダブル',
-    backingName: '伴奏', vocalName: 'ボーカル {a}', mute: 'M', solo: 'S', muteTip: 'ミュート', soloTip: 'ソロ', armTip: '録音待機', backingTip: '伴奏トラックは録音しません',
-    removeTrack: 'このトラックを削除', tools: 'ツール {a} 個', noTools: 'ツールなし', busy: '処理中 {a}%', outOfRange: '範囲外（多くはオクターブ誤検出か息）', busyPreview: 'プレビュー：再生位置付近だけ更新済み、残り {a}%', queued: '待機中', syncing: '更新中：まだ最終版ではありません', vol: '{a}の音量', pan: '{a}の左右', rename: 'ダブルクリックで名前を変更',
-    footer: 'WAV／MP3／M4A をドロップするか、上の赤い「録音」で歌ってください', footer2: 'クリップをドラッグで移動、端をドラッグで長さ調整、S で分割、Delete で削除、Ctrl+Z で元に戻す',
-    dropBacking: '伴奏ファイルをここにドロップ', dropBackingSub: 'WAV、MP3、M4A・ファイルは端末に残ります', pickBacking: '伴奏を選ぶ',
-    dropVocal: 'ヘッドホンをつけてメインを録音', dropVocalSub: '待機中・上の赤い「録音」かここから', startRec: '録音開始', importVocal: 'ドライ音声を読み込む',
-    rackLabel: 'エフェクトチェーン（左から順に処理）', rackEmpty: 'ボーカル用ツール 9 種・録ったらすぐ使えます', bypassAll: 'すべてバイパス', bypassedAll: 'すべてバイパス中', presets: 'ワンタップ',
-    addTool: 'ツール追加', pickerTitle: 'ScissorSound ツールを追加', pickerAll: '9 種すべてこのトラックにあります。', close: '閉じる', noToolYet: 'まだツールがありません。「＋ ツール追加」かワンタップを選んでください。',
-    reset: '初期値', remove: '外す', more: '詳細', less: '詳細を閉じる', on: 'ON', off: 'OFF', band: '第 {a} バンド', bandTitle: '第 {a} バンド（{b}）',
-    moveHint: 'ドラッグか Alt＋左右キーで順番を変更', moved: '{a} を {b} 番目へ',
-    sung: '歌った音', pulled: '補正後', reduction: '圧縮量', input: '入力', output: '出力', target: '目標', ceiling: '上限', threshold: 'しきい値', decay: '残響の長さ', predelay: 'プリディレイ', staticCurve: '静的カーブ・実際のコアで測定',
-    noData: 'まだこのツールを音が通っていません', rendering: '処理中…', offTool: 'このツールはオフです', amount: '強さ',
-    exportTitle: 'このカバーのミックスを書き出す', exportMeta: '24-bit WAV・{a} Hz・ステレオ・{b}', exportNote: 'ミックスはすべて端末内で行い、どこにもアップロードしません。', exportNo: 'やめる', exportGo: 'WAV をダウンロード',
-    exporting: 'ミックス中 {a}%', exported: '保存しました。ダウンロードフォルダを確認してください。', muted: 'ミュート中', limiterActed: 'セーフティリミッターが動きました：-0.3 dBFS を超えた所で最大 {a} dB。ダイナミクスを保つならフェーダーを少し下げて書き出し直してください。',
-    limiterNone: '-0.3 dBFS を超えなかったので、セーフティリミッターは動いていません。', limiterOff: 'セーフティリミッターはオフです。0 dBFS を超えると音割れします。', limiterLive: 'リミット中', limiter: 'マスターのセーフティリミッター',
-    nothing: 'まだ書き出せる音がありません。',
-    latTitle: '録音レイテンシー補正', latHelp: 'ヘッドホンで録るとき、音が出てからマイクに戻るまで少し時間がかかります。その分だけ録音を前にずらします。', latManual: '手動（ms）',
-    latMeasure: '自動測定', latMeasuring: '測定中…静かにしてください', latHow: 'ヘッドホンをマイクに近づけて（またはスピーカーで）測ります。「サッ」が 4 回聞こえます。', latDone: '{a} ms（確度 {b}）', latFail: 'うまく聞き取れませんでした。ヘッドホンをマイクに近づけ、音量を上げてもう一度。',
-    latGuess: 'ブラウザの報告は約 {a} ms（不正確なことが多いので測定をおすすめ）', countIn: 'カウントイン（小節）', processing: 'ブラウザのノイズ除去／エコー除去／自動音量', processingHelp: '歌の強弱を残すため、ふだんはオフ。',
-    micAsk: 'マイクの使用を求められたら「許可」を選んでください。', denied: 'マイクを使えません。アドレスバー横の設定で許可して、もう一度録音を押してください。', nomic: 'マイクが見つかりません。つないでからもう一度録音を押してください。',
-    nosecure: 'このアドレスではマイクを使えません。説明どおり localhost で開くか、「ドライ音声を読み込む」を使ってください。', recCountIn: 'カウントイン…', noVocalArmed: '先にボーカルトラックを選ぶか、● で待機させてください。',
-    badFile: '{a} を開けません。WAV、MP3、M4A にしてください。', tooLong: '{a} は長すぎます（最大 12 分）。', reading: '{a} を開いています…',
-    savedAt: '下書きを保存しました', saving: '下書きを保存中…', storageOff: 'このブラウザは今、下書きを保存できません（シークレットウィンドウか保存が制限されています）。タブを閉じる前に書き出してください。',
-    storageFull: '空き容量が足りず、最新の変更は下書きに入っていません（前の下書きは無事です）。空きを作れば次の変更で保存し直します。', storageWrite: '今回は下書きを保存できませんでした。次の変更でもう一度試します。',
-    draftBroken: '前回の下書きが壊れていて開けません（削除せず残しています）。新しく始めます。', draftLoaded: '前回の下書きを開きました', newProject: '新規', newConfirm: 'すべて消しますか？今の下書きは削除されます（残したいなら先に書き出してください）。',
-    phoneTitle: 'スマホ版はまだです', phoneBody: 'このカバー録音スタジオはパソコンの Chrome か Edge で使います。マルチトラック編集、レイテンシー補正、9 種のツールを同時に動かすには、スマホのメモリと録音遅延では足りません。壊れたエディターを渡したくないのです。',
-    phoneTry: 'スマホで 9 種のツールを試すなら、ScissorSound ウェブ体験版（1 分ミニスタジオ）をどうぞ。', oldBrowser: 'このブラウザは古すぎます。新しい Chrome か Edge を使ってください。',
-    peak: 'ピーク', renderFail: 'このトラックの処理に失敗しました。前のバージョンを再生しています。ほかのタブを閉じて設定を変えるともう一度試します。', rateFail: 'このオーディオ環境は 48 kHz で動かせないため、時間をそろえられません。新しい Chrome か Edge を使ってください。', clipName: 'テイク {a}', langLabel: '言語', storageHint: '下書き', help: 'ヘルプ'
   }
 };
 const fill = (s, a, b) => String(s).replace('{a}', a).replace('{b}', b);
@@ -2641,121 +2607,6 @@ const LANGS = {
       denied: "I didn't get the microphone. Allow it in the settings next to the address bar, then press Record again.",
       nomic: "I can't find a microphone. Plug one in, or a headset, then press Record again.",
       nosecure: "This address can't use the microphone. Open the page over https, or use Choose a file."
-    }
-  },
-  ja: {
-    name: '日本語',
-    title: 'ScissorSound おためし｜ブラウザで1分ミニスタジオ',
-    h1: ['1分歌って、', '自分で', 'ミック', 'ス'],
-    lead: 'インストールも、ミックスの知識もいりません。録音するか歌のファイルを入れて、9人のハサミ職人を並べて調整しよう。',
-    srcTitle: 'まず歌を入れよう',
-    srcHint: '1分まで。WAV・MP3・M4A に対応。長い曲は使う部分を選べます。',
-    record: '録音する',
-    choose: 'ファイルを選ぶ',
-    demo: 'お試しの歌声',
-    private: '音声はあなたの端末の中だけ。このページにアップロード機能はありません。',
-    demoName: 'お試しの歌声',
-    recName: '自分の録音',
-    reading: 'ファイルを開いています…',
-    change: '別のにする',
-    recTitle: '録音中',
-    recReady: '準備ができたらスタート。1分で自動的に止まります。',
-    recAsk: 'マイクの使用を聞かれたら「許可」を押してください。',
-    recStart: 'スタート',
-    recStop: '止める',
-    recCancel: 'やめる',
-    retake: '録り直す',
-    recLeft: 'あと{a}秒',
-    recLevel: '音量',
-    recLoud: '大きすぎます。少し離れて',
-    recQuiet: '少し小さめ。もう少し近くで',
-    recGood: 'ちょうどいい音量です',
-    rawTitle: 'ノイズ除去と自動音量',
-    rawHint: 'ふだんはオフ。歌の強弱がそのまま残ります。うるさい場所だけオンに。',
-    windowTitle: '使う1分を選ぶ',
-    windowHint: '1分より長いので、ドラッグで部分を選んでください。動かすと自動でやり直します。',
-    windowFrom: '{a}〜{b}',
-    step2: 'ワンタッチ設定',
-    step2Hint: 'いちばん近いものを選ぶと、エフェクトの並びがまとめて切り替わります。あとから自分で調整もできます。',
-    needFile: '上で歌を入れると、ここが押せるようになります。',
-    scenes: {
-      auto: ['よくわからない', '全部ちょっとずつ整えて'],
-      muffled: ['こもって聞こえる', '布団の中で歌ったみたい'],
-      uneven: ['声の大きさがバラバラ', '消える言葉と飛び出す言葉がある'],
-      hissy: ['サ行が耳に刺さる', '「し」や「す」がキツい'],
-      thin: ['声が細い', 'もっと太く、近くしたい'],
-      roomy: ['部屋の響きが残る', 'お風呂や空き部屋で録った'],
-      dry: ['響きが足りない', '少し広がりがほしい'],
-      pitchy: ['音程が少しズレる', 'やさしく戻してほしい']
-    },
-    chainTitle: 'エフェクトの並び',
-    chainHint: '上から順番に処理します。オンオフ、並べ替え、開いて調整ができます。変えると自動でやり直します。',
-    on: 'オン',
-    off: 'オフ',
-    up: '前へ',
-    down: '後ろへ',
-    adjust: '調整',
-    fold: '閉じる',
-    moreOpen: 'もっと細かく',
-    moreClose: '細かい設定を閉じる',
-    reset: '初期値',
-    why: 'なぜこうするの？',
-    slot: '{a}番目',
-    allOff: '9人とも休憩中なので、いまは元の声です。',
-    tools: {
-      click: {nick: 'リップノイズ取り', role: '口のチッという音やマイクの吹かれを消します。', why: '歌うと口から小さな「チッ」が出て、マイクに近いと「ボッ」と吹かれます。先に消しておけば、後ろの道具に大きくされません。エンジニアはデクリック／デプロージブと呼びます。', params: {repair: '消す量', plosive: '吹かれ', sensitivity: '小さな音も拾う'}},
-      room: {nick: '響きそり', role: '部屋の響きをそって、マイクに近い声に。', why: '空き部屋やお風呂で録ると、壁の響きが声にまとわりつきます。コンプレッサーの前で早めにそると、響きまで持ち上げられません。エンジニアはディリバーブと呼びます。', params: {amount: 'そる量', protect: '息や語尾を守る'}},
-      magnet: {nick: '音程マグネット', role: 'ズレた音をそっと近くの音へ戻します。', why: '音程は音色やコンプの前に直します。後ろの道具が「もう合っている音」を扱えるからです。速いほどロボット声、遅いほど自然。エンジニアはピッチ補正と呼びます。', params: {root: '曲のキー', scale: '音階', speed: '戻す速さ', elastic: 'しゃくりを残す', sustain: 'ロングトーンの安定', shift: '移調スイッチ', pitch: '移調（半音）', formant: '声の太さ', shiftmix: '移調した声の量'}},
-      ride: {nick: '音量ベビーシッター', role: '声の大小をならします。', why: 'フェーダーを一行ずつ動かしてくれる人のようなもの。先にならしておけば、コンプレッサーを強くかけなくて済み、自然に聞こえます。エンジニアはボーカルライダーと呼びます。', params: {target: '目標の音量', range: '最大でどれだけ動かす', speed: '反応の速さ', floor: 'これ以下は雑音', voice: '声らしさの判定'}},
-      eq: {nick: '音色の床屋さん', role: 'こもりを切って、明るさを残します。', why: '8つの帯域で周波数を整えます。低音が多いとボワつき、300 Hz 付近はこもり、3〜5 kHz は言葉の聞き取りやすさを決めます。先に削ってから足すとすっきり。エンジニアはイコライザー（EQ）と呼びます。', params: {on: 'この帯域', freq: '周波数', gain: '上げ下げ', q: '幅', type: '形', range: '自動の上げ下げ', threshold: 'この音量から動く'}},
-      ess: {nick: 'ヘビ用クリップ', role: '鋭すぎるサ行だけをつまみます。', why: '床屋さんで明るくすると、サ行も鋭くなりがち。だからクリップはその後ろで、サ行の瞬間だけつまみます。エンジニアはディエッサーと呼びます。', params: {amount: '最大でつまむ量', sense: '感度', release: '離す速さ', bias: '高め・低めを狙う'}},
-      glue: {nick: '声のジューサー', role: '声をぎゅっとまとめて、近く聞かせます。', why: '大きいところを少し下げ、小さいところを相対的に上げるので、全体が近く安定して聞こえます。エンジニアはコンプレッサーと呼びます。', params: {amount: 'しぼる量', mix: '元の声とまぜる', threshold: 'この音量からしぼる', ratio: 'しぼる強さ', attack: 'つかむ速さ', release: '離す速さ', makeup: '音量を取り戻す'}},
-      space: {nick: '空間ポンプ', role: '乾いた声に少し広がりを足します。', why: 'リバーブはふつうコンプの後ろ。前に置くと残響まで上下してしまいます。大きさは部屋の広さ、長さは余韻、遠近は聴く人との距離。エンジニアはリバーブと呼びます。', params: {size: '部屋の大きさ', decay: '余韻の長さ', distance: '遠近', brightness: '明るさ', lowcut: '低音を切る', predelay: '余韻の出だし'}},
-      push: {nick: '入口の警備員', role: '飛び出す音を止めて、全体を少し大きく。', why: '警備員はいつも最後の扉に立ちます。ほかが全部終わってから音量を上げ、上限を超える音を止めるので音割れしません。エンジニアはリミッターと呼びます。', params: {drive: 'どれだけ大きく', ceiling: '上限', release: '離す速さ', key: '声に合わせて反応'}}
-    },
-    eqBand: '帯域{a}',
-    eqTypes: ['ベル', 'ローシェルフ', 'ハイシェルフ', 'ローカット', 'ハイカット'],
-    roots: ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'],
-    scales: ['カスタム', 'メジャー', '半音階（迷ったらこれ）', '自然短音階', '和声短音階', '旋律短音階', 'メジャーペンタ', 'マイナーペンタ', 'ドリアン', 'ブルース'],
-    working: '切ったり貼ったりしています…',
-    rendering: 'やり直し中…',
-    step3: '聴きくらべてみよう',
-    before: '元の声',
-    after: '加工後',
-    play: '再生',
-    pause: '一時停止',
-    seek: '再生位置',
-    fair: 'どちらも同じ音量にそろえてあります。大きいほうが良く聞こえる錯覚はなし。',
-    took: '{a}秒ぶんを{b}秒で処理',
-    save: 'WAVで書き出す',
-    exportTitle: 'できた1分を持ち帰る',
-    exportInfo: '24-bit WAV・{a} Hz・{b}・{c}秒',
-    mono: 'モノラル',
-    stereo: 'ステレオ',
-    exportChain: '今回使ったもの',
-    exportNone: 'オンの道具はありません',
-    exportGo: 'WAVをダウンロード',
-    exportClose: '閉じる',
-    saving: '書き出しています…',
-    saved: '保存しました。ダウンロードフォルダを見てください。',
-    phone: 'スマホで音が出ない？消音モードを確認してください。',
-    funnel: '1曲まるごと録りたい、プロジェクトを保存したい、1分制限なしがいい？完全版のデスクトップ版を無料でどうぞ（Cover Cooker＋全プラグイン）',
-    funnelGo: 'ダウンロードへ',
-    credit: '蘇白（Subaiyaya）作。無料のオープンソースです。',
-    source: 'ソースコード',
-    legal: 'ライセンスと出典',
-    demoCredit: 'お試しの歌声は VocalSet（CC BY 4.0）を加工したもの。わざとこもらせて、音量をバラバラにしました。',
-    errors: {
-      type: 'このファイルは開けません。WAV・MP3・M4Aにするか、録音アプリで保存し直してください。',
-      long: '長すぎます。ファイルは8分までなので、短く切ってから入れてください。',
-      big: 'ファイルが大きすぎます。300 MB以内にしてください。',
-      short: '短すぎます。0.5秒以上にしてください。',
-      silent: 'ほとんど音が入っていません。マイクがオンか、無音のトラックを書き出していないか確認してください。',
-      old: 'ブラウザが古くてハサミが動きません。更新するか、新しいChrome・Edge・Firefox・Safariを使ってください。',
-      other: '途中で止まってしまいました。ほかのタブを閉じてもう一度試してください。',
-      denied: 'マイクを使えませんでした。アドレスバー横の設定でマイクを許可して、もう一度録音を押してください。',
-      nomic: 'マイクが見つかりません。マイクかヘッドセットをつないで、もう一度録音を押してください。',
-      nosecure: 'このアドレスではマイクを使えません。https で開くか、「ファイルを選ぶ」を使ってください。'
     }
   }
 };
@@ -4509,7 +4360,7 @@ async function startStudio(platform, {art, eqModule, lang: wanted}) {
     rack = createToolRack($('toolRack'), {defs: TOOLS, text: rackText(), art, graphs: GRAPHS, onAction: rackAction});
     paintAll();
   }
-  $('langSel').onchange = e => { lang = e.target.value; applyLang(); };
+  $('langSel').onchange = e => { lang = e.target.value; try { localStorage.setItem('ss-lang', lang); } catch { /* 存不了就只換這次 */ } applyLang(); };
 
   // ===== 音軌名稱 =====
   const vocals = () => P().tracks.filter(t => t.kind === 'vocal');
@@ -5128,7 +4979,8 @@ if (q.has('nostorage')) test.noStorage = true;
 if (q.has('mute')) test.gain = 0;
 const platform = browserPlatform({wasm, code: {worker: text('code-worker'), mixer: text('code-mixer'), recorder: text('code-recorder')}, test});
 const nav = (navigator.languages ?? [navigator.language]).map(s => s.toLowerCase());
-const lang = q.get('lang') ?? (nav.find(s => s.startsWith('ja')) ? 'ja' : nav.find(s => s.startsWith('zh')) ? 'zh-TW' : nav.find(s => s.startsWith('en')) ? 'en' : 'zh-TW');
+const saved = (() => { try { return localStorage.getItem('ss-lang'); } catch { return null; } })();
+const lang = [q.get('lang'), saved].find(s => s === 'zh-TW' || s === 'en') ?? (nav.map(s => s.slice(0, 2)).find(s => s === 'zh' || s === 'en') === 'zh' ? 'zh-TW' : 'en');
 startStudio(platform, {art, eqModule: wasm.eq, lang}).then(s => { window.__studio = s; }, e => {
   document.body.insertAdjacentHTML('beforeend', `<p class="fatal" role="alert">${String(e?.message ?? e).replace(/</g, '&lt;')}</p>`);
   console.error(e);

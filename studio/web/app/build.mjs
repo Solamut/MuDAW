@@ -16,7 +16,7 @@ const worker = '\n' + join(['../host.mjs', 'tidy.mjs', 'engine.mjs', 'worker.mjs
 for (const s of [app, worker]) if (/<\/script|<!--/i.test(s)) throw new Error('程式碼不能直接放進網頁');
 const escape = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 const legal = [read('NOTICE.txt'), read('../../core/push/COPYING.libebur128'), read('../../core/room/LICENSE.nara-wpe'), read('../../core/space/LICENSE.CloudSeed'),
-  ...['Anton', 'NotoSansTC', 'NotoSerifTC', 'NotoSansJP', 'NotoSerifJP'].map(n => read(`fonts/OFL-${n}.txt`)), read('../../LICENSE')].map(s => s.trim()).join(`\n\n${'='.repeat(60)}\n\n`);
+  ...['Anton', 'NotoSansTC', 'NotoSerifTC'].map(n => read(`fonts/OFL-${n}.txt`)), read('../../LICENSE')].map(s => s.trim()).join(`\n\n${'='.repeat(60)}\n\n`);
 const hash = createHash('sha256').update(app).digest('base64');
 // connect-src 'none'：瀏覽器自己擋掉所有連線，想上傳也傳不出去。麥克風的聲音也只在這一頁裡處理。
 const csp = `default-src 'none'; script-src 'sha256-${hash}' 'wasm-unsafe-eval'; worker-src blob:; style-src 'unsafe-inline'; img-src data:; font-src data:; media-src blob:; connect-src 'none'; form-action 'none'; base-uri 'none'`;

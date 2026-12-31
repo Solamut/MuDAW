@@ -161,13 +161,13 @@ static void sizes(magnetui::Processor &p) {
             png(im, "size-" + String(size.x) + "x" + String(size.y));
         }
         e.setSize(1140, 840);
-        choose(4);
+        choose(1);
         e.stage.timerCallback();
-        check(e.stage.board->tongue.getButtonText() == String::fromUTF8("한") && e.stage.board->isVisible(), "live language switch");
+        check(e.stage.board->tongue.getButtonText() == "EN" && e.stage.board->isVisible(), "live language switch");
     }
     use(0);
     init();
-    check(current == 4, "language remembered");
+    check(current == 1, "language remembered");
     {
         magnetui::Editor e(p);
         check(e.getWidth() == 1140 && e.getHeight() == 840, "size remembered");
@@ -176,8 +176,8 @@ static void sizes(magnetui::Processor &p) {
     check(before == after, "window preferences leaked into project state");
     prefs().deleteFile();
     prefs() = real;
-    check(match("zh-Hant-TW") == 0 && match("zh_HK") == 0 && match("zh-CN") == 1 && match("zh-Hans") == 1 && match("en-US") == 2 &&
-              match("ja") == 3 && match("ko-KR") == 4 && match("fr") == 2, "language match");
+    check(match("zh-Hant-TW") == 0 && match("zh_HK") == 0 && match("zh-CN") == 0 && match("en-US") == 1 &&
+              match("ja") == 1 && match("fr") == 1, "language match");
     use(0);
     std::cout << "sizes and preferences PASS" << std::endl;
 }
@@ -209,7 +209,7 @@ static void window(magnetui::Processor &p) {
             check(e.full && e.stage.isOnDesktop() && e.stage.getScreenBounds() == screen, "full screen bounds");
             check(e.stage.board->expand.getToggleState() && e.getBounds() == normal, "host window untouched");
             if (!round) {
-                magnetlang::choose(2); // 全螢幕中換語言要留在全螢幕
+                magnetlang::choose(1); // 全螢幕中換語言要留在全螢幕
                 spin(500);
                 check(e.full && e.stage.board->expand.getToggleState() && e.stage.board->isShowing(), "language in full screen");
                 png(e.stage.createComponentSnapshot(e.stage.getLocalBounds(), true, 1.f), "window-full");
