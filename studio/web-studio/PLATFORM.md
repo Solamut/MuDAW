@@ -14,7 +14,6 @@ platform.audio
                                被 closeMic() 取消丟 cancelled，開好前就斷線丟 micCut，聲卡沒恢復丟 audioBusy
   micReady()                   開始錄之前再問一次，會等聲卡恢復；回傳 ''、'audioBusy' 或 'micCut'
   closeMic()                   關麥克風；還在等授權或列裝置的也一起取消，晚到的串流直接關
-  closeMic()
   devices()                    可選的裝置 {inputs, outputs, named, canOut, chosen}；沒給過麥克風權限時 named 是 false
   askDevices()                 要一次麥克風權限來列出裝置，拿到就關掉
   choose('in'|'out', id)       換裝置並記住；'' 是系統預設。回傳 {used, saved, late}；late 表示等待時又選了別的，以後來那次為準

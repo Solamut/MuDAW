@@ -1,5 +1,25 @@
 # 更新紀錄 / Changelog
 
+## 雲間留聲閣 2026-12-31
+
+沐玖的網頁錄音室，跟下面的 ScissorSound 版號無關。
+
+- 效果器架可以折疊，軌道區變大，背景改成簡單裝飾。點「？」後，滑過按鈕才會出現說明。
+- 新增手機版面，可以錄音、匯入、一鍵調聲、對拍和匯出。
+- 設定裡可以選麥克風、播放裝置和語言，下次打開會沿用。
+- 效果器用到才下載，有進度條，失敗會自動重試。
+- 臨時改用別的麥克風時，不會改到專案的延遲補償。
+- 這個 repo 的語言只留繁體中文和英文。
+
+Mujiu's web studio, versioned separately from ScissorSound below.
+
+- The effects rack folds away, the tracks get more room, and the background is simpler. Help text appears on hover after you turn on "?".
+- New phone layout for recording, importing, presets, timing and export.
+- Choose your microphone, playback device and language in Settings. The studio remembers them.
+- Effects download when first used, with a progress bar and automatic retries.
+- Using a different microphone for one take no longer changes the project's latency setting.
+- This repo now keeps only Traditional Chinese and English.
+
 ## v1.1.0
 
 這版主要更新 Pitch Magnet。Cover Cooker 和其他九款外掛跟 v1.0.0 一模一樣。

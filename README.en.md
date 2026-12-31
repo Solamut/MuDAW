@@ -2,6 +2,31 @@
 
 [繁體中文](README.md) · **English**
 
+# Pavilion of Clouds
+
+Mujiu's recording studio in the browser. Record a song, fix the sound, export it.
+
+**[Open the studio](https://mujiu.solamut.com/daw/?lang=en)** · [Developer notes](studio/web-studio/README.md) · [Artwork terms](studio/web-studio/ART-LICENSE.md)
+
+</div>
+
+- **Recording:** one backing track and up to four vocal tracks. A take can be recovered after a crash.
+- **Fixing the sound:** ten tools per track, including noise reduction, plus one-tap presets. Tools download when you first use them.
+- **Phones:** a separate layout for recording, importing, presets, timing and export. Use a computer for multitrack editing.
+- **Devices:** choose your microphone and playback device in Settings. Safari and Firefox cannot choose a playback device and use the system default.
+- **Languages:** Traditional Chinese and English, detected automatically and changeable in Settings.
+- **Privacy:** recordings and drafts stay in your browser. There is no upload. Download a backup of anything important.
+
+Real microphones, iPhone, Safari and Windows have not been fully tested yet, so record a short test first.
+
+Based on [ScissorSound](https://github.com/Subaiyaya/scissorsound) by Subaiyaya, AGPL-3.0. Mujiu's name, logo and artwork are not covered by the AGPL and may not be used commercially, except for the stream, video and thumbnail use their terms allow.
+
+---
+
+The rest of this page describes the upstream ScissorSound desktop app and plug-ins. Its download links go to upstream.
+
+<div align="center">
+
 # ScissorSound
 
 Recorded it. Now what?<br>A small DAW and a pile of vocal tools with silly names. Free and open source.
@@ -17,8 +42,6 @@ Recorded it. Now what?<br>A small DAW and a pile of vocal tools with silly names
 <a href="https://github.com/Subaiyaya/scissorsound/releases/tag/v1.1.0"><img src="docs/images/hero-en.webp" width="100%" alt="Cover Cooker mixing a song, with Vocal Squeezer, Space Inflater and Pitch Magnet pasted around it"></a>
 
 </div>
-
-> This fork also contains Mujiu's web recording studio, documented in [studio/web-studio](studio/web-studio). Mujiu's artwork has [its own terms](studio/web-studio/ART-LICENSE.md) and may not be used commercially, except for the stream, video and thumbnail use those terms allow. The rest of this page describes upstream ScissorSound.
 
 ## Why I made this
 
@@ -53,7 +76,7 @@ Updating, removing and backups are covered in the [install notes](README-INSTALL
 | Name | Normally called | When you need it |
 |:-:|---|---|
 | <img src="assets/art/daw.svg" width="64" alt=""><br>[**Cover Cooker**](studio/daw) | DAW | Add a backing track, record, cut, mix, export. Enough for a cover. |
-| <img src="assets/art/magnet.svg" width="64" alt=""><br>[**Pitch Magnet**](studio/plugins/magnet) | Live Pitch | Fixes your pitch while you sing. Five languages, goes fullscreen. |
+| <img src="assets/art/magnet.svg" width="64" alt=""><br>[**Pitch Magnet**](studio/plugins/magnet) | Live Pitch | Fixes your pitch while you sing. English and Traditional Chinese, goes fullscreen. |
 | <img src="assets/art/pitch.svg" width="64" alt=""><br>[**Pitch Rescuer**](rescuer) | Pitch | A few notes are off in the recording? Drag them back one by one. |
 | <img src="assets/art/ess.svg" width="64" alt=""><br>[**Snake Silencer**](studio/plugins/ess) | De-ess | S sounds that stab your ears. Clip the snake's mouth. |
 | <img src="assets/art/click.svg" width="64" alt=""><br>[**Click Zapper**](studio/plugins/click) | De-click | Mouth clicks all over the take. Zap them. |
@@ -84,7 +107,7 @@ If you'd rather listen first, the [website](https://scissorsoundaudio.com/?lang=
 ## The not-so-good bits
 
 - Windows x64 only. No Mac version yet.
-- Pitch Magnet and Cover Cooker come in English and Traditional Chinese. The other plug-ins are still in Chinese only.
+- Pitch Magnet and Cover Cooker come in English and Traditional Chinese. The other plug-ins are still in Chinese only. This repo keeps just those two languages; the upstream v1.1.0 download also has Simplified Chinese, Japanese and Korean.
 - It only just came out, so there are bound to be bugs I haven't hit. Back up recordings you care about.
 
 If something breaks or you have a weird idea for a tool, [open an issue](https://github.com/Subaiyaya/scissorsound/issues). If you end up liking it, a star would make my day.

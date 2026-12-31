@@ -14,7 +14,7 @@
 
 ~~~bash
 bash web/build.sh                                      # C++ 核心編成 build-web/*.wasm
-node web-studio/build.mjs build-web web-studio/dist    # 產生單一 index.html
+node web-studio/build.mjs build-web web-studio/dist    # 產生 index.html 和 fx/（各有 .br 壓縮檔）
 node web-studio/serve.mjs                              # 打開 http://localhost:8765/
 ~~~
 
@@ -30,6 +30,8 @@ node web/compare.mjs hush-simd                         # 降噪的網頁版與�
 npm i --no-save playwright && npx playwright install chromium
 node web-studio/tests/browser.mjs                      # 從匯入到匯出操作一遍
 node web-studio/tests/browser-safety.mjs               # 當機、拔麥克風、空間滿、兩個分頁、匯出失敗
+node web-studio/tests/ui.mjs                           # 折疊、說明、語言、效果器下載、裝置選擇
+node web-studio/tests/mobile.mjs                       # 手機版從錄音到匯出
 ~~~
 
 ## 部署
@@ -61,4 +63,4 @@ R2 伴奏庫還沒接上。要加伴奏下載時，先改隱私說明，再放�
 
 ---
 
-**English.** Mujiu's in-browser recording studio: one backing track, up to four vocal tracks, ten tools per track. Recordings stay in your browser. Based on ScissorSound by Subaiyaya, AGPL-3.0-only. Mujiu's name, logo and artwork are not covered by the AGPL and may not be downloaded for commercial use. See [ART-LICENSE.md](ART-LICENSE.md).
+**English.** Mujiu's in-browser recording studio: one backing track, up to four vocal tracks, ten tools per track, a phone layout, microphone and playback device selection, in Traditional Chinese and English. Recordings stay in your browser. Effects download when first used. Based on ScissorSound by Subaiyaya, AGPL-3.0-only. Mujiu's name, logo and artwork are not covered by the AGPL and may not be downloaded for commercial use. See [ART-LICENSE.md](ART-LICENSE.md).

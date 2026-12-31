@@ -2,6 +2,31 @@
 
 **繁體中文** · [English](README.en.md)
 
+# 雲間留聲閣
+
+沐玖的網頁錄音室。打開瀏覽器就能錄歌、修聲音、匯出。
+
+**[打開錄音室](https://mujiu.solamut.com/daw/)** · [開發說明](studio/web-studio/README.md) · [美術授權](studio/web-studio/ART-LICENSE.md)
+
+</div>
+
+- **錄音**：1 軌伴奏加最多 4 軌人聲，錄到一半當機也能救回。
+- **修聲音**：每軌十款工具，包含降噪，也可以一鍵調聲。工具用到才下載。
+- **手機**：有自己的版面，可以錄音、匯入、一鍵調聲、對拍和匯出。多軌剪輯建議用電腦。
+- **裝置**：在設定選麥克風和播放裝置。Safari 和 Firefox 不能選播放裝置，會用系統預設的。
+- **語言**：繁體中文和英文，自動偵測，也可以在設定更改。
+- **隱私**：錄音和草稿留在你的瀏覽器裡，沒有上傳功能。重要的錄音請下載備份。
+
+真麥克風、iPhone、Safari 和 Windows 還沒有完整實測，建議先錄一小段試試。
+
+這個專案改自蘇白（Subaiyaya）的 [ScissorSound](https://github.com/Subaiyaya/scissorsound)，程式採 AGPL-3.0。沐玖的名稱、標誌和美術不在 AGPL 內，除條款允許的直播、影片與縮圖外，不得用於商業用途。
+
+---
+
+以下是上游 ScissorSound 桌面版和外掛的說明，下載連結也都指向上游。
+
+<div align="center">
+
 # ScissorSound
 
 歌錄好了，接下來怎麼辦？<br>一個錄音混音軟體，加一堆名字很鬧的人聲工具。免費，開源。
@@ -17,8 +42,6 @@
 <a href="https://github.com/Subaiyaya/scissorsound/releases/tag/v1.1.0"><img src="docs/images/hero.webp" width="100%" alt="Cover Cooker 混音畫面，旁邊貼著 Vocal Squeezer、Space Inflater 和 Pitch Magnet"></a>
 
 </div>
-
-> 這個 fork 另外包含沐玖主題的網頁錄音室「雲間留聲閣」，說明在 [studio/web-studio](studio/web-studio)。沐玖的美術有[獨立的授權條款](studio/web-studio/ART-LICENSE.md)，除條款允許的直播、影片與縮圖外，不得用於商業用途。以下是上游 ScissorSound 的說明。
 
 ## 為什麼做這個
 
@@ -84,7 +107,7 @@
 ## 先講缺點
 
 - 目前只有 Windows x64，Mac 還沒有。
-- 只有 Pitch Magnet 和 Cover Cooker 可以切繁體中文和英文，其他外掛的介面還是中文。
+- 只有 Pitch Magnet 和 Cover Cooker 可以切繁體中文和英文，其他外掛的介面還是中文。這個 repo 只保留這兩種語言；上游的 v1.1.0 安裝檔另外還有簡中、日文、韓文。
 - 剛放出來，一定還有我沒遇到的問題。重要的錄音請先備份。
 
 壞掉或有怪點子，[開個 issue](https://github.com/Subaiyaya/scissorsound/issues) 跟我說。用起來覺得不錯的話，幫我按顆星星，我會很開心。
