@@ -74,6 +74,7 @@
 
 - **一段一段調**：滑過聲音片段，左上角可以調進效果器之前的音量，也能只靜音或只聽這一段。
 - **當掉也不怕**：邊錄邊存，錄到一半分頁關掉，下次打開可以救回來。
+- **版面自己拉**：拖標頭右緣、調聲台上緣或每軌下緣調大小；在音軌標頭上滾動，所有軌一起變高變矮。
 - **選裝置**：在設定選麥克風和播放裝置。
 - **兩種語言**：繁體中文和英文，自動偵測，也可以自己選。
 
@@ -127,7 +128,7 @@ node web-studio/serve.mjs                              # 打開 http://localhost
 | 空間感 | [CloudSeedCore](https://github.com/GhostNoteAudio/CloudSeedCore)，Ghost Note Audio | MIT |
 | 限幅 | [libebur128 1.2.6](https://github.com/jiixyj/libebur128)，Jan Kokemüller | MIT |
 
-片段的音量旋鈕、靜音和獨奏參考了 REAPER 的操作方式（細節不完全相同），沒有使用 REAPER 的程式碼。
+片段的音量旋鈕、靜音和獨奏，還有版面拖拉，參考了 REAPER 的操作方式（細節不完全相同），沒有使用 REAPER 的程式碼。
 
 每一項改了什麼，寫在[網頁錄音室的聲明](studio/web-studio/NOTICE.txt)和[來源與授權](studio/release/Credits.md)。桌面程式與外掛用到的，列在 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 

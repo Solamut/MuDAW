@@ -8,7 +8,26 @@
 
 改自蘇白（Subaiyaya）的 [ScissorSound](https://github.com/Subaiyaya/scissorsound) 網頁翻唱錄音室。沒有使用原作者的插圖。
 
+## 版面大小
+
+| 要改什麼 | 怎麼做 |
+|---|---|
+| 所有音軌的高度 | 在音軌標頭上滾動，或按 Page Up／Page Down |
+| 一軌的高度 | 拖那一軌標頭的下緣；按住 Ctrl（Mac 是 ⌘）拖是全部一起改 |
+| 標頭寬度、調聲台高度 | 拖標頭右緣、調聲台上緣 |
+| 捲動標頭 | Alt（Mac 是 ⌥）＋滾輪，或直接在時間軸上捲 |
+
+音軌矮於 64 px 會收成一列，用滑鼠滑過片段也不出現增益小列，才拖得到片段；拉高就會回來。
+
+收成一列時也沒有刪除鈕，要刪除先拉高。
+
+分隔線可以按 Tab 選到：方向鍵調整，加 Shift 微調，Home／End 到最小／最大，Enter 恢復。雙擊分隔線恢復那一個，「設定」裡可以全部恢復。拖到一半按 Esc 取消。大小存在這個瀏覽器，不進專案，也不進復原。程式在 `src/ui/layout.mjs`。
+
+可拖的邊界、Ctrl＋拖和 Page Up／Page Down 參考 REAPER。標頭上不按任何鍵就能縮放、雙擊恢復預設，是這裡自己的設計。
+
 ## 片段控制與分軌
+
+點片段會選取它，播放線也跟到點的位置，再按 S 就從那裡剪開（播放中點片段只選取，S 從正在播的位置剪）。滑鼠停在按鈕上約半秒，會出現名稱和快速鍵；完整說明按「？」。
 
 滑過聲音片段，左上角會出現增益旋鈕、靜音和獨奏。旋鈕上下拖，按 Shift 微調，點兩下歸零，停在上面也可以用滾輪或方向鍵。只用鍵盤時，按 Tab 到片段，方向鍵換片段，再按 Tab 到旋鈕。操作參考 REAPER，沒有使用它的程式碼。滑過才出現、滾輪調整，以及獨奏涵蓋整個專案，是這裡自己的設計。
 
@@ -44,7 +63,7 @@ node web/compare.mjs hush-simd                         # 降噪的網頁版與�
 npm i --no-save playwright && npx playwright install chromium
 node web-studio/tests/browser.mjs                      # 從匯入到匯出操作一遍
 node web-studio/tests/browser-safety.mjs               # 當機、拔麥克風、空間滿、兩個分頁、匯出失敗
-node web-studio/tests/ui.mjs                           # 折疊、說明、語言、效果器下載、裝置選擇、片段控制、分軌
+node web-studio/tests/ui.mjs                           # 折疊、說明、語言、效果器下載、裝置選擇、片段控制、分軌、版面大小
 node web-studio/tests/mobile.mjs                       # 手機版從錄音到匯出
 ~~~
 

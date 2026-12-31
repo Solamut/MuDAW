@@ -88,7 +88,7 @@ img{display:block}
 .ruler-ticks{position:absolute;inset:0 auto 0 0;will-change:transform}
 .r-cell{position:absolute;top:0;bottom:0;display:flex;align-items:center;gap:6px;padding-left:5px;border-left:1px solid var(--line2);overflow:hidden;white-space:nowrap;font-variant-numeric:tabular-nums}
 .r-cell span:first-child{color:var(--ink);font-weight:700}
-.track-headers{flex:1;overflow-y:auto;min-height:0;scrollbar-width:none}
+.track-headers{flex:1;overflow-y:auto;min-height:0;scrollbar-width:none;overflow-anchor:none;container:heads/inline-size}
 .th-row{position:relative;height:var(--lane);display:flex;flex-direction:column;justify-content:center;gap:4px;padding:4px 8px 7px 10px;border-bottom:1px solid var(--line);cursor:pointer}
 .th-row:hover{background:var(--lane-bg)}
 .th-row.selected{background:var(--pale)}
@@ -116,10 +116,36 @@ img{display:block}
 .trk-btn.solo[aria-pressed="true"]{background:var(--sun);color:#4d3a0c;box-shadow:inset 0 0 0 1px #a97d1c}
 .trk-btn.arm[aria-pressed="true"]{background:var(--red-bg);color:#c23a33;box-shadow:inset 0 0 0 1.5px var(--red)}
 .silent .th-tag,.silent .th-name{opacity:.45}
+/* 變矮收成一列，變窄先收左右再收音量；軌名、靜音、獨奏、錄音一直都在 */
+.th-row.short{flex-direction:row;align-items:center;padding:0 8px 4px 10px}
+.short .th-top{flex:1}
+.short .th-bot{grid-template-columns:repeat(3,24px)}
+.short .ss-range,.short .th-db,.short .th-x{display:none}
+@container heads (max-width:210px){
+  .th-bot{grid-template-columns:24px 24px 24px minmax(0,1fr)}
+  .pan-range,.th-db{display:none}
+  .short .th-tag,.short .th-fx-badge{display:none}
+}
+/* 分隔線：命中範圍留在自己這一側，不擋片段左緣和捲軸 */
+.grip{position:absolute;z-index:5;touch-action:none;user-select:none}
+.grip::after{content:"";position:absolute;background:var(--teal);opacity:0}
+.grip:hover::after,.grip:focus-visible::after{opacity:1}
+.grip:focus-visible{outline-offset:-2px}
+.grip-x{top:0;bottom:0;right:0;width:6px;cursor:ew-resize}
+.grip-x::after{inset:0 0 0 auto;width:2px}
+.grip-y{left:0;right:0;height:6px;cursor:ns-resize}
+.grip-y::after{inset:auto 0 0;height:2px}
+#gripRack{top:0}
+#gripRack::after{inset:0 0 auto}
+.rack.closed #gripRack{display:none}
+.th-row .grip-y{bottom:0}
+.sizing,.sizing *{user-select:none!important}
+.sizing-x,.sizing-x *{cursor:ew-resize!important}
+.sizing-y,.sizing-y *{cursor:ns-resize!important}
 .th-db{text-align:right;font-size:11px;color:var(--ink2);white-space:nowrap;font-variant-numeric:tabular-nums}
 .th-meter{position:absolute;inset:auto 0 0;height:3px;overflow:hidden}
 .th-meter i{display:block;width:var(--lvl,0%);height:100%;background:var(--teal)}
-.lanes-wrap{position:relative;flex:1;min-height:0;overflow:auto;background:repeating-linear-gradient(90deg,rgba(23,58,65,.17) 0 1px,transparent 1px var(--bar,160px)) local,repeating-linear-gradient(90deg,rgba(23,58,65,.06) 0 1px,transparent 1px var(--beat,40px)) local}
+.lanes-wrap{container-type:inline-size;overflow-anchor:none;position:relative;flex:1;min-height:0;overflow:auto;background:repeating-linear-gradient(90deg,rgba(23,58,65,.17) 0 1px,transparent 1px var(--bar,160px)) local,repeating-linear-gradient(90deg,rgba(23,58,65,.06) 0 1px,transparent 1px var(--beat,40px)) local}
 #lanesInner{position:relative;min-width:100%;min-height:100%}
 .lane{position:relative;display:flow-root;height:var(--lane);border-bottom:1px solid var(--line);background:rgba(255,255,255,.45);cursor:pointer}
 .lane.selected{background:rgba(255,255,255,.9)}
@@ -127,7 +153,7 @@ img{display:block}
 .clip{position:absolute;top:4px;bottom:4px;border:1px solid rgba(23,58,65,.45);border-radius:6px;background:var(--c-bg);overflow:hidden;cursor:grab;touch-action:none;user-select:none}
 .clip:active{cursor:grabbing}
 .clip.sel{border-color:var(--ink);outline:1.5px solid var(--ink);z-index:3}
-.clip-hdr{height:18px;padding:0 7px;font-size:11px;line-height:18px;color:#12333a;white-space:nowrap;overflow:hidden}
+.clip-hdr{position:relative;z-index:1;text-shadow:0 0 2px var(--c-bg),0 0 2px var(--c-bg),0 0 3px var(--c-bg),0 0 4px var(--c-bg);height:18px;padding:0 7px;font-size:11px;line-height:18px;color:#12333a;white-space:nowrap;overflow:hidden}
 .clip-tag{display:inline-block;margin-right:4px;padding:0 4px;border-radius:4px;background:rgba(23,58,65,.14);font-style:normal;font-variant-numeric:tabular-nums}
 .clip-tag.m{background:var(--ink);color:#fff}
 .clip-tag.s{background:var(--sun);color:#4d3a0c}
@@ -150,7 +176,7 @@ img{display:block}
 .playhead{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:var(--ink);z-index:6;pointer-events:none}
 .recording .playhead{background:var(--red)}
 .playhead::before{content:"";position:sticky;top:0;display:block;width:12px;height:8px;margin-left:-5px;background:inherit;clip-path:polygon(0 0,100% 0,50% 100%)}
-.drop-zone{position:sticky;left:10px;top:0;width:min(560px,calc(100% - 20px));height:56px;margin:8px 10px;padding:0 12px;display:flex;align-items:center;gap:8px;border:1.5px dashed var(--line2);border-radius:9px;background:var(--panel);cursor:default}
+.drop-zone{position:sticky;left:10px;top:0;width:calc(100cqw - 20px);height:min(56px,calc(100% - 16px));margin:8px 10px;padding:0 12px;display:flex;align-items:center;gap:8px;border:1.5px dashed var(--line2);border-radius:9px;background:var(--panel);cursor:default}
 .drop-zone>.i{color:var(--teal)}
 .drop-zone b{flex:1;font-weight:600}
 .drop-zone [data-act="rec"] .i{color:#c23a33}
@@ -160,7 +186,7 @@ img{display:block}
 .storage-bar{flex:none;display:grid;gap:3px;max-height:30vh;overflow:auto;padding:7px 14px;background:var(--red);color:#fff}
 
 /* 調聲台 */
-.rack{display:flex;flex-direction:column;min-height:0;height:min(276px,36vh);background:var(--panel);border-top:1px solid var(--line)}
+.rack{position:relative;display:flex;flex-direction:column;min-height:0;height:var(--rack,min(276px,36vh));max-height:var(--rack-max,none);background:var(--panel);border-top:1px solid var(--line)}
 .rack.closed{height:auto}
 .rack.closed .rack-body,.rack.closed .presets-bar,.rack:not(.closed) .rack-mini{display:none}
 .rack-top{display:flex;align-items:center;gap:8px;height:36px;padding:0 10px 0 6px;flex:none}
@@ -330,7 +356,7 @@ pre.prose{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.6 ui-
   .tags,.master-db{display:none}
 }
 @media (max-height:700px){
-  .rack{height:min(252px,40vh)}
+  .rack{height:var(--rack,min(252px,40vh))}
   :root{--lane:64px}
 }
 @media (prefers-reduced-motion:reduce){

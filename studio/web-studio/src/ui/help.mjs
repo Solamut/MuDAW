@@ -2,6 +2,7 @@
 // 說明模式的文字和工具的功能名稱。按「？」之後才會出現。
 // 每則：[一句話, 快速鍵, 標題]。沒寫標題就用控制項自己的名稱。
 const mac = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform ?? '');
+const MOD = mac ? '⌘' : 'Ctrl', ALT = mac ? '⌥' : 'Alt';
 const UNDO = mac ? '⌘ Z' : 'Ctrl Z', REDO = mac ? '⇧ ⌘ Z' : 'Ctrl Y';
 export const HELP = {
   'zh-TW': {
@@ -9,9 +10,10 @@ export const HELP = {
     settings: ['語言、錄音設定與隱私說明。'], help: ['移到任何地方看說明。再按一次關閉。', 'Esc'],
     rewind: ['', 'Home'], play: ['', '空白鍵'], rec: ['錄到亮著紅點的人聲軌。', 'R'], loop: ['重複播放選取的片段。'], metro: ['跟著速度打拍子。預備拍一定會響。'], bpm: ['決定格線和節拍器。'], time: ['上面是目前位置，下面是全長。', '', '時間'],
     save: ['自動存在這個瀏覽器。點開可以下載備份。'], export: ['在你的電腦混成一個 WAV，不會上傳。'], master: ['所有音軌混在一起的音量，太滿會破音。', '', '主輸出'],
-    addBacking: ['會換掉原本的伴奏。'], addVocal: ['最多 4 條，可以疊和聲。'], cut: ['從播放線剪成兩段。', 'S'], undo: ['', UNDO], redo: ['', REDO], snap: ['拖拉時貼齊拍點。'], zoomOut: ['', '−'], zoomIn: ['', '＋'], latency: ['錄好的聲音慢半拍時，在這裡校正。'],
-    track: ['點一下選取，點兩下名稱可以改名。', '', '音軌'], mute: ['這軌不出聲。'], solo: ['只聽這軌。'], arm: ['錄音會錄到這軌。'], vol: ['', '', '音量'], pan: ['聲音擺在左邊或右邊。', '', '左右'], fx: ['打開這軌的調聲台。'], removeTrack: ['可以復原。'],
-    ruler: ['點一下，從這裡開始播。', '', '時間尺'], clip: ['拖中間移動，拖兩邊修剪。方向鍵換片段。', 'Delete 刪除', '片段'], clipGain: ['進效果器之前的音量。上下拖或滾輪，按 Shift 微調，點兩下歸零。', '↑ ↓'], clipMute: ['這段不出聲。'], clipSolo: ['整首只聽這段，可以選好幾段。'], lane: ['音檔可以直接拖進來。', '', '時間軸'],
+    addBacking: ['會換掉原本的伴奏。'], addVocal: ['最多 4 條，可以疊和聲。'], cut: ['從播放線剪成兩段。先點片段上要剪的位置。', 'S'], undo: ['', UNDO], redo: ['', REDO], snap: ['拖拉時貼齊拍點。'], zoomOut: ['', '−'], zoomIn: ['', '＋'], latency: ['錄好的聲音慢半拍時，在這裡校正。'],
+    track: [`點一下選取，點兩下名稱可以改名。滾動可以縮放所有音軌的高度，${ALT}＋滾輪是捲動。`, '', '音軌'], mute: ['這軌不出聲。'], solo: ['只聽這軌。'], arm: ['錄音會錄到這軌。'], vol: ['', '', '音量'], pan: ['聲音擺在左邊或右邊。', '', '左右'], fx: ['打開這軌的調聲台。'], removeTrack: ['可以復原。'],
+    heads: [`在這裡滾動，放大或縮小所有音軌。${ALT}＋滾輪是捲動。`, 'Page Up／Page Down', '音軌高度'], sizeRow: [`上下拖，改這軌的高度。按住 ${MOD} 拖是全部一起改。點兩下恢復。`, '↑ ↓'], sizeHead: ['左右拖，改標頭的寬度。點兩下恢復。', '← →'], sizeRack: ['上下拖，改調聲台的高度。點兩下恢復。', '↑ ↓'],
+    ruler: ['點一下，從這裡開始播。', '', '時間尺'], clip: ['拖中間移動，拖兩邊修剪。點一下再按 S，從那裡剪開。方向鍵換片段。音軌太矮時先拉高，才會出現增益旋鈕。', 'Delete 刪除', '片段'], clipGain: ['進效果器之前的音量。上下拖或滾輪，按 Shift 微調，點兩下歸零。', '↑ ↓'], clipMute: ['這段不出聲。'], clipSolo: ['整首只聽這段，可以選好幾段。'], lane: ['音檔可以直接拖進來。', '', '時間軸'],
     rack: ['', 'E'], bypass: ['暫時聽原音，比較前後差別。'], toolPower: ['關掉就跳過這個工具。', '', '開關'], addTool: ['聲音由左到右依序處理。'], reset: ['這個工具全部回到預設值。'], removeTool: ['可以復原。'], more: ['顯示進階參數。'], graph: ['拖動圓點直接調整。', '', '即時圖'], band: ['選一個頻段再調整。', '', '頻段'], move: '拖動可以換順序。'
   },
   en: {
@@ -19,9 +21,10 @@ export const HELP = {
     settings: ['Language, recording setup and privacy.'], help: ['Point at anything to learn about it. Press again to close.', 'Esc'],
     rewind: ['', 'Home'], play: ['', 'Space'], rec: ['Records to the vocal track with the red dot lit.', 'R'], loop: ['Repeats the selected clip.'], metro: ['Clicks along with the tempo. The count-in always sounds.'], bpm: ['Sets the grid and the metronome.'], time: ['Position above, song length below.', '', 'Time'],
     save: ['Saved in this browser automatically. Open to download a backup.'], export: ['Mixes one WAV on your computer. Nothing is uploaded.'], master: ['The level of everything together. Too full will clip.', '', 'Master'],
-    addBacking: ['Replaces the current backing.'], addVocal: ['Up to 4, for harmonies and doubles.'], cut: ['Splits in two at the playhead.', 'S'], undo: ['', UNDO], redo: ['', REDO], snap: ['Dragging sticks to the beat.'], zoomOut: ['', '−'], zoomIn: ['', '+'], latency: ['Fix takes that land late.'],
-    track: ['Click to select. Double-click the name to rename.', '', 'Track'], mute: ['Silences this track.'], solo: ['Hear only this track.'], arm: ['Recording goes to this track.'], vol: ['', '', 'Volume'], pan: ['Places the sound left or right.', '', 'Pan'], fx: ['Opens the effects for this track.'], removeTrack: ['Can be undone.'],
-    ruler: ['Click to play from here.', '', 'Ruler'], clip: ['Drag to move, drag the edges to trim. Arrow keys switch clips.', 'Delete', 'Clip'], clipGain: ['Level going into the effects. Drag up or down, or scroll. Shift for fine steps, double-click for zero.', '↑ ↓'], clipMute: ['Silences this clip.'], clipSolo: ['Hear only this clip in the whole song. You can pick several.'], lane: ['Drop audio files here.', '', 'Timeline'],
+    addBacking: ['Replaces the current backing.'], addVocal: ['Up to 4, for harmonies and doubles.'], cut: ['Splits in two at the playhead. Click the clip where you want the cut first.', 'S'], undo: ['', UNDO], redo: ['', REDO], snap: ['Dragging sticks to the beat.'], zoomOut: ['', '−'], zoomIn: ['', '+'], latency: ['Fix takes that land late.'],
+    track: [`Click to select. Double-click the name to rename. Scroll to make all tracks taller or shorter, ${ALT} + scroll to move the list.`, '', 'Track'], mute: ['Silences this track.'], solo: ['Hear only this track.'], arm: ['Recording goes to this track.'], vol: ['', '', 'Volume'], pan: ['Places the sound left or right.', '', 'Pan'], fx: ['Opens the effects for this track.'], removeTrack: ['Can be undone.'],
+    heads: [`Scroll here to make all tracks taller or shorter. ${ALT} + scroll moves the list.`, 'Page Up / Page Down', 'Track height'], sizeRow: [`Drag to resize this track. Hold ${MOD} to resize all. Double-click to restore.`, '↑ ↓'], sizeHead: ['Drag to change the header width. Double-click to restore.', '← →'], sizeRack: ['Drag to change the panel height. Double-click to restore.', '↑ ↓'],
+    ruler: ['Click to play from here.', '', 'Ruler'], clip: ['Drag to move, drag the edges to trim. Click, then press S to split there. Arrow keys switch clips. On a very short track, make it taller to see the gain knob.', 'Delete', 'Clip'], clipGain: ['Level going into the effects. Drag up or down, or scroll. Shift for fine steps, double-click for zero.', '↑ ↓'], clipMute: ['Silences this clip.'], clipSolo: ['Hear only this clip in the whole song. You can pick several.'], lane: ['Drop audio files here.', '', 'Timeline'],
     rack: ['', 'E'], bypass: ['Hear the untreated voice to compare.'], toolPower: ['Off skips this tool.', '', 'On / off'], addTool: ['Sound runs from left to right.'], reset: ['Returns this tool to its defaults.'], removeTool: ['Can be undone.'], more: ['Shows advanced settings.'], graph: ['Drag the dots to adjust.', '', 'Live graph'], band: ['Pick a band, then adjust it.', '', 'Band'], move: 'Drag to reorder.'
   }
 };
@@ -49,19 +52,20 @@ export function createHelp({find, onMode}) {
   const tip = document.createElement('div');
   tip.className = 'tip'; tip.id = 'helpTip'; tip.setAttribute('role', 'tooltip'); tip.popover = 'manual';
   document.body.append(tip);
-  let on = false, target = null;
-  const hide = () => { target?.removeAttribute('aria-describedby'); target?.classList.remove('help-at'); target = null; if (tip.matches(':popover-open')) tip.hidePopover(); };
+  let on = false, target = null, wait = 0;
+  const hide = () => { clearTimeout(wait); target?.removeAttribute('aria-describedby'); target?.classList.remove('help-at'); target = null; if (tip.matches(':popover-open')) tip.hidePopover(); };
   const line = (tag, text) => { const e = document.createElement(tag); e.textContent = text; return e; };
-  function show(el, x = null) {
+  // brief：沒開說明時，停一下只告訴你名稱和快速鍵
+  function show(el, x = null, brief = false) {
     if (el === target) return;
     hide();
     const h = el && find(el);
-    if (!h) return;
+    if (!h || (brief && !h.key)) return;
     const head = document.createElement('div');
     head.append(line('b', h.title));
     if (h.sub) head.append(line('small', h.sub));
     if (h.key) head.append(line('kbd', h.key));
-    tip.replaceChildren(head, ...(h.desc ? [line('p', h.desc)] : []));
+    tip.replaceChildren(head, ...(h.desc && !brief ? [line('p', h.desc)] : []));
     target = el; el.setAttribute('aria-describedby', tip.id); el.classList.add('help-at');
     tip.showPopover();
     const r = el.getBoundingClientRect(), w = tip.offsetWidth, k = tip.offsetHeight, mid = r.width > 260 && x !== null ? x : r.left + r.width / 2;
@@ -70,12 +74,15 @@ export function createHelp({find, onMode}) {
     tip.style.top = `${below + k > innerHeight - 8 ? Math.max(8, r.top - k - 8) : below}px`;
   }
   const at = e => e.target.closest?.('[data-help]');
-  document.addEventListener('pointerover', e => { if (on && !e.buttons) show(at(e), e.clientX); });
-  document.addEventListener('pointerdown', () => { if (on) hide(); });
-  document.addEventListener('focusin', e => { if (on && e.target.matches?.(':focus-visible')) show(at(e)); });
-  document.addEventListener('focusout', () => { if (on) hide(); });
+  const later = e => { const el = at(e); if (el && el === target) return; hide(); if (el?.matches('button')) wait = setTimeout(() => { if (el.isConnected) show(el, null, true); }, 400); };
+  document.addEventListener('pointerover', e => { if (e.buttons) return; if (on) show(at(e), e.clientX); else if (e.pointerType === 'mouse') later(e); });
+  document.addEventListener('pointerdown', hide);
+  document.addEventListener('keydown', () => { if (!on) hide(); });
+  document.documentElement.addEventListener('pointerleave', () => { if (!on) hide(); });
+  document.addEventListener('focusin', e => { if (e.target.matches?.(':focus-visible')) { if (on) show(at(e)); else later(e); } });
+  document.addEventListener('focusout', hide);
   document.addEventListener('keydown', e => { if (on && e.key === 'Escape' && !e.target.closest?.('input,select,dialog[open]')) set(false); });
-  addEventListener('scroll', () => { if (on) hide(); }, true);
+  addEventListener('scroll', hide, true);
   // 重畫後原本指的元素不見了就收起來。
   new MutationObserver(() => { if (target && !target.isConnected) hide(); }).observe(document.body, {childList: true, subtree: true});
   function set(v) { on = v; hide(); document.body.classList.toggle('helping', on); onMode(on); }

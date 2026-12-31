@@ -57,7 +57,8 @@
     <main class="workspace">
       <aside class="headers-col">
         <div class="ruler-corner"></div>
-        <div class="track-headers" id="trackHeaders"></div>
+        <div class="track-headers" id="trackHeaders" data-help="heads"></div>
+        <div class="grip grip-x" id="gripHead" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="trackHeaders" data-help="sizeHead"></div>
       </aside>
       <section class="timeline-col">
         <div class="water" id="water" aria-hidden="true"></div>
@@ -72,6 +73,7 @@
   </section>
 
   <section class="rack closed" id="rack">
+    <div class="grip grip-y" id="gripRack" role="separator" tabindex="0" aria-orientation="horizontal" aria-controls="rackBody" data-help="sizeRack"></div>
     <div class="rack-top">
       <button type="button" class="rack-toggle" id="btnRack" aria-expanded="false" aria-controls="rackBody" data-icon="up" data-help="rack"><span class="rack-track-pill" id="rackTrackPill"></span></button>
       <div class="rack-mini" id="rackMini"></div>
@@ -137,6 +139,7 @@
   <button type="button" class="t-btn" id="devAsk" data-t="devAsk" hidden></button>
   <p class="dlg-note strong" id="devNote" role="status"></p>
   <div class="set-row"><span data-t="latTitle"></span><button type="button" class="t-btn" id="setRec" data-t="openSet"></button></div>
+  <div class="set-row" id="rowLayout"><span data-t="layoutTitle"></span><button type="button" class="t-btn" id="setLayout" data-t="layoutReset"></button></div>
   <p class="set-links"><button type="button" class="link-btn" data-open="privacy" data-t="privacyBtn"></button><button type="button" class="link-btn" data-open="legal" data-t="legalBtn"></button><a class="link-btn" data-source target="_blank" rel="noopener noreferrer" data-t="sourceBtn"></a></p>
   <div class="dlg-acts"><button type="button" class="t-btn" id="settingsClose" data-t="close"></button></div>
 </dialog>

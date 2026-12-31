@@ -74,6 +74,7 @@ There are also presets for common problems: muffled sound, uneven volume, harsh 
 
 - **Clip by clip:** hover over a clip to set its level before the effects, mute it or solo it.
 - **Crash recovery:** takes are saved while you record. If the tab closes halfway, you can recover the take next time.
+- **Resize the layout:** drag the edge of the track headers, the effects panel or a single track. Scroll over the track headers to make every track taller or shorter.
 - **Your devices:** choose the microphone and playback device in Settings.
 - **Two languages:** Traditional Chinese and English, detected automatically or set by you.
 
@@ -127,7 +128,7 @@ Pavilion of Clouds is based on [ScissorSound](https://github.com/Subaiyaya/sciss
 | Reverb | [CloudSeedCore](https://github.com/GhostNoteAudio/CloudSeedCore), Ghost Note Audio | MIT |
 | Limit | [libebur128 1.2.6](https://github.com/jiixyj/libebur128), Jan Kokemüller | MIT |
 
-The clip volume knob, mute and solo are inspired by REAPER, though the details differ. No REAPER code is used.
+The clip volume knob, mute, solo and layout resizing are inspired by REAPER, though the details differ. No REAPER code is used.
 
 What was changed in each is listed in the [web studio notice](studio/web-studio/NOTICE.txt) and the [credits](studio/release/Credits.md). Code used by the desktop app and plug-ins is listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 

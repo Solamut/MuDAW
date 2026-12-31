@@ -183,7 +183,10 @@ async function backup() {
   check(await grab() === before, '備份下載再打開，錄音逐樣本相同', dl.suggestedFilename());
   await p.evaluate(() => { document.getElementById('dataDlg').open || document.getElementById('saveChip').click(); });
   await p.click('#btnWipe'); await until(p, () => document.getElementById('askDlg').open);
-  await Promise.all([p.waitForNavigation({timeout: 8000}).catch(() => {}), p.click('#askYes')]);
+  // 剛調過版面、存檔還在等，刪除又比較慢：不能在清空後又寫回去
+  const go = p.waitForNavigation({timeout: 8000}).catch(() => {});
+  await p.evaluate(() => { const s = window.__studio, clear = s.store.clear.bind(s.store); s.store.clear = async () => { await clear(); await new Promise(r => setTimeout(r, 600)); }; document.getElementById('trackHeaders').querySelector('.th-name').dispatchEvent(new WheelEvent('wheel', {deltaY: -100, bubbles: true, cancelable: true})); requestAnimationFrame(() => setTimeout(() => document.getElementById('askYes').click())); });
+  await go;
   await p.waitForFunction(() => window.__studio);
   const keys = await p.evaluate(async () => (await window.__studio.store.kv.keys()).filter(k => k !== 'project'));
   check(!keys.length && !(await clips(p)).length, '刪除本機資料：真的刪乾淨', keys.join());

@@ -68,7 +68,7 @@ async function layout(lang, w, h) {
   await page.tap('.m-chips [data-id="cloud"]'); await settled(page); await good(page, lang, '工作畫面'); await snap(page, `${lang}-${w}-work`);
   await page.tap('.m-track:nth-of-type(2) [data-act="more"]'); await good(page, lang, '更多');
   await page.evaluate(() => scrollTo(0, 99999)); await page.waitForTimeout(100); await snap(page, `${lang}-${w}-mix`);
-  await page.tap('#mSet'); await good(page, lang, '設定'); await snap(page, `${lang}-${w}-set`); await page.tap('#settingsClose');
+  await page.tap('#mSet'); await good(page, lang, '設定'); await snap(page, `${lang}-${w}-set`); check(!await page.isVisible('#rowLayout') && await page.isVisible('#devIn'), '手機設定沒有桌機的版面大小'); await page.tap('#settingsClose');
   await page.tap('#mSave'); await page.waitForTimeout(150); await good(page, lang, '本機資料'); await page.tap('#dataClose');
   await page.context().close();
 }
