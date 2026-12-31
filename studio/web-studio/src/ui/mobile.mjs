@@ -83,7 +83,7 @@ export function createMobile(h) {
     const now = track(P(), to)?.clips.at(-1);
     if (!now || now.id === old) return; // 檔案打不開：原本的聲音留著
     ui.pos = 0;
-    if (to !== 'backing') h.doc().quiet(p => { const t = track(p, to); t.clips = [t.clips.at(-1)]; t.nudge = 0; t.recorded = false; }); // 換檔案＝整軌換掉
+    if (to !== 'backing') h.doc().quiet(p => { const t = track(p, to); t.clips = [t.clips.at(-1)]; delete t.takes; t.nudge = 0; t.recorded = false; }); // 換檔案＝整軌換掉
     if (Object.values(P().sources).reduce((n, s) => n + s.frames * s.channels * 4, 0) > HEAVY) toast(M.long, 9000); // 太大時先提醒，不擋
     paintNow();
   }
@@ -333,7 +333,7 @@ export function createMobile(h) {
     mute: (b, id) => { h.change('mute', p => { track(p, id).mute = !track(p, id).mute; }); paintNow(); },
     solo: (b, id) => { h.change('solo', p => { track(p, id).solo = !track(p, id).solo; }); paintNow(); },
     'rec-here': (b, id) => { ui.sel = id; askRecord(); }, load: (b, id) => { if (!h.locked()) bring(id); },
-    wipe: (b, id) => { if (edit('clear', p => { const t = track(p, id); t.clips = []; t.nudge = 0; t.recorded = false; })) { more = null; paintNow(); toast(M.removed, 7000, true); } },
+    wipe: (b, id) => { if (edit('clear', p => { const t = track(p, id); t.clips = []; delete t.takes; t.nudge = 0; t.recorded = false; })) { more = null; paintNow(); toast(M.removed, 7000, true); } },
     remove: (b, id) => { if (edit('track', p => E.removeTrack(p, id))) { more = null; ui.sel = h.vocals()[0].id; paintNow(); toast(M.removed, 7000, true); } },
     early: (b, id) => nudge(id, -NUDGE_MS), late: (b, id) => nudge(id, NUDGE_MS),
     preset: b => { const id = target().id; before = false; h.change('preset', p => E.applyPreset(p, id, b.dataset.id)); h.sync(); paintNow(); },

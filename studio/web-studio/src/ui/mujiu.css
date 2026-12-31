@@ -172,6 +172,24 @@ img{display:block}
 .edge{position:absolute;top:0;bottom:0;width:8px;cursor:ew-resize;z-index:2}
 .edge.l{left:0}.edge.r{right:0}
 .edge:hover{background:rgba(23,58,65,.3)}
+/* 每次錄音一列：淡的是全部，深的是成品用到的 */
+.tk-head{display:flex;align-items:center;gap:2px;padding:0 6px 0 22px;border-bottom:1px solid var(--line);background:var(--lane-bg);font-size:12px;color:var(--ink2)}
+.tk-name{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tk-head.used .tk-name{color:var(--ink);font-weight:700}
+.tk-hear[aria-pressed="true"]{background:var(--sun);color:#4d3a0c}
+.trk-btn:disabled{opacity:.3}
+@container heads (max-width:210px){.tk-head{gap:0;padding:0 4px 0 10px}.tk-head .trk-btn{width:21px}}
+.tk-lane{position:relative;border-bottom:1px solid var(--line);background:rgba(239,245,247,.75);cursor:text;touch-action:pan-y;user-select:none}
+.tk-clip{position:absolute;top:3px;bottom:3px;border:1px solid var(--line2);border-radius:4px;background:var(--white);overflow:hidden}
+.tk-clip canvas{opacity:.55}
+.tk-uses{position:absolute;inset:0;pointer-events:none}
+.tk-uses i,.tk-swipe{position:absolute;top:3px;bottom:3px;border:1.5px solid var(--ink);border-radius:4px;background:var(--c-bg);mix-blend-mode:multiply}
+.tk-uses i.moved{border-style:dashed;background:none}
+.tk-swipe{border-color:var(--teal);background:rgba(34,118,106,.28);pointer-events:none;z-index:2}
+.tk-swipe[hidden]{display:none}
+.th-takes{display:flex;align-items:center;gap:2px;height:24px;padding:0 5px;border:0;border-radius:6px;background:var(--water);font-size:12px;color:var(--ink);flex:none}
+.th-takes .i{width:15px;height:15px}
+.th-takes[aria-expanded="true"]{background:var(--teal);color:#fff}
 .rec-live{position:absolute;top:4px;bottom:4px;border:2px solid var(--red);border-radius:6px;background:rgba(194,58,51,.2);pointer-events:none}
 .playhead{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:var(--ink);z-index:6;pointer-events:none}
 .recording .playhead{background:var(--red)}
@@ -369,6 +387,7 @@ pre.prose{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.6 ui-
 }
 @media (forced-colors:active){
   .playhead,.m-bar i,.th-meter i{background:Highlight}
+  .tk-uses i,.tk-swipe{border-color:Highlight}
   .clip,.tool-sticker.active,[aria-pressed="true"]{border:2px solid Highlight}
   .tip{border:1px solid CanvasText}
 }

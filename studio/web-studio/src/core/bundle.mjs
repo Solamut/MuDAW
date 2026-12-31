@@ -60,6 +60,6 @@ export async function readBundle(file) {
     sources[to] = m;
   }
   project.sources = sources;
-  for (const t of project.tracks) for (const c of t.clips) c.source = names.get(c.source);
+  for (const t of project.tracks) for (const c of [...t.clips, ...t.takes ?? []]) c.source = names.get(c.source);
   return {project, audio, missing};
 }

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// 專案檔格式 v1（見 FORMAT.md）。純資料與檢查，不碰瀏覽器。
+// 專案檔格式 v1、v2（見 FORMAT.md）。純資料與檢查，不碰瀏覽器。
 import {TOOLS, ORDER, defaults, PRESETS} from './tools.mjs';
 
-export const FORMAT = 'scissorsound-studio-project', VERSION = 1, RATE = 48000, MAX_VOCALS = 4;
+export const FORMAT = 'scissorsound-studio-project', VERSION = 2, RATE = 48000, MAX_VOCALS = 4;
 export const COLORS = [['#CFE9F2', '#1F6F86'], ['#D3EDE4', '#22766A'], ['#DDE1F4', '#4A5A9C'], ['#F4E6C8', '#8A6426']];
 export const BACKING_COLOR = ['#E3E8EE', '#516879'];
 
@@ -11,7 +11,7 @@ export const newId = prefix => `${prefix}${Date.now().toString(36)}${(++counter)
 
 export function emptyProject(name = '') {
   return {
-    format: FORMAT, version: VERSION, name, rate: RATE, bpm: 120, beatsPerBar: 4, countIn: 1, metronome: true, snap: true,
+    format: FORMAT, version: 1, name, rate: RATE, bpm: 120, beatsPerBar: 4, countIn: 1, metronome: true, snap: true,
     latencyMs: 0, limiter: true,
     tracks: [backingTrack(), vocalTrack(0)],
     sources: {}
@@ -45,7 +45,7 @@ const flag = (v, what) => { if (typeof v !== 'boolean') fail(what); };
 export function check(p) {
   if (!p || typeof p !== 'object') fail('不是物件');
   if (p.format !== FORMAT) fail('格式名稱不對');
-  if (p.version !== VERSION) fail(`版本 ${p.version} 不支援`);
+  if (p.version !== 1 && p.version !== VERSION) fail(`版本 ${p.version} 不支援`);
   if (p.rate !== RATE) fail('取樣率');
   words(p.name, '專案名稱');
   num(p.bpm, 'bpm', 30, 300); int(p.beatsPerBar, 'beatsPerBar', 1, 32); int(p.countIn, 'countIn', 0, 8); num(p.latencyMs, 'latencyMs', -1000, 1000);
@@ -78,7 +78,8 @@ export function check(p) {
       tools.add(s.id); flag(s.on, `${s.id} 開關`);
       for (const q of TOOLS[s.id].params) num(s.values?.[q.id], `${s.id}.${q.id}`, q.min, q.max);
     }
-    for (const c of t.clips) {
+    if (t.takes !== undefined && (t.kind !== 'vocal' || !Array.isArray(t.takes) || p.version < 2)) fail('錄音清單');
+    for (const c of [...t.clips, ...t.takes ?? []]) {
       code(c.id, '片段編號'); words(c.name, '片段名稱');
       if (clipIds.has(c.id)) fail('片段編號重複');
       if (clipIds.size > 5000) fail('片段太多');
@@ -100,10 +101,16 @@ export function isNewer(json) {
   const p = typeof json === 'string' ? JSON.parse(json) : json;
   return p?.format === FORMAT && (p.version > VERSION || (Array.isArray(p.tracks) && p.tracks.filter(t => t?.kind === 'vocal').length > MAX_VOCALS));
 }
-// 先補齊預設值再檢查。目前只有 v1。
+// 有保留的錄音才寫成 v2：舊版不認得它們，存檔時會把音檔當成沒人用而刪掉，所以要讓舊版拒絕打開。
+export function stamp(p) {
+  for (const t of p.tracks) if (t.takes && !t.takes.length) delete t.takes;
+  p.version = p.tracks.some(t => t.takes) ? 2 : 1;
+  return p;
+}
+// 先補齊預設值再檢查。
 export function migrate(json) {
   const p = typeof json === 'string' ? JSON.parse(json) : json;
-  if (p?.format === FORMAT && p.version === VERSION) return check(p);
+  if (p?.format === FORMAT && (p.version === 1 || p.version === VERSION)) return check(p);
   fail(`不認得的格式 ${p?.format} v${p?.version}`);
 }
 
@@ -112,7 +119,8 @@ export const soloing = p => p.tracks.some(t => t.clips.some(c => c.solo));
 export const clipHeard = (c, solo) => solo ? !!c.solo : !c.mute;
 // 只留出聲的片段；被拿開的底下那段會露出來。
 export function heard(t, p) { const solo = soloing(p); return {...t, clips: t.clips.filter(c => clipHeard(c, solo))}; }
-export const usedSources = p => new Set(p.tracks.flatMap(t => t.clips.map(c => c.source)));
+// 保留的錄音也算有在用，不然存檔時會被當成垃圾刪掉。
+export const usedSources = p => new Set(p.tracks.flatMap(t => [...t.clips, ...t.takes ?? []].map(c => c.source)));
 export const clipEnd = c => c.at + c.length;
 export const projectFrames = p => Math.max(0, ...p.tracks.flatMap(t => t.clips.map(clipEnd)));
 export const track = (p, id) => p.tracks.find(t => t.id === id);

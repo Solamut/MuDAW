@@ -25,7 +25,7 @@ export function wheelStep({deltaX = 0, deltaY = 0, deltaMode = 0, ctrlKey = fals
   return tick ? Math.sign(step) * Math.max(.1, Math.abs(step)) : step;
 }
 
-export function createLayout({heads, wrap, rack, tracks, isEmpty, fitRack, name, text, busy, moved, save, onFirst}) {
+export function createLayout({heads, wrap, rack, tracks, isEmpty, fitRack, name, text, busy, moved, save, onFirst, extra = () => 0}) {
   let want = {rows: {}}, drag = null, anchor = null, raf = 0, sum = 0, saveTimer = 0;
   const root = document.documentElement, byTrack = (sel, id) => document.querySelector(`${sel}[data-track="${CSS.escape(id)}"]`);
   const preset = () => parseFloat(getComputedStyle(root).getPropertyValue('--lane')) || 72;
@@ -65,14 +65,14 @@ export function createLayout({heads, wrap, rack, tracks, isEmpty, fitRack, name,
   // 縮放前後，讓同一軌的同一處留在同樣高度。內容沒超出畫面時由上往下長。
   function hold(y = wrap.clientHeight / 2) {
     let top = -wrap.scrollTop;
-    for (const t of tracks()) { const h = height(t.id); if (y < top + h) return {id: t.id, part: (y - top) / h, y}; top += h; }
+    for (const t of tracks()) { const h = height(t.id), more = extra(t.id); if (y < top + h) return {id: t.id, part: (y - top) / h, y}; if (y < top + h + more) return {id: t.id, part: 1, y, past: y - top - h}; top += h + more; }
     return null;
   }
   function settle(a) {
     if (!a) return;
     let top = 0;
-    for (const t of tracks()) { if (t.id === a.id) break; top += height(t.id); }
-    wrap.scrollTop = heads.scrollTop = top + a.part * height(a.id) - a.y;
+    for (const t of tracks()) { if (t.id === a.id) break; top += height(t.id) + extra(t.id); }
+    wrap.scrollTop = heads.scrollTop = top + a.part * height(a.id) + (a.past ?? 0) - a.y;
   }
   function zoom(step, y) {
     if (busy() || drag) return false;

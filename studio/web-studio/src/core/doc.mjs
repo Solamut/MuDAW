@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // 專案文件＋復原／重做。每一步存一份完整的專案 JSON，音檔另外放，
 // 等「目前、復原、重做」都沒人用才丟掉。
-import {check, usedSources} from './project.mjs';
+import {check, stamp, usedSources} from './project.mjs';
 
 export class Doc {
   constructor(project, {limit = 200, onChange = () => {}} = {}) {
-    this.project = check(structuredClone(project));
+    this.project = check(stamp(structuredClone(project)));
     this.undoList = []; this.redoList = [];
     this.limit = limit; this.onChange = onChange;
   }
@@ -14,7 +14,7 @@ export class Doc {
     const next = structuredClone(this.project);
     const out = fn(next);
     if (out === false) return false;
-    check(next);
+    check(stamp(next));
     const last = this.undoList[this.undoList.length - 1];
     if (!(merge && last?.merge === merge)) {
       this.undoList.push({label, merge, json: JSON.stringify(this.project)});
@@ -34,7 +34,7 @@ export class Doc {
     return true;
   }
   // 不進復原紀錄，但會存進草稿（例如打開哪個工具）。
-  quiet(fn) { const next = structuredClone(this.project); fn(next); check(next); this.project = next; this.onChange(this.project, null); }
+  quiet(fn) { const next = structuredClone(this.project); fn(next); check(stamp(next)); this.project = next; this.onChange(this.project, null); }
   get canUndo() { return this.undoList.length > 0; }
   get canRedo() { return this.redoList.length > 0; }
   undo() { return this.step(this.undoList, this.redoList); }
@@ -46,6 +46,20 @@ export class Doc {
     this.project = JSON.parse(e.json);
     this.onChange(this.project, e.label);
     return true;
+  }
+  // 永久刪掉這些音檔：復原紀錄裡的錄音清單一起拿掉；當時還在成品裡用到的那一步和更早的就不能再復原。
+  forget(ids) {
+    const strip = list => {
+      const out = [];
+      for (const e of [...list].reverse()) {
+        const p = JSON.parse(e.json);
+        if (p.tracks.some(t => t.clips.some(c => ids.has(c.source)))) break;
+        for (const t of p.tracks) if (t.takes) t.takes = t.takes.filter(c => !ids.has(c.source));
+        out.unshift({...e, json: JSON.stringify(stamp(p))});
+      }
+      return out;
+    };
+    this.undoList = strip(this.undoList); this.redoList = strip(this.redoList);
   }
   referenced() {
     const keep = usedSources(this.project);

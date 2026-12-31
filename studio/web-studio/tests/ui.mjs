@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// Timeline, effects panel, help, settings, language, devices, clip controls, stems and layout. Run from studio/: node web-studio/tests/ui.mjs [suite]
+// Timeline, effects panel, help, settings, language, devices, clip controls, stems, layout and takes. Run from studio/: node web-studio/tests/ui.mjs [suite]
 import {spawn} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 import {launch, serve} from './browser-lib.mjs';
@@ -278,6 +278,56 @@ async function cut() {
   const before = await pos(); await p.mouse.move(b.x + 100, b.y + 50); await p.mouse.down(); await p.mouse.move(b.x + 180, b.y + 50, {steps: 4}); await p.mouse.up(); check(await pos() === before, 'dragging a clip does not move the playhead'); await p.click('#btnUndo');
   await p.fill('#projName', ''); await p.type('#projName', 'sss'); check(await n() === '1,1' && await p.inputValue('#projName') === 'sss', 'typing a song name does not split'); await c.close();
 }
+// Several recordings of the same part: expand, swipe, audition, adjust the join, remove, purge.
+async function takes() {
+  const c = await browser.newContext({viewport: {width: 1280, height: 800}}), p = await open(c);
+  const load = (names, at = 48000) => p.evaluate(async ([w, names, at]) => { const s = window.__studio; for (const n of names) await s.importFiles([new File([Uint8Array.from(atob(w), x => x.charCodeAt(0))], `${n}.wav`)], s.project.tracks[1].id, at); }, [wavB64, names, at]);
+  const T = () => p.evaluate(() => { const t = window.__studio.project.tracks[1]; return {takes: t.takes?.map(k => k.name) ?? [], clips: [...t.clips].sort((a, b) => a.at - b.at).map(k => [k.name, k.at, k.at + k.length])}; }), rev = () => p.evaluate(() => window.__studio.ui.rev), at = f => p.evaluate(f => f / 48000 * window.__studio.ui.zoom, f);
+  await load(['one']); check(!await p.isVisible('.th-takes'), 'a single recording shows no takes button');
+  await load(['two', 'three']); check((await T()).takes.join() === 'one,two,three' && await p.textContent('.th-takes') === '3', 'recording over a part keeps every take and shows the count');
+  await p.mouse.move(700, 700); const r0 = await rev(); await p.click('.th-takes'); const rows = await p.evaluate(() => { const y = s => [...document.querySelectorAll(s)].map(e => { const r = e.getBoundingClientRect(); return [r.top, r.height].join(); }).join('|'); return [document.querySelectorAll('.tk-lane').length, y('.tk-lane') === y('.tk-head') && y('.lane') === y('.th-row')]; });
+  check(rows[0] === 3 && rows[1] && await rev() === r0, 'the button expands one aligned row per take without editing the project', rows.join());
+  const lane = n => p.locator(`.tk-lane >> nth=${n}`).boundingBox(), swipe = async (n, from, to, end = 'up') => { const b = await lane(n), y = b.y + 17; await p.mouse.move(b.x + await at(from), y); await p.mouse.down(); await p.mouse.move(b.x + await at((from + to) / 2), y, {steps: 3}); await p.mouse.move(b.x + await at(to), y, {steps: 3}); if (end === 'up') await p.mouse.up(); };
+  const l0 = await lane(0); await p.mouse.click(l0.x + await at(96000), l0.y + 17); check(Math.abs(await p.evaluate(() => window.__studio.ui.pos) - 96000) < 1300 && await rev() === r0, 'clicking a take only moves the playhead');
+  await swipe(0, 110000, 160000, 'hold'); check(await p.isVisible('.tk-swipe') && await rev() === r0, 'the range is previewed while swiping'); await p.keyboard.press('Escape'); await p.mouse.up(); check(await rev() === r0 && !await p.isVisible('.tk-swipe'), 'Esc cancels a swipe');
+  await swipe(0, 110000, 160000, 'hold'); await p.evaluate(() => document.querySelector('.tk-lane').dispatchEvent(new PointerEvent('pointercancel', {bubbles: true, pointerId: 1}))); await p.mouse.up(); check(await rev() === r0, 'a swipe cancelled by the system changes nothing');
+  // A repaint mid-swipe, released elsewhere, must not leave the gesture stuck.
+  await swipe(0, 110000, 160000, 'hold'); await p.keyboard.press('+'); const hd = await p.locator('#trackHeaders').boundingBox(); await p.mouse.move(hd.x + 60, hd.y + hd.height - 20); await p.mouse.up(); await p.keyboard.press('-'); check(await rev() === r0 && !await p.isVisible('.tk-swipe'), 'zooming during a swipe cancels it, even when released elsewhere');
+  await swipe(0, 110000, 160000); const a = (await T()).clips; check(a.map(x => x[0]).join() === 'three,one,three' && Math.abs(a[1][1] - 110000) < 1300 && Math.abs(a[1][2] - 160000) < 1300, 'swiping uses exactly that part, without snapping to the beat', JSON.stringify(a));
+  check(/成品用了/.test(await p.getAttribute('.tk-head >> nth=0', 'aria-label')) && /成品沒用到/.test(await p.getAttribute('.tk-head >> nth=1', 'aria-label')) && await p.locator('.tk-lane >> nth=0 >> .tk-uses i').count() === 1, 'each take reports the parts in use, in text and on the timeline');
+  await p.waitForTimeout(200); await p.screenshot({path: 'web-studio/dist/takes.png'});
+  await p.click('#btnUndo'); check((await T()).clips.length === 1, 'one undo reverts one swipe'); await p.click('#btnRedo');
+  // The join between two takes.
+  const join = async (to, alt) => { const e = (await T()).clips[1][1], b = await p.locator('.lane >> nth=1').boundingBox(), x = b.x + await at(e); if (alt) await p.keyboard.down('Alt'); await p.mouse.move(x + 3, b.y + 50); await p.mouse.down(); await p.mouse.move(x + 3 + await at(to), b.y + 50, {steps: 4}); await p.mouse.up(); if (alt) await p.keyboard.up('Alt'); };
+  await join(-24000); const j = (await T()).clips; check(j[0][2] === j[1][1] && Math.abs(j[1][1] - a[1][1] + 24000) < 1300, 'dragging a join moves both sides and leaves no gap', JSON.stringify(j)); await p.click('#btnUndo');
+  await join(24000, true); const g = (await T()).clips; check(g[1][1] > g[0][2] + 10000, 'Alt trims one side only'); await p.click('#btnUndo');
+  // Keyboard-only comping.
+  await p.locator('.clip >> nth=1').focus(); await p.keyboard.press('ArrowRight'); await p.keyboard.press('ArrowLeft'); const own = await p.isDisabled('.tk-head >> nth=0 >> .tk-swap'), other = await p.isEnabled('.tk-head >> nth=1 >> .tk-swap');
+  await p.focus('.tk-head >> nth=1 >> .tk-swap'); await p.keyboard.press('Enter'); const k = (await T()).clips; check(own && other && k.some(x => x[0] === 'two') && await p.evaluate(() => document.activeElement.matches('.tk-use')), 'keyboard: a selected clip can switch to another take', JSON.stringify([own, other, k]));
+  await p.keyboard.press('Delete'); check(JSON.stringify((await T()).clips) === JSON.stringify(k), 'Delete on a take row button does not remove a clip from the result');
+  await p.click('.tk-head >> nth=2 >> .tk-use'); check((await T()).clips.map(x => x[0]).join() === 'three', 'Use the whole take replaces its full range with one clip');
+  await swipe(1, 100000, 140000); await p.click('.tk-lane >> nth=0', {position: {x: 30, y: 17}}); await p.keyboard.press('Delete'); check((await T()).clips.length === 3, 'Delete after touching a take does not remove a clip from the result');
+  // Audition plays the dry take in place of the track without editing the project.
+  const r1 = await rev(); await p.click('.tk-head >> nth=0 >> .tk-hear'); await p.waitForFunction(() => window.__studio.ui.playing); await p.waitForTimeout(400); const m = await p.evaluate(() => window.__studio.ui.meters.tracks); check(m['take#dry'] > .01 && !(m[await p.evaluate(() => window.__studio.project.tracks[1].id)] > .001) && await rev() === r1, 'audition plays only the take, without editing the project', JSON.stringify(m));
+  await p.click('.tk-head >> nth=0 >> .tk-hear'); check(await p.evaluate(() => !window.__studio.ui.playing && !window.__studio.ui.hear), 'pressing it again stops the audition');
+  await p.keyboard.press('t'); check(await p.locator('.tk-lane').count() === 0, 'T collapses the takes'); await p.keyboard.press('t');
+  // Layout zoom keeps its anchor with expanded rows.
+  await p.setViewportSize({width: 1280, height: 340}); await p.evaluate(() => { document.getElementById('lanesWrap').scrollTop = 40; }); await p.waitForTimeout(80); const spot = () => p.evaluate(() => document.querySelector('.tk-head:nth-child(4)').getBoundingClientRect().top), s0 = await spot(), hb = await p.locator('#trackHeaders').boundingBox(); await p.mouse.move(hb.x + 40, s0 + 10); await p.waitForTimeout(200); await p.mouse.wheel(0, -120); await p.waitForTimeout(120); check(Math.abs(await spot() - s0) < 3 && (await T()).takes.length === 3, 'zooming over an expanded take keeps it under the pointer', `${s0} → ${await spot()}`); await p.setViewportSize({width: 1280, height: 800});
+  await p.click('.tk-head >> nth=0 >> .tk-drop'); check((await T()).takes.join() === 'two,three', 'a take can be removed from the list'); check(await p.evaluate(() => document.activeElement.matches('.tk-drop')), 'focus moves to the next take after removal'); await p.click('#btnUndo'); check((await T()).takes.length === 3, 'removal can be undone');
+  // Permanent deletion.
+  await p.click('.tk-head >> nth=2 >> .tk-use'); await p.click('#saveChip'); await p.click('#btnSpare'); check(/永久刪除/.test(await p.textContent('#askDlg')), 'deleting unused takes asks first'); await p.click('#askYes'); await p.waitForFunction(() => document.getElementById('spareRow').hidden); await p.click('#dataClose');
+  check((await T()).takes.join() === 'three' && await p.evaluate(() => window.__studio.engine.sources.size) === 1, 'unused takes are deleted and their memory is released');
+  await p.reload(); await p.waitForFunction(() => window.__studio); check((await T()).takes.join() === 'three' && (await T()).clips.length === 1, 'takes survive a reload'); 
+  // A real recording over existing audio.
+  await p.evaluate(() => { const s = window.__studio; s.doc.change('x', q => { q.countIn = 0; }); s.ui.pos = 48000; return s.record(); }); await p.waitForFunction(() => window.__studio.ui.rec?.ctx0 != null); await p.waitForTimeout(900); await p.evaluate(() => window.__studio.stopRecording()); const z = await T(); check(z.takes.length === 2 && /^錄音 1$/.test(z.takes[1]) && z.clips[0][0] === z.takes[1], 'a real recording becomes the newest take and is used at once', JSON.stringify(z));
+  // A take that never reached the draft (storage full) must not come back after permanent deletion.
+  const left = await p.evaluate(async () => { const s = window.__studio, kv = s.store.kv, put = kv.put; const wait = ms => new Promise(r => setTimeout(r, ms));
+    kv.put = function (k, v) { return k.startsWith('src:') ? Promise.reject(Object.assign(new Error('quota'), {name: 'QuotaExceededError'})) : put.call(this, k, v); };
+    s.ui.pos = 48000; await s.record(); while (s.ui.rec?.ctx0 == null) await wait(30); await wait(500); const id = s.ui.rec.id; await s.stopRecording(); const had = (await kv.keys()).some(k => k.startsWith(`rec:${id}`));
+    s.useTake(s.project.tracks[1].takes[0].id); document.getElementById('btnSpare').click(); await wait(100); document.getElementById('askYes').click(); await wait(500); delete kv.put; if (kv.put !== put) kv.put = put; await s.save(); return [had, (await kv.keys()).filter(k => k.startsWith('rec:')).length, s.ui.storage]; });
+  check(left.join() === 'true,0,ok', 'permanent deletion also removes the recovery journal of an unsaved take', left.join());
+  await p.evaluate(() => { const s = window.__studio, q = structuredClone(s.project); s.doc.change('all', p => { p.tracks[1].clips = []; }); }); await p.click('#saveChip'); await p.click('#btnNew'); check(await p.evaluate(() => document.getElementById('askDlg').open), 'a song that only has takes left still asks before it is replaced'); await c.close();
+}
 async function layout() {
   const c = await browser.newContext({viewport: {width: 1280, height: 760}}), p = await open(c);
   // Force classic scrollbars so that misalignment between the two columns is detectable.
@@ -362,7 +412,7 @@ async function stems() {
   }
 }
 const pick = process.argv.slice(2);
-try { await Promise.all([rack, help, language, calm, effects, local, loading, devices, clips, stems, layout, cut].filter(f => !pick.length || pick.includes(f.name)).map(f => f().catch(e => check(false, `${f.name} aborted`, String(e.message).slice(0, 1500))))); }
+try { await Promise.all([rack, help, language, calm, effects, local, loading, devices, clips, stems, layout, cut, takes].filter(f => !pick.length || pick.includes(f.name)).map(f => f().catch(e => check(false, `${f.name} aborted`, String(e.message).slice(0, 1500))))); }
 finally { await browser.close(); site.close(); }
 const bye = setTimeout(() => process.exit(process.exitCode), 3000); bye.unref();
 check(!errors.length, 'no uncaught page errors', errors.join(' | ').slice(0, 300));

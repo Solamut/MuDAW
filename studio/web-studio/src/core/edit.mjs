@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // 剪輯動作，直接改 Doc.change 給的專案複本。
-import {newId, findClip, track, vocalTrack, slot, presetChain, MAX_VOCALS} from './project.mjs';
+import {newId, findClip, track, vocalTrack, slot, presetChain, MAX_VOCALS, MAX_END} from './project.mjs';
 import {defaults} from './tools.mjs';
+import {joined} from './timeline.mjs';
 
 const MIN = 64; // 最短 64 個樣本，避免剪出點不到的碎片
 
@@ -22,6 +23,89 @@ export function overwrite(p, trackId, clip) {
     if (e > b) keep.push({...c, id: s < a ? newId('c') : c.id, at: b, offset: c.offset + (b - s), length: e - b});
   }
   t.clips = [...keep.filter(c => c.length >= 1), clip];
+}
+
+// 多次錄音（take）：t.takes 收著每次錄到的，成品 t.clips 是從裡面挑出來的複本。
+const shift = c => c.at - c.offset, end = c => c.at + c.length, over = (c, a, b) => c.at < b && end(c) > a;
+const inTake = (k, c) => k.source === c.source && shift(k) === shift(c);
+// 任何動作要蓋掉成品的一段之前都先走這裡：那段聲音還沒收進清單，就先收好。
+function shelve(t, a, b) {
+  for (const c of t.clips) {
+    if (!over(c, a, b)) continue;
+    const k = (t.takes ??= []).find(k => inTake(k, c));
+    if (!k) { const {id, mute, solo, ...rest} = c; t.takes.push({...rest, id: newId('k')}); continue; }
+    // 同一次錄音被剪成好幾段：併回同一個
+    const from = Math.min(k.at, c.at), to = Math.max(end(k), end(c));
+    k.offset -= k.at - from; k.at = from; k.length = to - from;
+    // 記下成品裡調過的增益，換走再換回來才不會不見
+    const {gain} = t.clips.filter(x => inTake(k, x)).reduce((m, x) => x.length > m.length ? x : m);
+    if (gain) k.gain = gain; else delete k.gain;
+  }
+}
+// 剛錄好或匯入的 clip 放進成品；這軌重複錄過的都留在清單。
+export function placeTake(p, trackId, clip, keep = true) {
+  const t = track(p, trackId), a = clip.at, b = end(clip);
+  if (t.kind === 'vocal' && (keep || t.takes)) {
+    const rest = t.clips; t.clips = rest.filter(c => c !== clip);
+    shelve(t, a, b);
+    t.clips = rest;
+    if (t.takes) { const {id, mute, solo, ...copy} = clip; t.takes.push({...copy, id: newId('k')}); }
+  }
+  overwrite(p, trackId, clip);
+}
+export const findTake = (p, id) => { for (const t of p.tracks) { const take = t.takes?.find(k => k.id === id); if (take) return {track: t, take}; } return null; };
+// 成品的 from–to 改用這次錄音；不給範圍就整段用。
+export function useTake(p, takeId, from = 0, to = MAX_END) {
+  const f = findTake(p, takeId);
+  if (!f) return false;
+  const {track: t, take: k} = f, a = Math.max(k.at, Math.round(from)), b = Math.min(end(k), Math.round(to));
+  if (b - a < MIN) return false;
+  const now = t.clips.filter(c => over(c, a, b));
+  if (now.length === 1 && inTake(k, now[0]) && now[0].at <= a && end(now[0]) >= b) return false; // 已經是它
+  shelve(t, a, b);
+  const gain = (t.clips.find(c => inTake(k, c)) ?? k).gain;
+  const clip = {id: newId('c'), source: k.source, at: a, offset: k.offset + a - k.at, length: b - a, name: k.name, ...(gain ? {gain} : {})};
+  overwrite(p, t.id, clip);
+  // 換過去又換回來要接回一整段
+  const same = (x, y) => joined(x, y) && !x.mute === !y.mute && !x.solo === !y.solo, free = x => !t.clips.some(c => c !== x && over(c, x.at, end(x)));
+  const left = t.clips.find(c => same(c, clip)), right = t.clips.find(c => same(clip, c));
+  if (left && free(left)) { clip.at = left.at; clip.offset = left.offset; clip.length += left.length; t.clips = t.clips.filter(c => c !== left); }
+  if (right && free(right)) { clip.length += right.length; t.clips = t.clips.filter(c => c !== right); }
+  return clip;
+}
+// 這次錄音在成品裡用了哪幾段：[{from, to, moved}]。片段移動過就對不上原位置。
+export function takeUse(t, k) {
+  return t.clips.filter(c => c.source === k.source).map(c => ({from: c.at, to: end(c), moved: shift(c) !== shift(k)}));
+}
+// 只從清單拿掉，成品用到的留著。
+export function removeTake(p, takeId) {
+  const f = findTake(p, takeId);
+  if (!f) return false;
+  f.track.takes = f.track.takes.filter(k => k !== f.take);
+}
+// 整首成品都沒用到的錄音。
+export function spareTakes(p) {
+  const used = new Set(p.tracks.flatMap(t => t.clips.map(c => c.source)));
+  return p.tracks.flatMap(t => (t.takes ?? []).filter(k => !used.has(k.source)));
+}
+export function clearSpare(p) {
+  const spare = new Set(spareTakes(p));
+  if (!spare.size) return false;
+  for (const t of p.tracks) if (t.takes) t.takes = t.takes.filter(k => !spare.has(k));
+}
+// 首尾相接的兩段，拖接點時一起動，中間不會空掉。
+export function seamAt(t, clip, side) {
+  const x = side === 'start' ? clip.at : end(clip);
+  const other = t.clips.find(c => c !== clip && (side === 'start' ? end(c) : c.at) === x);
+  return other ? side === 'start' ? {left: other, right: clip} : {left: clip, right: other} : null;
+}
+export function moveSeam(p, leftId, rightId, frame) {
+  const l = findClip(p, leftId)?.clip, r = findClip(p, rightId)?.clip;
+  if (!l || !r || end(l) !== r.at) return false;
+  const lo = Math.max(l.at + MIN, shift(r)), hi = Math.min(end(r) - MIN, shift(l) + p.sources[l.source].frames);
+  const x = Math.max(lo, Math.min(hi, Math.round(frame))), d = x - r.at;
+  if (lo > hi || !d) return false;
+  l.length += d; r.at += d; r.offset += d; r.length -= d;
 }
 export function moveClip(p, clipId, at, trackId = null) {
   const f = findClip(p, clipId);
@@ -122,6 +206,7 @@ export function moveTool(p, id, from, to) {
   t.preset = null;
 }
 // 整軌挪一點點，補手機錄音慢半拍用。先動音檔裡的起點，不夠了才移片段。
+// 收著的錄音要一起挪，之後換進來才對得上。
 export function nudgeTrack(p, id, frames) {
   const d = Math.round(frames);
   for (const c of track(p, id).clips) {
@@ -129,4 +214,10 @@ export function nudgeTrack(p, id, frames) {
     if (offset < 0) { c.at -= offset; c.offset = 0; } else c.offset = offset;
     c.length = Math.min(c.length, total - c.offset);
   }
+  for (const k of track(p, id).takes ?? []) {
+    k.at += d;
+    if (k.at < 0) { k.offset -= k.at; k.length += k.at; k.at = 0; }
+    k.length = Math.min(k.length, MAX_END - k.at);
+  }
+  if (track(p, id).takes) track(p, id).takes = track(p, id).takes.filter(k => k.length >= MIN);
 }

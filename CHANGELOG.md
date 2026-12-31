@@ -13,6 +13,7 @@
 - 可以匯出分軌：Pre-FX、Pre-Fader 或 Post-Fader，每軌一個 32-bit 浮點 WAV，包成 ZIP。
 - 音軌標頭、調聲台和每一軌的大小都可以拖拉調整；在音軌標頭上滾動，可以縮放所有音軌的高度。
 - 點片段會把播放線移過去，再按 S 就從那裡剪開。滑鼠停在按鈕上，會出現它的快速鍵。
+- 同一段錄很多次，每次都會留著。展開後橫著刷，就能從不同次挑出最好的段落拼成一條，接點自動交叉淡化。
 - README 補上用到的開源程式，包括去口水音改寫自 Audacity。
 - 這個 repo 的語言只留繁體中文和英文。
 - 移除原專案的插圖，以及用到它們的官網、試用頁、Air Restorer、桌面程式和外掛原始碼。這些都還在上游的 ScissorSound。
@@ -27,6 +28,7 @@ Mujiu's web studio, versioned separately from ScissorSound below.
 - Export stems as Pre-FX, Pre-Fader or Post-Fader: one 32-bit float WAV per track, in a ZIP.
 - Drag to resize the track headers, the effects panel and each track. Scroll over the track headers to change every track's height.
 - Click a clip to move the playhead there, then press S to split. Rest the mouse on a button to see its shortcut.
+- Recording the same part again keeps every take. Expand them and drag across the best parts to build one vocal, with automatic crossfades.
 - The README now lists the open-source code used here, including the mouth-click remover adapted from Audacity.
 - Using a different microphone for one take no longer changes the project's latency setting.
 - This repo now keeps only Traditional Chinese and English.

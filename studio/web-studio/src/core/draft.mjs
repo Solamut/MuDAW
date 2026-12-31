@@ -47,6 +47,14 @@ export class DraftStore {
     if (this.frozen) throw new StorageError('frozen');
     try {
       const need = usedSources(project), have = await this.storedSources();
+      const trash = () => [...have].filter(id => this.mine.has(id) && !need.has(id) && !keep?.has(id));
+      const wrap = p => {
+        const json = JSON.stringify(p);
+        // undoOnly：只為了復原而留的音檔，下次打開可以清。
+        const undoOnly = [...have].filter(id => this.mine.has(id) && !need.has(id) && keep?.has(id));
+        return JSON.stringify({sum: checksum(json), saved: Date.now(), undoOnly, json});
+      };
+      const pick = f => ({...project, sources: Object.fromEntries([...need].map(id => [id, f(id, project.sources[id])]))});
       for (const id of need) {
         if (project.sources[id].missing) continue; // 不見的音檔不寫靜音充數；殘檔不算自己的，不會被刪
         this.mine.add(id);
@@ -54,21 +62,24 @@ export class DraftStore {
         const a = audio(id);
         if (!a) throw new StorageError('missing-audio');
         const {frames, channels, name = ''} = project.sources[id];
-        await this.kv.put(META + id, JSON.stringify({frames, channels, name}));
-        await this.kv.put(SRC + id, planar(a));
+        const put = async () => { await this.kv.put(META + id, JSON.stringify({frames, channels, name})); await this.kv.put(SRC + id, planar(a)); };
+        try { await put(); } catch (e) {
+          // 空間滿了：先存一份把還沒寫進去的標成不見的專案，才能安全刪掉沒人用的，再寫一次。
+          if (classify(e).code !== 'quota' || !trash().length) throw e;
+          await this.kv.put(KEY, wrap(pick((x, m) => have.has(x) ? m : {...m, missing: true})));
+          for (const x of trash()) await this.drop(x);
+          await put();
+        }
         have.add(id);
       }
       const steady = () => { if (this.stored !== have) throw new StorageError('write'); }; // 寫到一半連線重開過：整份重來
       steady();
-      const p = {...project, sources: Object.fromEntries([...need].map(id => [id, project.sources[id]]))};
-      const json = JSON.stringify(p);
-      // undoOnly：只為了復原而留的音檔，下次打開可以清。
-      const undoOnly = [...have].filter(id => this.mine.has(id) && !need.has(id) && keep?.has(id));
-      await this.kv.put(KEY, JSON.stringify({sum: checksum(json), saved: Date.now(), undoOnly, json}));
+      const data = wrap(pick((_, m) => m));
+      await this.kv.put(KEY, data);
       steady();
       this.safe = new Set([...need].filter(id => !project.sources[id].missing));
-      for (const id of [...have]) if (this.mine.has(id) && !need.has(id) && !keep?.has(id)) await this.drop(id);
-      return {bytes: json.length};
+      for (const id of trash()) await this.drop(id);
+      return {bytes: data.length};
     } catch (e) { this.stored = null; throw classify(e); }
   }
   async drop(id) { await this.kv.del(SRC + id); await this.kv.del(META + id); this.stored?.delete(id); this.mine.delete(id); }
@@ -94,10 +105,12 @@ export class DraftStore {
       project = migrate(wrap.json);
     } catch (e) { return bad(String(e?.message ?? e)); }
     const audio = new Map(), missing = [];
+    const heard = new Set(project.tracks.flatMap(t => t.clips.map(c => c.source)));
     for (const id of usedSources(project)) {
       const m = project.sources[id];
       let buf;
-      try { buf = await this.kv.get(SRC + id); } catch (e) { this.frozen = true; return {error: 'read', reason: String(e?.message ?? e)}; }
+      // 成品沒用到的錄音讀不出來，標成不見就好，不要鎖住整首
+      try { buf = await this.kv.get(SRC + id); } catch (e) { if (heard.has(id)) { this.frozen = true; return {error: 'read', reason: String(e?.message ?? e)}; } }
       const a = unplanar(buf, m.channels, m.frames);
       if (a) delete m.missing; else { m.missing = true; missing.push(id); }
       audio.set(id, a ?? Array.from({length: m.channels}, () => new Float32Array(m.frames)));

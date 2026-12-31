@@ -72,6 +72,7 @@ There are also presets for common problems: muffled sound, uneven volume, harsh 
 </tr>
 </table>
 
+- **Keep every take:** recording the same part again keeps the earlier ones. Press the number on the track to show them, then drag across the parts you like. Joins are crossfaded for you.
 - **Clip by clip:** hover over a clip to set its level before the effects, mute it or solo it.
 - **Crash recovery:** takes are saved while you record. If the tab closes halfway, you can recover the take next time.
 - **Resize the layout:** drag the edge of the track headers, the effects panel or a single track. Scroll over the track headers to make every track taller or shorter.
@@ -82,6 +83,7 @@ There are also presets for common problems: muffled sound, uneven volume, harsh 
 
 - One backing track and up to four vocal tracks, 15 minutes at most.
 - Real microphones, iPhone, Safari and Windows have not been fully tested yet. Record a short test first.
+- Kept takes use memory and storage. Delete the ones you do not need in Local data. Phones do not keep takes; recording again replaces the old one.
 - Safari and Firefox cannot choose a playback device and use the system default. Safari may clear drafts after about a week without a visit.
 - There are no built-in backing tracks. Use files you have the right to use.
 
@@ -128,7 +130,7 @@ Pavilion of Clouds is based on [ScissorSound](https://github.com/Subaiyaya/sciss
 | Reverb | [CloudSeedCore](https://github.com/GhostNoteAudio/CloudSeedCore), Ghost Note Audio | MIT |
 | Limit | [libebur128 1.2.6](https://github.com/jiixyj/libebur128), Jan Kokemüller | MIT |
 
-The clip volume knob, mute, solo and layout resizing are inspired by REAPER, though the details differ. No REAPER code is used.
+The clip volume knob, mute, solo, layout resizing and take comping are inspired by REAPER, though the details differ. No REAPER code is used.
 
 Sources, licences and changes for each are in [Credits and licences](THIRD_PARTY_NOTICES.md).
 

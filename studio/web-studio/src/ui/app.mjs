@@ -11,7 +11,7 @@ import {Doc} from '../core/doc.mjs';
 import {Engine} from '../core/engine.mjs';
 import {DraftStore, MemoryKV, TakeJournal, joinChunks} from '../core/draft.mjs';
 import {packBundle, readBundle} from '../core/bundle.mjs';
-import {peaks, PEAK_HOP, snap, beatFrames} from '../core/timeline.mjs';
+import {peaks, PEAK_HOP, snap, beatFrames, assemble} from '../core/timeline.mjs';
 import {probe, detect, placeTake} from '../core/latency.mjs';
 import {wav24, wav24Writer, floatHead, floatBody} from '../core/wav.mjs';
 import {TAPS, stemTracks, stemBytes, exportStems} from '../core/stems.mjs';
@@ -64,7 +64,7 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
   $('shell').hidden = phone;
 
   const ui = {sel: null, clip: null, band: 6, more: false, zoom: 40, playing: false, rec: null, arming: false, exporting: null, pos: 0,
-    rev: 0, savedRev: 0, backedRev: 0, dirtyAt: 0, saving: false, alert: '', rackOpen: false, loop: false, busy: {}, storage: 'ok',
+    rev: 0, savedRev: 0, backedRev: 0, dirtyAt: 0, saving: false, alert: '', rackOpen: false, takes: new Set(), hear: null, swap: null, loop: false, busy: {}, storage: 'ok',
     meters: {tracks: {}, L: 0, R: 0, acted: 0}, processing: false, focus: null, curve: null, curveKey: ''};
   const sourcePeaks = new Map();
 
@@ -176,7 +176,7 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
   // 收合是畫面偏好，不進專案。
   ui.rackOpen = await store.kv.get('rack').catch(() => null) === 'open';
   const layout = phone ? null : createLayout({heads: $('trackHeaders'), wrap: $('lanesWrap'), rack: $('rack'), tracks: () => P().tracks, isEmpty: () => !P().tracks.some(t => t.clips.length),
-    fitRack: () => showRack(), name: t => trackName(t), text: () => S, busy: () => !!(drag || turn), save: v => { if (!ui.wiping) store.kv.put('layout', v).catch(() => {}); }, onFirst: () => toast(S.layoutTold, 7000),
+    fitRack: () => showRack(), name: t => trackName(t), text: () => S, busy: () => !!(drag || turn || swipe), extra: id => takeRows(track(P(), id)).length * TAKE_H, save: v => { if (!ui.wiping) store.kv.put('layout', v).catch(() => {}); }, onFirst: () => toast(S.layoutTold, 7000),
     moved: () => { placeBar(); scrollRuler(); cancelAnimationFrame(waveRaf); waveRaf = requestAnimationFrame(drawWaves); if (ui.rackOpen) rack.tick(live()); }});
   const sizes = phone ? null : await store.kv.get('layout').catch(() => null);
 
@@ -212,6 +212,8 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
   }
   // 先算正在編輯的軌與播放頭附近（或循環的片段）。
   function focus() {
+    // 剛換了一段：先算那裡，馬上聽才不會還是舊的
+    if (ui.swap) return engine.setFocus({...ui.swap, to: Math.min(ui.swap.to, ui.swap.from + 15 * RATE)});
     const lr = loopRange();
     const from = ui.loop && lr ? lr[0] : Math.max(0, Math.round(ui.pos - .5 * RATE));
     const to = ui.loop && lr ? Math.min(lr[1], lr[0] + 15 * RATE) : from + 6 * RATE;
@@ -245,7 +247,7 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
       return false;
     } finally { ui.saving = false; paintStorage(); paintSave(); }
   }
-  const hasSound = () => P().tracks.some(t => t.clips.length);
+  const hasClips = () => P().tracks.some(t => t.clips.length), hasSound = () => hasClips() || P().tracks.some(t => t.takes);
   // 關掉分頁會掉東西：正在錄、還沒存、或存不了又沒下載備份。
   const atRisk = () => !ui.wiping && !!(ui.rec || (hasSound() && ui.rev !== ui.savedRev && ui.rev !== ui.backedRev));
   addEventListener('beforeunload', e => { if (atRisk()) { e.preventDefault(); e.returnValue = ''; } });
@@ -337,7 +339,7 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
   const sel = () => track(P(), ui.sel) ?? P().tracks[0];
 
   // ===== 畫面 =====
-  const lenFrames = () => Math.max(projectFrames(P()) + 10 * RATE, 60 * RATE);
+  const lenFrames = () => Math.max(projectFrames(P()) + 10 * RATE, ...P().tracks.flatMap(t => (t.takes ?? []).map(k => k.at + k.length)), 60 * RATE);
   const px = f => f / RATE * ui.zoom, fr = x => x / ui.zoom * RATE;
   function paintAll() { if (mob) return mob.paint(); paintTop(); paintHeaders(); paintLanes(); paintRuler(); paintRack(); paintUndo(); paintStorage(); paintSave(); paintTransport(); }
   function paintTop() {
@@ -349,7 +351,7 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
     $('btnMetro').setAttribute('aria-pressed', p.metronome);
     $('btnSnap').setAttribute('aria-pressed', p.snap);
     $('latChip').setAttribute('aria-label', fill(S.latency, Math.round(p.latencyMs)));
-    $('btnExport').disabled = busyRec() || !hasSound();
+    $('btnExport').disabled = busyRec() || !hasClips();
     $('btnAddVocal').disabled = vocals().length >= MAX_VOCALS;
   }
   function paintUndo() { if (mob) return mob.paint(); $('btnUndo').disabled = !doc.canUndo || busyRec(); $('btnRedo').disabled = !doc.canRedo || busyRec(); }
@@ -362,7 +364,7 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
     const wait = ui.arming ? S.recArming : ui.rec?.counting ? S.recCountIn : '';
     $('btnRec').setAttribute('aria-pressed', !!ui.rec); $('btnRec').setAttribute('aria-label', ui.rec ? S.stopRec : S.rec);
     $('btnRec').innerHTML = icon(ui.rec ? 'stop' : 'rec'); $('recTxt').textContent = wait; $('recTxt').hidden = !wait;
-    $('btnRec').disabled = ui.arming; $('btnExport').disabled = busyRec() || !hasSound();
+    $('btnRec').disabled = ui.arming; $('btnExport').disabled = busyRec() || !hasClips();
     document.body.classList.toggle('playing', ui.playing); document.body.classList.toggle('recording', !!ui.rec);
     document.body.style.setProperty('--beat-ms', `${Math.round(60000 / P().bpm)}ms`);
     paintUndo();
@@ -389,14 +391,15 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
 
   function paintHeaders() {
     if (mob) return mob.paint();
-    const p = P(), anySolo = p.tracks.some(t => t.solo && !t.mute), at = document.activeElement?.closest?.('#trackHeaders [data-act]');
+    const p = P(), anySolo = p.tracks.some(t => t.solo && !t.mute), at = document.activeElement?.closest?.('#trackHeaders .th-row [data-act]'), on = document.activeElement?.closest?.('[data-take-act]');
+    const kept = on && [on.parentElement.dataset.take, on.dataset.takeAct];
     const back = at && [at.closest('.th-row').dataset.track, at.dataset.act];
     const btn = (t, act, ic, label, extra = '') => `<button type="button" class="trk-btn ${act}" data-act="${act}" data-help="${act}" aria-label="${esc(label)}"${extra}>${icon(ic)}</button>`;
     $('trackHeaders').innerHTML = p.tracks.map(t => {
       const isSel = t.id === ui.sel, name = esc(trackName(t)), press = v => ` aria-pressed="${!!v}"`;
       return `<div class="th-row${isSel ? ' selected' : ''}${t.mute || (anySolo && !t.solo) ? ' silent' : ''}" data-track="${t.id}" data-help="track" style="--t-color:${t.color};height:${layout.height(t.id)}px">
         <div class="th-top"><span class="th-tag" role="img" aria-label="${esc(trackTag(t))}">${icon(t.kind === 'backing' ? 'note' : vocals().indexOf(t) === 0 ? 'mic' : 'mics')}</span><span class="th-name">${name}</span>
-          <button type="button" class="th-fx-badge" data-act="fx" data-help="fx">${icon('fx')}<span data-busy="${t.id}"></span></button>
+          ${t.takes ? `<button type="button" class="th-takes" data-act="takes" data-help="takes" aria-expanded="${ui.takes.has(t.id)}">${icon('takes')}<span>${t.takes.length}</span></button>` : ''}<button type="button" class="th-fx-badge" data-act="fx" data-help="fx">${icon('fx')}<span data-busy="${t.id}"></span></button>
           ${t.kind === 'vocal' ? `<button type="button" class="th-x" data-act="remove" data-help="removeTrack" aria-label="${esc(S.removeTrack)}">${icon('close')}</button>` : ''}</div>
         <div class="th-bot">${btn(t, 'mute', 'mute', S.muteTip, press(t.mute))}${btn(t, 'solo', 'solo', S.soloTip, press(t.solo))}${t.kind === 'vocal' ? btn(t, 'arm', 'rec', S.armTip, press(t.arm)) : '<span class="trk-gap"></span>'}
           <input type="range" class="ss-range" data-act="vol" data-help="vol" min="-36" max="6" step="0.5" value="${t.vol}" aria-label="${esc(fill(S.vol, trackName(t)))}">
@@ -404,12 +407,79 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
           <span class="th-db">${fmtDb(t.vol)}</span>
         </div>
         <div class="th-meter" aria-hidden="true"><i data-meter="${t.id}" style="--lvl:0%"></i></div>
-        <div class="grip grip-y" role="separator" tabindex="0" aria-orientation="horizontal" data-act="size" data-help="sizeRow"></div></div>`;
+        <div class="grip grip-y" role="separator" tabindex="0" aria-orientation="horizontal" data-act="size" data-help="sizeRow"></div></div>${takeRows(t).map((k, i) => `<div class="tk-head" data-track="${t.id}" data-take="${k.id}" role="group" style="height:${TAKE_H}px"><span class="tk-name">${esc(takeName(k, i))}</span>${[['hear', 'solo', S.takeHear], ['swap', 'swap', S.takeSwap], ['use', 'check', S.takeUse], ['drop', 'close', S.takeDrop]].map(([act, ic, label]) => `<button type="button" class="trk-btn tk-${act}" data-take-act="${act}" data-help="take-${act}" aria-label="${esc(label)}">${icon(ic)}</button>`).join('')}</div>`).join('')}`;
     }).join('');
     $('trackHeaders').querySelectorAll('input[type=range]').forEach(syncRange);
     layout.applyRows();
     for (const t of p.tracks) paintBusy(t.id);
+    paintTakes();
+    if (kept) document.querySelector(`.tk-head[data-take="${kept[0]}"] [data-take-act="${kept[1] === 'swap' ? 'use' : kept[1]}"]`)?.focus(); // 改用之後「改用這次」就停用了
     if (back) document.querySelector(`.th-row[data-track="${back[0]}"] [data-act="${back[1]}"]`)?.focus();
+  }
+  // ===== 多次錄音（take）：標頭按「N」展開，每次錄音一列；橫著刷一段就換進成品 =====
+  const TAKE_H = 34;
+  const takeRows = t => ui.takes.has(t?.id) ? t.takes ?? [] : [];
+  const takeName = (k, i) => k.name || fill(S.clipName, i + 1);
+  // 只更新狀態，不重畫，手勢中才不會斷
+  function paintTakes() {
+    const p = P(), picked = ui.clip && findClip(p, ui.clip);
+    for (const t of p.tracks) {
+      const open = ui.takes.has(t.id), btn = document.querySelector(`.th-row[data-track="${t.id}"] .th-takes`);
+      btn?.setAttribute('aria-label', `${fill(S.takesCount, t.takes.length)}：${open ? S.takesClose : S.takesOpen}`);
+      takeRows(t).forEach((k, i) => {
+        const row = document.querySelector(`.tk-head[data-take="${k.id}"]`), lane = document.querySelector(`.tk-lane[data-take="${k.id}"]`), use = E.takeUse(t, k);
+        if (lane) lane.querySelector('.tk-uses').innerHTML = use.map(u => `<i class="${u.moved ? 'moved' : ''}" style="left:${px(u.from)}px;width:${Math.max(2, px(u.to - u.from))}px"></i>`).join('');
+        if (!row) return;
+        const where = use.map(u => `${fmtTime(u.from / RATE)}–${fmtTime(u.to / RATE)}`).join(S.listSep);
+        row.classList.toggle('used', use.length > 0);
+        row.setAttribute('aria-label', `${takeName(k, i)}：${use.length ? fill(S.takeUsed, where) : S.takeUnused}`);
+        const c = picked?.track.id === t.id && picked.clip;
+        row.querySelector('.tk-swap').disabled = !(c && c.source !== k.source && c.at < k.at + k.length && c.at + c.length > k.at);
+        row.querySelector('.tk-hear').setAttribute('aria-pressed', ui.hear === k.id);
+      });
+    }
+  }
+  function toggleTakes(id) {
+    const t = track(P(), id);
+    if (!t?.takes) return;
+    if (!ui.takes.delete(id)) ui.takes.add(id); else if (t.takes.some(k => k.id === ui.hear)) unhear();
+    paintHeaders(); paintLanes();
+  }
+  function useTake(id, from, to) {
+    if (locked()) return;
+    let clip = null, left = false;
+    if (!change('take', p => { clip = E.useTake(p, id, from, to); if (!clip) return false; left = E.unsoloClips(p); })) return;
+    unhear();
+    const f = findClip(P(), clip.id);
+    if (ui.sel !== f.track.id) { ui.sel = f.track.id; ui.more = false; paintRack(); }
+    ui.clip = clip.id;
+    // 播放線在換過的範圍裡，就從那裡先算
+    const a = Math.max(0, Math.round(from ?? clip.at)), b = Math.round(to ?? clip.at + clip.length);
+    ui.swap = {track: f.track.id, from: ui.pos > a && ui.pos < b ? Math.max(a, Math.round(ui.pos - .5 * RATE)) : a, to: b};
+    clearTimeout(syncTimer); sync(); ui.swap = null;
+    paintHeaders(); paintLanes(); paintTop();
+    if (left) toast(S.soloOff, 7000);
+  }
+  // 試聽：另外放一軌乾聲進混音器，原本那軌先靜音。不進專案，也不影響匯出。
+  const HEAR = 'take#dry';
+  function unhear() {
+    if (!ui.hear) return;
+    ui.hear = null; platform.audio.toMixer({type: 'remove', id: HEAR}); sendParams(); paintTakes();
+  }
+  async function hearTake(id) {
+    if (locked()) return;
+    if (ui.hear === id) { if (ui.playing) stop(); return unhear(); }
+    if (!await ensureAudio()) return;
+    const f = E.findTake(P(), id);
+    if (!f || busyRec()) return;
+    const k = f.take, src = engine.sources.get(k.source);
+    if (!src) return;
+    const data = assemble([k], {[k.source]: src}, P().sources, k.at + k.length, src.length, RATE);
+    if (ui.playing) stop();
+    ui.hear = id;
+    platform.audio.toMixer({type: 'audio', id: HEAR, data}, buffers(data));
+    sendParams(); paintTakes();
+    play(ui.pos >= k.at && ui.pos < k.at + k.length - RATE / 10 ? ui.pos : k.at);
   }
   // 聽到的不是最終版時，一定要看得到狀態。
   const busyText = st => st?.queued ? S.queued : st?.preview ? fill(S.busyPreview, Math.round((st.progress ?? 0) * 100)) : fill(S.busy, Math.round((st?.progress ?? 0) * 100));
@@ -452,6 +522,7 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
 
   function paintLanes() {
     if (mob) return mob.paint();
+    endSwipe(false); // 列會整個換掉，手勢接不下去
     const p = P(), anySolo = p.tracks.some(t => t.solo && !t.mute), lone = soloing(p), empty = !p.tracks.some(t => t.clips.length);
     // 所有片段共用一個 Tab 停點；重畫後還原焦點
     const stop = (findClip(p, ui.clip) ?? {clip: p.tracks.flatMap(t => t.clips)[0]}).clip?.id, had = document.activeElement?.closest?.('#lanes .clip')?.dataset.clip;
@@ -462,17 +533,17 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
       const drop = (ic, title, acts) => `<div class="drop-zone">${icon(ic)}<b>${esc(title)}</b>${acts}</div>`, pick = (act, ic, text) => `<button type="button" class="t-btn" data-act="${act}">${ic ? icon(ic) : ''}${esc(text)}</button>`;
       if (empty && t.kind === 'backing') inner = drop('note', S.dropBacking, pick('pick-backing', '', S.pickBacking));
       else if (empty && t.id === vocals()[0]?.id) inner = drop('mic', S.dropVocal, pick('rec', 'rec', S.startRec) + pick('pick-vocal', '', S.importVocal));
-      return `<div class="lane${t.id === ui.sel ? ' selected' : ''}${silent ? ' muted' : ''}" data-track="${t.id}" data-help="lane" style="height:${layout.height(t.id)}px">${inner}</div>`;
+      return `<div class="lane${t.id === ui.sel ? ' selected' : ''}${silent ? ' muted' : ''}" data-track="${t.id}" data-help="lane" style="height:${layout.height(t.id)}px">${inner}</div>${takeRows(t).map(k => `<div class="tk-lane" data-track="${t.id}" data-take="${k.id}" data-help="takeLane" style="height:${TAKE_H}px;--c-bg:${t.color}"><div class="tk-clip" data-take="${k.id}" style="left:${px(k.at)}px;width:${Math.max(2, px(k.length))}px"><canvas></canvas></div><div class="tk-uses"></div></div>`).join('')}`;
     }).join('');
     if (had) document.querySelector(`.clip[data-clip="${findClip(p, had) ? had : stop}"]`)?.focus({preventScroll: true});
-    layout.applyRows(); paintPlayhead(); placeBar();
+    layout.applyRows(); paintPlayhead(); placeBar(); paintTakes();
     requestAnimationFrame(drawWaves);
   }
   // 只畫看得到的那一段，才不會超過畫布上限。
   function drawWaves() {
     const wrap = $('lanesWrap'), left = wrap.scrollLeft, right = left + wrap.clientWidth;
-    for (const el of document.querySelectorAll('.clip')) {
-      const f = findClip(P(), el.dataset.clip);
+    for (const el of document.querySelectorAll('.clip,.tk-clip')) {
+      const k = el.dataset.take && E.findTake(P(), el.dataset.take), f = k ? {track: k.track, clip: k.take} : findClip(P(), el.dataset.clip);
       if (!f) continue;
       const cv = el.querySelector('canvas'), cl = px(f.clip.at), cw = px(f.clip.length);
       const a = Math.max(0, left - cl - 50), b = Math.min(cw, right - cl + 50);
@@ -606,13 +677,27 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
 
   // ===== 音軌標頭 =====
   $('trackHeaders').addEventListener('click', e => {
+    const tk = e.target.closest('[data-take-act]');
+    if (tk) {
+      const id = tk.parentElement.dataset.take, act = tk.dataset.takeAct, c = ui.clip && findClip(P(), ui.clip)?.clip;
+      if (act === 'hear') return hearTake(id);
+      if (act === 'use') return useTake(id);
+      if (act === 'swap') { if (c) useTake(id, c.at, c.at + c.length); return; }
+      if (locked()) return;
+      if (ui.hear === id) { if (ui.playing) stop(); unhear(); }
+      const tid = tk.parentElement.dataset.track, next = [tk.parentElement.nextElementSibling, tk.parentElement.previousElementSibling].find(x => x?.matches('.tk-head') && x.dataset.track === tid)?.dataset.take;
+      change('takeDrop', p => E.removeTake(p, id)); paintHeaders(); paintLanes(); toast(S.takeDropped, 7000);
+      document.querySelector(next ? `.tk-head[data-take="${next}"] .tk-drop` : `.th-row[data-track="${tid}"] .th-fx-badge`)?.focus();
+      return;
+    }
     const row = e.target.closest('.th-row');
     if (!row || e.target.closest('.grip')) return;
     const id = row.dataset.track, b = e.target.closest('[data-act]');
     if (b?.tagName === 'BUTTON') {
       const act = b.dataset.act;
-      if (act === 'remove') { if (locked()) return; change('track', p => E.removeTrack(p, id)); if (ui.sel === id) ui.sel = P().tracks[0].id; paintAll(); return; }
+      if (act === 'remove') { if (locked()) return; if (ui.hear && E.findTake(P(), ui.hear)?.track.id === id) { if (ui.playing) stop(); unhear(); } change('track', p => E.removeTrack(p, id)); if (ui.sel === id) ui.sel = P().tracks[0].id; paintAll(); return; }
       // 不改專案。
+      if (act === 'takes') return toggleTakes(id);
       if (act === 'fx') { ui.sel = id; ui.more = false; focus(); paintHeaders(); paintLanes(); paintRack(); toggleRack(true); return; }
       if (act === 'arm') change('arm', p => { for (const t of p.tracks) t.arm = t.id === id ? !t.arm : false; });
       else change(act, p => { const t = track(p, id); t[act] = !t[act]; });
@@ -640,10 +725,14 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
     sendParams();
   });
   $('trackHeaders').addEventListener('change', e => { if (e.target.dataset.act === 'pan') { const row = e.target.closest('.th-row'); row.querySelector('.th-db').textContent = fmtDb(track(P(), row.dataset.track).vol); } });
+  function deskTracks(p) {
+    const h = ui.hear && E.findTake(p, ui.hear), list = p.tracks.map(t => ({id: t.id, vol: t.vol, pan: t.pan, mute: t.mute || h?.track === t, solo: t.solo, gates: engine.gates(t, p)}));
+    return h ? [...list, {id: HEAR, vol: h.track.vol, pan: h.track.pan, mute: false, solo: p.tracks.some(t => t.solo)}] : list;
+  }
   function sendParams() {
     if (!audioOn) return;
     const p = P();
-    platform.audio.toMixer({type: 'params', tracks: mob ? mob.mixTracks(p) : p.tracks.map(t => ({id: t.id, vol: t.vol, pan: t.pan, mute: t.mute, solo: t.solo, gates: engine.gates(t, p)})), limiter: p.limiter,
+    platform.audio.toMixer({type: 'params', tracks: mob ? mob.mixTracks(p) : deskTracks(p), limiter: p.limiter,
       metro: {on: p.metronome || !!ui.rec, bpm: p.bpm, perBar: p.beatsPerBar, level: .25, kind: p.click === 'chime' ? 'chime' : 'tick'}});
   }
 
@@ -668,7 +757,7 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
       ui.meters = m;
       paintMeters();
     } else if (m.type === 'started') { if (ui.rec && m.id === 'rec') { ui.rec.ctx0 = m.ctx0; ui.rec.journal?.update({ctx0: m.ctx0}); } if (ui.calib && m.id === 'probe') ui.calib.ctx0 = m.ctx0; }
-    else if (m.type === 'ended') { if (ui.rec) stopRecording(); else { ui.playing = false; paintTransport(); if (ui.loop && loopRange()) play(loopRange()[0]); } }
+    else if (m.type === 'ended') { if (ui.rec) stopRecording(); else { ui.playing = false; paintTransport(); if (ui.loop && loopRange()) play(loopRange()[0]); else unhear(); } }
     else if (m.type === 'probe-start' && ui.calib?.id === m.id) ui.calib.ctx0 = m.ctx0;
     else if (m.type === 'probe-end' && ui.calib?.id === m.id) setTimeout(() => { if (ui.calib?.id === m.id) ui.calib.finish(); }, 700);
   });
@@ -705,14 +794,14 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
   const loopRange = () => { const f = ui.clip && findClip(P(), ui.clip); return f ? [f.clip.at, f.clip.at + f.clip.length] : null; };
   async function play(from = ui.pos) {
     if (!await ensureAudio()) return;
-    const end = engine.exportFrames(P());
+    const h = ui.hear && E.findTake(P(), ui.hear)?.take, end = Math.max(engine.exportFrames(P()), h ? h.at + h.length : 0);
     ui.pos = Math.max(0, Math.min(from, end));
     const stop = ui.loop && loopRange() ? loopRange()[1] : end;
     platform.audio.toMixer({type: 'play', start: ui.pos, end: stop, id: 'play', metroFrom: P().metronome ? -Infinity : Infinity});
     ui.playing = true; ui.limBase = ui.meters.acted ?? 0; paintTransport();
   }
   function stop() { platform.audio.toMixer({type: 'stop'}); ui.playing = false; paintTransport(); paintPlayhead(); paintMeters(); }
-  $('btnPlay').onclick = () => { if (ui.rec) return stopRecording(); ui.playing ? stop() : play(); };
+  $('btnPlay').onclick = () => { if (ui.rec) return stopRecording(); if (ui.playing) { stop(); unhear(); } else play(); };
   $('btnRewind').onclick = () => { const was = ui.playing && !ui.rec; if (was) stop(); ui.pos = 0; paintPlayhead(); $('lanesWrap').scrollLeft = 0; rack?.tick(live()); if (was) play(0); };
   $('btnLoop').onclick = () => { ui.loop = !ui.loop; paintTransport(); };
   $('btnMetro').onclick = () => { change('metro', p => { p.metronome = !p.metronome; }); paintTop(); sendParams(); };
@@ -744,7 +833,7 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
     const t = armed();
     if (!t) return toast(S.noVocalArmed);
     // 等授權時再按一次會開出兩個錄音，從這裡擋住。
-    endTurn(); ui.arming = true; ui.armCut = ''; paintTransport(); placeBar();
+    endTurn(); endSwipe(false); unhear(); ui.arming = true; ui.armCut = ''; paintTransport(); placeBar();
     try {
       if (ui.playing) stop();
       if (!await ensureAudio()) return;
@@ -813,7 +902,7 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
     if (rec.journal) journals.set(rec.id, rec.journal);
     rec.journal?.finish();
     if (!data.length) { discard(rec.id); return toast(S.recEmpty, 7000); }
-    const placed = placeRecording({...rec, first, data, name: fill(S.clipName, clipCount() + 1)});
+    const placed = placeRecording({...rec, first, data, name: nextName()});
     if (placed === 'early') { discard(rec.id); return; }
     if (!placed) { await rec.journal?.finish(); journals.delete(rec.id); return; } // 「本機資料」馬上列得到
     // 手機：回到開頭，按播放就聽得到剛唱的。
@@ -822,8 +911,13 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
     if (say) toast(say, 12000);
     await save();
   }
-  const clipCount = () => P().tracks.reduce((k, t) => k + t.clips.length, 0);
-  function discard(id) { const j = journals.get(id); journals.delete(id); j?.remove().catch(() => {}); }
+  // 接著目前最大的號碼，剪開或刪除後才不會重複。
+  function nextName() {
+    const [a, b] = Object.values(STUDIO).map(s => s.clipName.replace('{a}', '')), re = new RegExp(`^(?:${a}|${b})(\\d+)$`);
+    const all = P().tracks.flatMap(t => [...t.clips, ...t.takes ?? []]).map(c => Number(re.exec(c.name)?.[1] ?? 0));
+    return fill(S.clipName, Math.max(0, ...all) + 1);
+  }
+  async function discard(id) { const j = journals.get(id); journals.delete(id); await j?.remove().catch(() => {}); }
   // 回傳 true、'early'（預備拍還沒數完就停）或 false。
   // 放不進去就馬上下載成 WAV，日誌也留著。
   let waveRaf = 0;
@@ -832,7 +926,7 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
       : placeTake({start, ctx0, first, latency, from, frames: data.length});
     if (!take) return 'early';
     engine.addSource(id, [data]); sourcePeaks.set(id, peaks([data]));
-    let left = false;
+    let left = false, first1 = false;
     const ok = change('rec', p => {
       left = E.unsoloClips(p);
       let t = track(p, tid);
@@ -843,12 +937,15 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
       if (!t) return false;
       tid = t.id;
       E.addSource(p, id, {frames: data.length, channels: 1, name});
-      E.overwrite(p, tid, {id: newId('c'), source: id, name, ...take});
+      const had = !!t.takes;
+      E.placeTake(p, tid, {id: newId('c'), source: id, name, ...take}, !phone); // 手機不收，錄音都佔記憶體
+      first1 = !had && !!t.takes;
     });
     if (!ok) { platform.files.save(`${safeName(name)}.wav`, wav24([data], RATE).bytes); toast(S.recNoPlace, 15000); return false; }
     ui.pos = take.at + take.length; ui.sel = tid;
     paintAll();
-    if (left) toast(S.soloOff, 7000);
+    if (left) toast(S.soloOff, 7000); else if (first1 && !mob) toast(S.takesTold, 9000);
+    if (!phone && !ui.toldHeavy && heldBytes() > 1e9) { ui.toldHeavy = true; toast(fill(S.takesHeavy, fmtBytes(heldBytes())), 12000); }
     return true;
   }
   $('btnRec').onclick = () => ui.arming ? undefined : ui.rec ? stopRecording() : record();
@@ -935,7 +1032,7 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
         if (!t || t.kind !== 'vocal') { t = p.tracks.find(x => x.kind === 'vocal' && !x.clips.length) ?? E.addVocal(p); if (!t) return false; }
         tid = t.id;
         const c = E.addClip(p, t.id, id, at, name);
-        track(p, t.id).clips.pop(); E.overwrite(p, t.id, c);
+        track(p, t.id).clips.pop(); E.placeTake(p, t.id, c, !phone);
       });
       if (!ok) { if ($('toast').textContent === before) toast(S.addVocalFull, 7000); continue; }
       if (tid !== 'backing') ui.sel = tid;
@@ -952,14 +1049,20 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
     e.preventDefault();
     const files = [...(e.dataTransfer?.files ?? [])];
     if (!files.length) return;
-    const lane = e.target.closest('.lane'), r = $('lanesInner').getBoundingClientRect();
+    const lane = e.target.closest('.lane,.tk-lane'), r = $('lanesInner').getBoundingClientRect();
     const p = P(), at = snap(fr(e.clientX - r.left), p.bpm, RATE, p.snap);
     const target = lane?.dataset.track ?? (p.tracks.find(t => t.kind === 'backing').clips.length ? sel().id : 'backing');
     importFiles(files, target, target === 'backing' ? 0 : at);
   });
 
   // ===== 時間軸：選取、拖拉移動、修邊、剪開、刪除 =====
-  let drag = null;
+  let drag = null, swipe = null;
+  // 兩次錄音的接點：兩邊一起動。同一次錄音剪開的照舊各自修，按住 Alt 也是。
+  function seamOf(d, alt) {
+    const p = P(), f = !alt && findClip(p, d.id), s = f && E.seamAt(f.track, f.clip, d.mode);
+    const kept = x => f.track.takes?.some(k => k.source === x.source);
+    return s && s.left.source !== s.right.source && kept(s.left) && kept(s.right) ? s : null;
+  }
   $('lanes').addEventListener('click', async e => {
     const act = e.target.closest('[data-act]')?.dataset.act;
     if (act === 'pick-backing') return importFiles(await platform.files.pick(), 'backing');
@@ -972,7 +1075,7 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
     if (!lane) return;
     const clipEl = e.target.closest('.clip'), r = $('lanesInner').getBoundingClientRect(), x = e.clientX - r.left;
     if (ui.sel !== lane.dataset.track) { ui.sel = lane.dataset.track; ui.more = false; focus(); paintHeaders(); paintRack(); document.querySelectorAll('.lane').forEach(l => l.classList.toggle('selected', l === lane)); }
-    if (!clipEl) { ui.clip = null; document.querySelectorAll('.clip.sel').forEach(c => c.classList.remove('sel')); seek(fr(x)); return; }
+    if (!clipEl) { ui.clip = null; document.querySelectorAll('.clip.sel').forEach(c => c.classList.remove('sel')); paintTakes(); seek(fr(x)); return; }
     const f = findClip(P(), clipEl.dataset.clip), cr = clipEl.getBoundingClientRect();
     ui.clip = f.clip.id;
     markClip(); placeBar();
@@ -993,6 +1096,11 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
       drag.to = to && to.kind === drag.kind ? to.id : drag.track;
       const home = document.querySelector(`.lane[data-track="${drag.track}"]`), dest = document.querySelector(`.lane[data-track="${drag.to}"]`);
       drag.el.style.transform = `translateY(${dest.offsetTop - home.offsetTop}px)`;
+    } else if (drag.seam ??= seamOf(drag, e.altKey) ?? false) {
+      const {left, right} = drag.seam, q = structuredClone(p);
+      drag.trim = Math.round((drag.mode === 'start' ? c.at : c.at + c.length) + dx);
+      E.moveSeam(q, left.id, right.id, drag.trim);
+      for (const {id} of [left, right]) { const n = findClip(q, id).clip, el = document.querySelector(`.clip[data-clip="${id}"]`); el.style.left = `${px(n.at)}px`; el.style.width = `${Math.max(2, px(n.length))}px`; }
     } else {
       const edge = snap((drag.mode === 'start' ? c.at : c.at + c.length) + dx, p.bpm, RATE, p.snap);
       const q = structuredClone(p);
@@ -1009,9 +1117,56 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
     // 點一下：播放線跟過去，接著按 S 就從這裡剪
     if (!d.moved) { if (e?.type === 'pointerup' && !ui.playing && !busyRec()) seek(fr(d.x0)); return; }
     if (d.mode === 'move') change('move', p => { E.moveClip(p, d.id, d.at ?? d.clip.at, d.to); });
+    else if (d.seam) change('seam', p => E.moveSeam(p, d.seam.left.id, d.seam.right.id, d.trim));
     else change('trim', p => { E.trimClip(p, d.id, d.mode, d.trim); });
     paintLanes(); paintTop();
   };
+  // 在錄音列上橫著刷。放開才換；Esc、開始錄音或被系統取消都不算。
+  const swipeAt = e => fr(e.clientX - $('lanesInner').getBoundingClientRect().left);
+  function drawSwipe() {
+    const {take: k, x0, x1} = swipe, a = Math.max(k.at, Math.min(x0, x1)), b = Math.min(k.at + k.length, Math.max(x0, x1));
+    swipe.range = b > a ? [a, b] : null;
+    const el = swipe.mark; el.hidden = !swipe.range;
+    if (swipe.range) { el.style.left = `${px(a)}px`; el.style.width = `${px(b - a)}px`; }
+  }
+  function endSwipe(ok) {
+    if (!swipe) return;
+    const s = swipe; swipe = null;
+    clearInterval(s.timer); s.mark?.remove();
+    if (!ok) return;
+    if (!s.moved) { if (!busyRec()) seek(s.x0); return; }
+    if (s.range) useTake(s.take.id, ...s.range);
+  }
+  $('lanes').addEventListener('pointerdown', e => {
+    const lane = e.target.closest('.tk-lane'), f = lane && E.findTake(P(), lane.dataset.take);
+    if (!f || e.button !== 0 || swipe) return;
+    ui.clip = null; markClip(); placeBar(); // 不然按刪除會刪到看不見的那段
+    const x = swipeAt(e);
+    swipe = {lane, take: f.take, x0: x, x1: x, px0: e.clientX, pointer: e.pointerId};
+    lane.setPointerCapture(e.pointerId);
+  });
+  $('lanes').addEventListener('pointermove', e => {
+    if (!swipe || e.pointerId !== swipe.pointer) return;
+    if (!swipe.moved) {
+      if (Math.abs(e.clientX - swipe.px0) < 3) return;
+      if (locked()) return endSwipe(false);
+      swipe.moved = true;
+      swipe.lane.append(swipe.mark = Object.assign(document.createElement('i'), {className: 'tk-swipe'}));
+      // 靠近左右邊緣時自動捲動
+      swipe.timer = setInterval(() => {
+        const wrap = $('lanesWrap'), r = wrap.getBoundingClientRect(), by = swipe.at.clientX > r.right - 30 ? 14 : swipe.at.clientX < r.left + 30 ? -14 : 0;
+        if (by) { wrap.scrollLeft += by; swipe.x1 = swipeAt(swipe.at); drawSwipe(); }
+      }, 30);
+    }
+    const p = P(), x = swipeAt(e);
+    swipe.at = {clientX: e.clientX}; swipe.x1 = e.ctrlKey || e.metaKey ? snap(x, p.bpm, RATE, true) : x;
+    drawSwipe();
+  });
+  // 掛在 document：可能在別處放開
+  document.addEventListener('pointerup', e => { if (swipe?.pointer === e.pointerId) endSwipe(true); });
+  document.addEventListener('pointercancel', e => { if (swipe?.pointer === e.pointerId) endSwipe(false); });
+  document.addEventListener('lostpointercapture', e => { if (swipe?.pointer === e.pointerId) endSwipe(false); });
+  addEventListener('keydown', e => { if (swipe && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); endSwipe(false); } }, true);
   // ===== 片段左上角的小列：增益旋鈕、靜音、獨奏（操作方式參考 REAPER） =====
   // 全部片段共用一個，放在會重畫的區塊外面，轉到一半才不會被換掉。
   const bar = $('clipBar'), knob = $('clipGain');
@@ -1038,7 +1193,12 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
     $('clipDb').textContent = fmtDb(gain);
     for (const [id, on, tip] of [['clipMute', c.mute, S.clipMuteTip], ['clipSolo', c.solo, S.clipSoloTip]]) { $(id).setAttribute('aria-pressed', !!on); $(id).setAttribute('aria-label', tip); }
   }
-  const markClip = () => document.querySelectorAll('.clip').forEach(c => { const on = c.dataset.clip === ui.clip; c.classList.toggle('sel', on); c.setAttribute('aria-pressed', on); c.tabIndex = on ? 0 : -1; });
+  const markClip = () => {
+    const all = [...document.querySelectorAll('.clip')], stop = all.find(c => c.dataset.clip === ui.clip) ?? all[0]; // 至少留一個 Tab 停點
+    for (const c of all) { const on = c.dataset.clip === ui.clip; c.classList.toggle('sel', on); c.setAttribute('aria-pressed', on); c.tabIndex = c === stop ? 0 : -1; }
+    paintTakes();
+  };
+
   // 鍵盤：左右換片段，上下換軌，Tab 到旋鈕。
   $('lanes').addEventListener('focusin', e => {
     const el = e.target.closest('.clip');
@@ -1151,7 +1311,12 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
   $('btnCut').onclick = split;
   $('btnUndo').onclick = () => { endTurn(); if (!busyRec() && doc.undo()) { ui.clip = null; afterHistory(); } };
   $('btnRedo').onclick = () => { endTurn(); if (!busyRec() && doc.redo()) { ui.clip = null; afterHistory(); } };
-  function afterHistory() { if (!track(P(), ui.sel)) ui.sel = P().tracks[0].id; paintAll(); }
+  function afterHistory() {
+    endSwipe(false);
+    if (ui.hear && !E.findTake(P(), ui.hear)) { if (ui.playing) stop(); unhear(); }
+    if (!track(P(), ui.sel)) ui.sel = P().tracks[0].id;
+    paintAll();
+  }
   $('btnSnap').onclick = () => { change('snap', p => { p.snap = !p.snap; }); paintTop(); };
   const zoom = k => { const wrap = $('lanesWrap'), center = fr(wrap.scrollLeft + wrap.clientWidth / 2); ui.zoom = Math.max(4, Math.min(800, ui.zoom * k)); paintRuler(); paintLanes(); wrap.scrollLeft = px(center) - wrap.clientWidth / 2; scrollRuler(); };
   $('btnZoomIn').onclick = () => zoom(1.5); $('btnZoomOut').onclick = () => zoom(1 / 1.5);
@@ -1170,9 +1335,10 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
     else if (mod) return;
     else if (e.key === ' ' && !e.target.closest?.('button,.tool-sticker')) { e.preventDefault(); $('btnPlay').click(); }
     else if (k === 's' && !e.repeat && !e.target.closest?.('.tool-sticker')) split();
-    else if ((e.key === 'Delete' || e.key === 'Backspace') && ui.clip) { e.preventDefault(); del(); }
+    else if ((e.key === 'Delete' || e.key === 'Backspace') && ui.clip && !e.target.closest?.('.tk-head')) { e.preventDefault(); del(); }
     else if (k === 'r' && !e.target.closest?.('.tool-sticker')) $('btnRec').click();
     else if (k === 'e') toggleRack();
+    else if (k === 't' && !e.repeat) toggleTakes(ui.sel);
     else if ((e.key === 'PageUp' || e.key === 'PageDown') && !e.target.closest?.('#rack')) { e.preventDefault(); layout.zoom(e.key === 'PageUp' ? .2 : -.2); }
     else if (e.key === '?') $('btnHelp').click();
     else if (e.key === 'Home') $('btnRewind').click();
@@ -1289,7 +1455,7 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
     ui.backedRev = ui.rev; paintSave();
   }
   const replaceProject = (label, next) => change(label, p => { for (const k of Object.keys(p)) delete p[k]; Object.assign(p, next); });
-  function afterReplace() { endTurn(); layout?.forget(); ui.sel = vocals()[0]?.id ?? 'backing'; ui.clip = null; ui.pos = 0; paintAll(); }
+  function afterReplace() { endTurn(); endSwipe(false); unhear(); ui.takes.clear(); layout?.forget(); ui.sel = vocals()[0]?.id ?? 'backing'; ui.clip = null; ui.pos = 0; paintAll(); }
   async function openBackup(file) {
     if (!file || locked()) return false;
     let got;
@@ -1341,10 +1507,30 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
     }
   }
   let library = [];
+  // 收著但成品沒用到的錄音：全部刪掉才會真的空出來，所以要先問。
+  const bytesOf = ids => [...ids].reduce((n, id) => n + (P().sources[id]?.frames ?? 0) * (P().sources[id]?.channels ?? 0) * 4, 0), heldBytes = () => bytesOf(usedSources(P()));
+  function paintSpare() {
+    const list = E.spareTakes(P());
+    $('spareRow').hidden = !list.length;
+    $('spareTxt').textContent = fill(S.spareTxt, list.length, fmtBytes(bytesOf(new Set(list.map(k => k.source)))));
+  }
+  $('btnSpare').onclick = async () => {
+    const list = E.spareTakes(P());
+    if (locked() || !list.length || !await ask({title: S.spareTitle, body: fill(S.spareBody, list.length), yes: S.libDel})) return;
+    if (locked()) return;
+    if (ui.playing) stop();
+    unhear();
+    const ids = new Set(E.spareTakes(P()).map(k => k.source));
+    doc.quiet(E.clearSpare); doc.forget(ids);
+    // 還沒存進草稿的，日誌也要刪，不然下次又問要不要救回
+    for (const id of ids) { sourcePeaks.delete(id); await discard(id); }
+    paintAll(); sync(); await save(); paintData();
+  };
   async function paintData() {
     const est = await platform.storage.estimate();
     $('dataUse').textContent = est?.usage !== undefined ? fill(S.dataUse, fmtBytes(est.usage), fmtBytes(Math.max(0, est.quota - est.usage))) : '';
     $('dataKeep').textContent = platform.shortLived ? S.keepSafari : persisted ? S.keepYes : S.keepNo;
+    paintSpare();
     const jobs = await unfinished().catch(() => []), loose = ui.storage === 'off' ? [] : await store.orphans(new Set(engine.sources.keys())).catch(() => []);
     library = [...jobs.map(entry => ({entry, text: fill(S.libTake, when(entry.meta.at), fmtTime(seconds(entry)))})), ...loose.map(o => ({orphan: o, text: `${o.name || S.libUnnamed}${o.frames ? `・${fmtTime(o.frames / RATE)}` : ''}`}))];
     $('libList').innerHTML = library.map((x, i) => `<li><span>${esc(x.text)}</span><span class="lib-acts">${x.entry ? `<button type="button" class="mini-btn" data-lib="place" data-i="${i}">${esc(S.recoverYes)}</button>` : ''}<button type="button" class="mini-btn" data-lib="wav" data-i="${i}">${esc(S.libWav)}</button>${x.entry || canSave() ? `<button type="button" class="mini-btn danger" data-lib="del" data-i="${i}">${esc(S.libDel)}</button>` : ''}</span></li>`).join('') || `<li class="lib-none">${esc(S.libNone)}</li>`;
@@ -1429,5 +1615,5 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
   if (ui.storage !== 'off') askRecover().catch(e => console.error(e));
   if (mob) mob.start(); else requestAnimationFrame(frameLoop);
   // 自動測試用。
-  return {doc, engine, ui, store, fetchAudio: id => sink.fetch(id), get project() { return P(); }, addTool: (tid, id) => change('tool', p => E.addTool(p, tid, id)), play, stop, record, stopRecording, interrupt, importFiles, split, sync, save, sendParams, ensureAudio, backup, openBackup, unfinished, recover, platform, mob, get lang() { return lang; }};
+  return {doc, engine, ui, store, fetchAudio: id => sink.fetch(id), get project() { return P(); }, addTool: (tid, id) => change('tool', p => E.addTool(p, tid, id)), play, stop, record, stopRecording, interrupt, useTake, hearTake, toggleTakes, importFiles, split, sync, save, sendParams, ensureAudio, backup, openBackup, unfinished, recover, platform, mob, get lang() { return lang; }};
 }
