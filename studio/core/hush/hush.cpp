@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// 鎮水降噪：壓掉風扇、冷氣、電流聲這類一直都在的底噪。沒有用模型，全部是公開的傳統做法：
+// 鎮水降噪：壓掉風扇、冷氣、電流聲這類持續的底噪。沒有用模型，都是公開的傳統做法：
 //   底噪估計：最小值統計。R. Martin, "Noise power spectral density estimation based on optimal smoothing
 //             and minimum statistics", IEEE Trans. Speech Audio Process. 9(5), 2001（這裡用固定平滑係數的簡化版）。
 //   增益：log-MMSE 與 decision-directed 先驗訊噪比。Y. Ephraim, D. Malah, IEEE Trans. ASSP 33(2), 1985。
-// 對付不了：說話聲、鍵盤聲、狗叫這類忽然出現的聲音。
+// 對忽然出現的聲音（說話、鍵盤、狗叫）無效。
 #include "ct.h"
 #include <algorithm>
 #include <atomic>
@@ -34,8 +34,8 @@ double e1(double x) {
 
 struct Engine {
     using Complex=std::complex<double>;
-    static constexpr int blocks=24;     // 最小值看最近 24 小段，合計約 15 秒；太短的話小聲的長音會被當成底噪
-    static constexpr double bias=3.4;   // 最小值比平均低多少，用白噪音量的；取比實測稍低，寧可少降也不傷小聲的長音
+    static constexpr int blocks=24;     // 看最近 24 小段，約 15 秒；太短會把小聲的長音當成底噪
+    static constexpr double bias=3.4;   // 最小值比平均低多少，用白噪音量的；取稍低，寧可少降也不傷長音
     std::atomic<float> target[count], meter[3];
     int channels=0,size=0,hop=0,bins=0,pos=0,frames=0,span=0,filled=0,block=0,sounding=0;
     double amount=0,step=0,noiseLevel=-120,cut=0,hopPeak=0;
@@ -87,13 +87,13 @@ struct Engine {
         }
     }
     void estimate(double cap) {
-        // 分段記最小值：目前這段加上前幾段，滿一段就換下一格。
+        // 分段記最小值，滿一段就換下一格。
         for(int k=0;k<bins;++k) {
-            smooth[k]=sounding>5?.85*smooth[k]+.15*power[k]:power[k];  // 剛從靜音回來就重新起算
+            smooth[k]=sounding>5?.85*smooth[k]+.15*power[k]:power[k];
             lowest[k]=std::min(lowest[k],smooth[k]);
         }
         ++frames;
-        // 剛開始看過的格數少，最小值沒低那麼多，補償也跟著小。
+        // 剛開始看過的格數少，補償也跟著小。
         double seen=std::min<double>(frames,double(span)*blocks);
         double scale=1+(bias-1)*std::min(1.,std::log(seen)/std::log(double(span)*blocks));
         double total=0;
@@ -125,12 +125,12 @@ struct Engine {
             power[k]=e/channels;
             loud+=power[k];
         }
-        // 片段之間的空白是全靜音，混進來最小值會變成 0，後面好幾秒都不降噪。整個窗都有聲音才更新。
+        // 全靜音混進來最小值會變成 0，之後好幾秒都不降噪，所以整個窗都有聲音才更新。
         sounding=hopPeak>1e-5?std::min(sounding+1,8):0;
         hopPeak=0;
         if(sounding>4) estimate(cap);
         for(double v:noise) floorPower+=v;
-        // 有人聲時底噪會被蓋住，少降一點，氣音和泛音比較完整。
+        // 有人聲時少降一點，氣音和泛音比較完整。
         double voice=std::clamp((db(loud/(floorPower+1e-20))-6)/14,0.,1.);
         double lowestGain=std::pow(10,-depth*(1-.5*protect*voice)/20);
         double over=1.6-.6*protect;
@@ -170,7 +170,7 @@ struct Engine {
         for(int i=0;i<n;++i) {
             amount+=first?goal-amount:std::clamp(goal-amount,-step,step);
             first=false;
-            // 環形緩衝裡最舊的樣本在 pos，也是這次要輸出的位置。
+            // pos 是最舊的樣本，也是這次要輸出的位置。
             if(pos%hop==0) frame(amount,protect,cap);
             double mix=std::min(1.,amount);  // 0 dB 時完全照原音輸出
             for(int c=0;c<channels;++c) {

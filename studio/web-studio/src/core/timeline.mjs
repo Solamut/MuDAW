@@ -1,10 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// 把一軌的片段照時間軸擺好，逐樣本精準。重疊的地方以後面的片段為準（像蓋上去一樣）。
-// 剪過的邊（不是音檔原本的頭尾）加 2 ms 淡入淡出，避免剪在波形中間發出喀一聲。
+// 把一軌的片段照時間軸擺好，重疊時後面的蓋過前面的。
+// 剪過的邊加 2 ms 淡入淡出，避免喀一聲。
 export const FADE_MS = 2;
 export const fadeFrames = rate => Math.round(rate * FADE_MS / 1000);
 
-// sources：{編號: Float32Array[]}，channels：輸出聲道數（單聲道音檔放進立體聲軌會兩邊一樣）。
+// sources：{編號: Float32Array[]}，channels：輸出聲道數。
+// 每段時間實際聽到哪個片段：[{clip, from, to}]，不重疊。
+export function coverage(clips) {
+  let out = [];
+  for (const clip of clips) {
+    const from = clip.at, to = clip.at + clip.length;
+    out = out.flatMap(s => s.to <= from || s.from >= to ? [s] : [...(s.from < from ? [{...s, to: from}] : []), ...(s.to > to ? [{...s, from: to}] : [])]);
+    out.push({clip, from, to});
+  }
+  return out;
+}
 export function assemble(clips, sources, meta, frames, channels, rate) {
   const out = Array.from({length: channels}, () => new Float32Array(frames));
   const fade = fadeFrames(rate);
@@ -19,6 +29,8 @@ export function assemble(clips, sources, meta, frames, channels, rate) {
     for (let ch = 0; ch < channels; ++ch) {
       const x = src[Math.min(ch, src.length - 1)], y = out[ch];
       y.set(x.subarray(c.offset + from - c.at, c.offset + to - c.at), from);
+      // 先收進 ±8 再乘，界線才和沒調增益時相同。
+      if (c.gain) { const g = 10 ** (c.gain / 20); for (let i = from; i < to; ++i) y[i] = Math.max(-8, Math.min(8, y[i])) * g; }
       for (let k = 0; k < fi; ++k) { const i = c.at + k; if (i >= from && i < to) y[i] *= (k + .5) / fi; }
       for (let k = 0; k < fo; ++k) { const i = c.at + c.length - 1 - k; if (i >= from && i < to) y[i] *= (k + .5) / fo; }
     }
@@ -27,14 +39,13 @@ export function assemble(clips, sources, meta, frames, channels, rate) {
 }
 
 export const beatFrames = (bpm, rate) => rate * 60 / bpm;
-// 對齊拍點：靠近哪一拍就吸過去。關掉時原樣回傳。
 export function snap(frame, bpm, rate, on) {
   if (!on) return Math.max(0, Math.round(frame));
   const b = beatFrames(bpm, rate);
   return Math.max(0, Math.round(Math.round(frame / b) * b));
 }
 
-// 波形快取：每 256 個樣本存一組最小值與最大值，畫圖時再依縮放合併。整段音檔只算一次。
+// 波形快取：每 256 個樣本存一組最小值與最大值。
 export const PEAK_HOP = 256;
 export function peaks(channels) {
   const n = channels[0].length, m = Math.ceil(n / PEAK_HOP), lo = new Float32Array(m), hi = new Float32Array(m);

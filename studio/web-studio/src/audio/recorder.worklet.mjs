@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// 錄音用的 AudioWorklet（取代 /try/ 用的 ScriptProcessorNode）。把麥克風的聲音連同聲卡時鐘一起送回主畫面。
-// 沒收到聲音的那幾格補靜音，時間才不會斷掉。
+// 錄音用的 AudioWorklet：把麥克風的聲音連同聲卡時鐘送回主畫面。
+// 沒收到聲音就補靜音，時間才不會斷掉。
 class RecorderProcessor extends AudioWorkletProcessor {
   constructor() {
     super();

@@ -1,19 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// 手機版畫面。改自上游 ScissorSound 的手機版（f0c4f14，蘇白，AGPL-3.0-only），換成沐玖的樣式與文字，拿掉示範歌曲。
-// 引擎、草稿、錄音、匯出都和桌機版同一份（app.mjs 傳進來的 host），這裡只負責直式的畫面與手指操作。
+// 手機版畫面。改自上游 ScissorSound 的手機版（f0c4f14，蘇白，AGPL-3.0-only），換成沐玖的樣式與文字。
+// 引擎、草稿、錄音、匯出和桌機版同一份（h）。
 import {fill} from './strings.mjs';
 import {MOBILE} from './mobile-strings.mjs';
 import {icon} from './help.mjs';
-import {track, projectFrames, MAX_VOCALS} from '../core/project.mjs';
+import {track, projectFrames, MAX_VOCALS, heard} from '../core/project.mjs';
 import * as E from '../core/edit.mjs';
 import {activeSlots, trackKey} from '../core/engine.mjs';
-import {assemble, beatFrames, PEAK_HOP} from '../core/timeline.mjs';
+import {assemble, coverage, beatFrames, PEAK_HOP} from '../core/timeline.mjs';
 
-const RATE = 48000, HEAVY = 300e6, NUDGE_MS = 20;
+const RATE = 48000, HEAVY = 300e6, ZIP_MAX = 400e6, NUDGE_MS = 20;
 export const isPhone = () => matchMedia('(max-width: 720px)').matches || (matchMedia('(pointer: coarse)').matches && matchMedia('(max-width: 1100px)').matches);
-// 別的 App 裡面的瀏覽器：X、Instagram、Facebook、LINE……，或 iOS 上沒有 Safari 字樣的內嵌網頁。
+// App 內建的瀏覽器：X、Instagram、LINE……，或 iOS 上沒有 Safari 字樣的內嵌網頁。
 export const isInApp = ua => /Twitter|Instagram|FBAN|FBAV|FB_IAB|Threads|Barcelona|\bLine\/|KAKAOTALK|NAVER\(|MicroMessenger|TikTok|musical_ly|Bytedance|Snapchat|Discord|; wv\)/i.test(ua) || (/iPhone|iPad|iPod/.test(ua) && !/Safari\//.test(ua));
-// 核心都是 SIMD 版的 WASM；太舊的手機（iOS 16.4 以前）跑不動，先說清楚。
+// 核心都是 SIMD 版，iOS 16.4 以前跑不動。
 const canRun = () => {
   try { return !!window.AudioWorkletNode && !!window.OfflineAudioContext && WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11])); } catch { return false; }
 };
@@ -32,27 +32,27 @@ export function createMobile(h) {
   // ===== 狀態 =====
   const filled = () => P().tracks.some(t => t.clips.length);
   const mixed = () => P().tracks.filter(t => t.clips.length && activeSlots(t).length);
-  const target = () => { const v = h.vocals(); return v.find(t => t.id === ui.sel) ?? v[0]; }; // 錄音與一鍵調聲的對象：選到的人聲軌
+  const target = () => { const v = h.vocals(); return v.find(t => t.id === ui.sel) ?? v[0]; }; // 選到的人聲軌
   const total = () => Math.max(engine.exportFrames(P()), ui.rec ? Math.ceil((Math.max(ui.rec.from, ui.pos) + 5 * RATE) / (20 * RATE)) * 20 * RATE : 0, RATE);
   const name = t => h.trackName(t);
 
-  // ===== 原音／調聲後：原音另外放一份進混音器，切換只是換推子，馬上聽得到，也不會動到匯出 =====
+  // ===== 原音／調聲後：原音另外放一份進混音器，切換只是換推子，不影響匯出 =====
   function mixTracks(p) {
-    return p.tracks.flatMap(({id, vol, pan, mute, solo}) => {
-      const raw = before && dry.has(id);
-      return [{id, vol, pan, mute: mute || raw, solo}, ...(dry.has(id) ? [{id: `${id}#dry`, vol, pan, mute: mute || !raw, solo}] : [])];
+    return p.tracks.flatMap(t => {
+      const {id, vol, pan, mute, solo} = t, raw = before && dry.has(id);
+      return [{id, vol, pan, mute: mute || raw, solo, gates: engine.gates(t, p)}, ...(dry.has(id) ? [{id: `${id}#dry`, vol, pan, mute: mute || !raw, solo}] : [])];
     });
   }
   function syncDry() {
     if (!h.audioOn) return;
     const p = P(), want = new Map((before ? mixed() : []).map(t => [t.id, t]));
-    // 用不到就還回去：每份原音都是一整軌的記憶體。
+    // 每份原音都是一整軌的記憶體，用不到就還回去。
     for (const id of [...dry.keys()]) if (!want.has(id)) { dry.delete(id); platform.audio.toMixer({type: 'remove', id: `${id}#dry`}); }
     for (const [id, t] of want) {
       const key = trackKey({...t, chain: []}, p);
       if (dry.get(id) === key) continue;
-      const {channels, frames} = JSON.parse(key), src = Object.fromEntries(t.clips.map(c => [c.source, engine.sources.get(c.source)]));
-      const data = assemble(t.clips, src, p.sources, frames, channels, RATE);
+      const {channels, frames} = JSON.parse(key), clips = heard(t, p).clips, src = Object.fromEntries(clips.map(c => [c.source, engine.sources.get(c.source)]));
+      const data = assemble(clips, src, p.sources, frames, channels, RATE);
       platform.audio.toMixer({type: 'audio', id: `${id}#dry`, data}, [...new Set(data.map(x => x.buffer))]);
       dry.set(id, key);
     }
@@ -83,8 +83,8 @@ export function createMobile(h) {
     const now = track(P(), to)?.clips.at(-1);
     if (!now || now.id === old) return; // 檔案打不開：原本的聲音留著
     ui.pos = 0;
-    if (to !== 'backing') h.doc().quiet(p => { const t = track(p, to); t.clips = [t.clips.at(-1)]; t.nudge = 0; t.recorded = false; }); // 換檔案＝整軌換掉，復原一次就回來
-    if (Object.values(P().sources).reduce((n, s) => n + s.frames * s.channels * 4, 0) > HEAVY) toast(M.long, 9000); // 音檔、混音器、預覽各要一份：先提醒，不擋
+    if (to !== 'backing') h.doc().quiet(p => { const t = track(p, to); t.clips = [t.clips.at(-1)]; t.nudge = 0; t.recorded = false; }); // 換檔案＝整軌換掉
+    if (Object.values(P().sources).reduce((n, s) => n + s.frames * s.channels * 4, 0) > HEAVY) toast(M.long, 9000); // 太大時先提醒，不擋
     paintNow();
   }
 
@@ -110,13 +110,13 @@ export function createMobile(h) {
     if (!ui.rec) platform.audio.keepAwake(false);
     paintNow();
   }
-  // 麥克風開好、還沒開始錄：第一次先用瀏覽器回報的延遲當起點（常偏小，之後可用「對拍」微調）。
-  // 只有用選好的那組裝置時才會叫到這裡。
+  // 第一次先用瀏覽器回報的延遲當起點，之後可用「對拍」微調。
+  // 用選好的那組裝置時才會叫到這裡。
   function micReady() {
     const g = platform.audio.guessMs();
     if (!P().latencyMs && g > 0) h.doc().quiet(p => { p.latencyMs = Math.min(300, g); });
   }
-  // 不管怎麼停的（自己按、鎖螢幕、麥克風斷線）都會走到這裡；ok 表示錄音已經放進專案。
+  // 不管怎麼停的都會走到這裡；ok：錄音已經放進專案。
   function recEnded(ok, id, own) {
     platform.audio.keepAwake(false);
     if (ok) { h.doc().quiet(p => { track(p, id).nudge = 0; track(p, id).recorded = own; }); toast(M.took, 7000, true); }
@@ -139,25 +139,38 @@ export function createMobile(h) {
   }
 
   // ===== 匯出 =====
-  async function runExport() {
+  function askStems() {
+    if (exporting || ui.exporting) return;
+    sheet(`<h2>${esc(M.stems)}</h2><fieldset class="taps"><legend class="sr-only">${esc(h.S.expTap)}</legend>${h.tapPick('mTap')}</fieldset><label class="m-one"><span>${esc(M.stemsWhich)}</span><select id="mOne" class="set-pick"></select></label><p class="m-soft" id="mBig" role="status"></p><button type="button" class="m-btn primary big" data-act="stems-go">${icon('export')}<span>${esc(M.stemsGo)}</span></button>`);
+    paintOne();
+  }
+  // 整包太大時手機可能存不下，改成一軌一軌匯出。
+  function paintOne() {
+    const list = h.stemList(q('[name=mTap]:checked').value), all = list.reduce((n, t) => n + t.bytes, 0), big = all > ZIP_MAX && list.length > 1, was = list.some(t => t.id === q('#mOne').value) ? q('#mOne').value : '';
+    q('#mOne').innerHTML = `<option value=""${big ? ' disabled' : ''}>${esc(`${M.stemsAll}（${h.fmtBytes(all)}）`)}</option>${list.map(t => `<option value="${esc(t.id)}">${esc(`${t.name}（${h.fmtBytes(t.bytes)}）`)}</option>`).join('')}`;
+    q('#mOne').value = was || !big ? was : list[0].id;
+    q('#mBig').textContent = big ? M.stemsBig : '';
+  }
+  async function runExport(at = null, only = null) {
     if (exporting || ui.exporting) return;
     if (ui.playing) h.stop();
     const bar = (text, v, load = false) => { const e = q('#mExp'); if (e) { e.textContent = text; q('#mExpBar').classList.toggle('one', load && !v); q('#mExpBar').style.width = `${v * 100}%`; } };
     const job = exporting = {cancelled: false, onLoad: (text, v) => bar(text, v, true)};
-    // close 事件會晚一步才來，所以也直接看紙條還開不開著：剛取消就完成時，不要又彈出來
+    // close 事件晚一步才來，所以也看視窗還開不開著，剛取消就完成時才不會又彈出來
     const gone = () => job.cancelled || !q('dialog').open;
     ready = null; platform.audio.keepAwake(true);
-    sheet(`<h2>${esc(h.S.exportTitle)}</h2><p id="mExp" role="status">${esc(h.S.exportPreparing)}</p><div class="m-prog"><i id="mExpBar"></i></div>`, h.S.cancel);
+    const title = at ? M.stems : h.S.exportTitle;
+    sheet(`<h2>${esc(title)}</h2><p id="mExp" role="status">${esc(h.S.exportPreparing)}</p><div class="m-prog"><i id="mExpBar"></i></div>`, h.S.cancel);
     try {
-      const w = await h.renderWav(job, v => bar(fill(h.S.exporting, Math.round(v * 100)), v));
+      const w = at ? await h.renderStems(job, at, v => bar(fill(h.S.stemMaking, Math.round(v * 100)), v), only) : await h.renderWav(job, v => bar(fill(h.S.exporting, Math.round(v * 100)), v));
       if (gone()) return;
-      if (!w) return sheet(`<h2>${esc(h.S.exportTitle)}</h2><p>${esc(h.S.nothing)}</p>`);
-      ready = {...w, share: platform.files.shareable(w.name, w.bytes)};
-      sheet(`<h2>${esc(M.ready)}</h2><p class="m-meta">${esc(fill(M.readyMeta, clock(w.seconds), (w.bytes.length / 1e6).toFixed(1)))}</p>
+      if (!w || w.count === 0) return sheet(`<h2>${esc(title)}</h2><p>${esc(w ? h.S.stemNone : h.S.nothing)}</p>`);
+      ready = {...w, share: platform.files.shareable(w.name, w.bytes, w.type)};
+      sheet(`<h2>${esc(M.ready)}</h2><p class="m-meta">${esc(at && !only ? fill(M.stemsMeta, w.count, (w.size / 1e6).toFixed(1)) : fill(only ? M.stemMeta : M.readyMeta, clock(w.seconds), ((w.size ?? w.bytes.length) / 1e6).toFixed(1)))}</p>
         ${ready.share ? `<button type="button" class="m-btn primary big" data-act="share">${esc(M.share)}</button>` : ''}
-        <button type="button" class="m-btn big${ready.share ? '' : ' primary'}" data-act="download">${icon('export')}<span>${esc(M.download)}</span></button>
+        <button type="button" class="m-btn big${ready.share ? '' : ' primary'}" data-act="download">${icon('export')}<span>${esc(at && !only ? M.stemsSave : M.download)}</span></button>
         <p id="mSaved" role="status"></p>${inApp ? `<p class="m-soft">${esc(M.saveApp)}</p>` : ''}<p class="m-soft">${esc(w.note)}</p>`);
-    } catch (e) { console.error(e); if (!gone()) sheet(`<h2>${esc(h.S.exportTitle)}</h2><p>${esc(h.exportError(e))}</p>`); }
+    } catch (e) { console.error(e); if (!gone()) sheet(`<h2>${esc(title)}</h2><p>${esc(h.exportError(e))}</p>`); }
     finally { exporting = null; platform.audio.keepAwake(false); paintNow(); }
   }
 
@@ -214,11 +227,14 @@ export function createMobile(h) {
   }
   function work(S) {
     const p = P(), full = h.vocals().length >= MAX_VOCALS, busy = ui.rec || ui.arming;
-    return `${p.tracks.map(t => card(t, S)).join('')}
+    // 手機不能設片段靜音與獨奏，但要看得到、能恢復
+    const odd = p.tracks.some(t => t.clips.some(c => c.mute || c.solo));
+    return `${odd ? `<p class="m-note m-odd"><span>${esc(M.clipsOff)}</span><button type="button" class="m-btn" data-act="clips-on">${esc(M.clipsOn)}</button></p>` : ''}${p.tracks.map(t => card(t, S)).join('')}
       <div class="m-pair"><button type="button" class="m-btn" data-act="add"${full || busy ? ' disabled' : ''}>${icon('micAdd')}<span>${esc(full ? S.addVocalFull : S.addVocal)}</span></button>
         <button type="button" class="m-btn slim" data-act="undo" aria-label="${esc(S.undo)}"${h.doc().canUndo && !busy ? '' : ' disabled'}>${icon('undo')}</button></div>
       ${mixPanel()}
-      <button type="button" class="m-btn primary big" data-act="export"${filled() && !busy && !exporting ? '' : ' disabled'}>${icon('export')}<span>${esc(S.export)}</span></button>`;
+      <button type="button" class="m-btn primary big" data-act="export"${filled() && !busy && !exporting ? '' : ' disabled'}>${icon('export')}<span>${esc(S.export)}</span></button>
+      <button type="button" class="m-btn" data-act="stems"${filled() && !busy && !exporting ? '' : ' disabled'}>${esc(M.stems)}</button>`;
   }
   function dock(S) {
     if (ui.rec) return `<div class="m-recbar"><b class="m-count" role="timer"></b><span class="m-level" aria-hidden="true"><i></i></span><button type="button" class="m-btn red big" data-act="rec">${icon('stop')}<span>${esc(M.recStop)}</span></button></div>`;
@@ -228,11 +244,12 @@ export function createMobile(h) {
         <button type="button" class="m-recbtn" data-act="rec" aria-label="${esc(ui.arming ? S.recArming : S.rec)}"${ui.arming ? ' disabled' : ''}>${icon('rec')}</button></div>`;
   }
   const paint = () => { dirty = true; }; // 一格畫面最多重畫一次
-  let hold = false; // 手指正在拉推桿：先不重畫，免得拉到一半被換掉
-  const letGo = new Map(), press = new Set(); // 按著的每一根手指； 手指正按著：按到一半換掉按鈕，那一下就沒反應
+  let hold = false; // 正在拉推桿時不重畫
+  const letGo = new Map(), press = new Set(); // 按著的手指：這時換掉按鈕，那一下就沒反應
   root.addEventListener('pointerdown', e => { clearTimeout(letGo.get(e.pointerId)); letGo.delete(e.pointerId); press.add(e.pointerId); }, true);
   root.addEventListener('click', e => { if (e.pointerId >= 0) press.delete(e.pointerId); else press.clear(); }, true);
   const cache = new Map();
+  let seen = '';
   function swap(sel, html) {
     if (cache.get(sel) === html) return false;
     const el = q(sel), keep = [...el.querySelectorAll('.m-chips,.m-chain,.m-who')].map(x => [x.className, x.scrollLeft]), act = document.activeElement?.closest?.('[data-act]'), id = act && el.contains(act) ? [act.dataset.act, act.dataset.id, act.closest('[data-track]')?.dataset.track] : null;
@@ -249,9 +266,11 @@ export function createMobile(h) {
     const S = h.S, home = !filled() && !ui.rec && h.vocals().length === 1 && !h.vocals().some(t => t.chain.length);
     syncDry(); h.sendParams();
     root.classList.toggle('home', home); root.classList.toggle('rec', !!ui.rec);
-    if (swap('.m-main', home ? start(S) : work(S))) waves();
+    // 這些不在畫面文字裡，要另外比對
+    const look = JSON.stringify(P().tracks.map(t => t.clips.map(c => [c.source, c.at, c.offset, c.length, c.gain, c.mute, c.solo]))), fresh = look !== seen; seen = look;
+    if (swap('.m-main', home ? start(S) : work(S)) || fresh) waves();
     swap('.m-dock', home ? '' : dock(S));
-    // 處理進度一直在變：只改這幾個字，不重畫卡片，不然手指按到一半按鈕會被換掉。
+    // 處理進度一直在變：只改文字，不換掉按鈕。
     for (const el of root.querySelectorAll('.m-track')) { const t = track(P(), el.dataset.track), st = ui.busy[el.dataset.track]; el.querySelector('small').textContent = st?.busy && t?.clips.length ? h.busyText(st) : ''; }
     if (document.activeElement !== q('#mName')) q('#mName').value = P().name || S.untitled;
     q('#mSave').setAttribute('aria-label', `${S.dataBtn}：${h.saveText().text}`); Object.assign(q('#mSave').dataset, h.saveText().data);
@@ -260,7 +279,7 @@ export function createMobile(h) {
     if (warn.dataset.msg !== msgs.join('\n')) { warn.dataset.msg = msgs.join('\n'); warn.replaceChildren(...msgs.map(m => Object.assign(document.createElement('p'), {textContent: m}))); if (h.fxDown().length) warn.insertAdjacentHTML('beforeend', `<button type="button" class="m-btn" data-act="fx-retry">${esc(S.fxRetry)}</button>`); }
     tick();
   }
-  // 波形：解析度壓在 1.5 倍以內，一張畫布約 100 KB，iOS 不會因為畫布吃光記憶體。
+  // 解析度壓在 1.5 倍以內，iOS 才不會因為畫布吃光記憶體。
   function draw(cv, color, value) {
     const w = cv.clientWidth, hh = cv.clientHeight, dpr = Math.min(1.5, devicePixelRatio || 1);
     if (!w || !hh) return;
@@ -269,13 +288,14 @@ export function createMobile(h) {
     g.scale(dpr, dpr); g.fillStyle = color;
     for (let x = 0; x < w; x += 3) { const v = Math.max(.02, Math.min(1, value(x / w, 3 / w))) * hh * .92; g.fillRect(x, (hh - v) / 2, 2, v); }
   }
-  const loud = (pk, a, b) => { let m = 0; for (let k = Math.max(0, Math.floor(a / PEAK_HOP)); k <= b / PEAK_HOP && k < pk.hi.length; ++k) m = Math.max(m, pk.hi[k], -pk.lo[k]); return m; };
+  const loud = (pk, a, b) => { let m = 0; for (let k = Math.max(0, Math.floor(a / PEAK_HOP)); k * PEAK_HOP < b && k < pk.hi.length; ++k) m = Math.max(m, pk.hi[k], -pk.lo[k]); return m; };
   let drawn = 0;
   function waves() {
     const all = drawn = total();
     for (const el of root.querySelectorAll('.m-wave')) {
       const t = track(P(), el.closest('[data-track]').dataset.track);
-      if (t) draw(el.querySelector('canvas'), t.wave, (x, w) => { let m = 0; for (const c of t.clips) { const a = x * all - c.at, pk = h.sourcePeaks.get(c.source); if (pk && a + w * all > 0 && a < c.length) m = Math.max(m, loud(pk, c.offset + Math.max(0, a), c.offset + Math.min(c.length, a + w * all))); } return m * 1.6; });
+      const on = t ? coverage(heard(t, P()).clips) : []; // 只畫聽得到的部分
+      if (t) draw(el.querySelector('canvas'), t.wave, (x, w) => { let m = 0; for (const {clip: c, from, to} of on) { const a = Math.max(x * all, from), b = Math.min((x + w) * all, to), pk = h.sourcePeaks.get(c.source); if (pk && b > a) m = Math.max(m, 10 ** ((c.gain ?? 0) / 20) * loud(pk, c.offset + a - c.at, c.offset + b - c.at)); } return m * 1.6; });
     }
   }
   function tick() {
@@ -303,7 +323,8 @@ export function createMobile(h) {
   // ===== 手指 =====
   const edit = (label, fn) => { if (!h.locked()) { h.change(label, fn); paintNow(); return true; } return false; };
   const acts = {
-    backing: () => bring('backing'), vocal: () => bring(target().id), rec: askRecord, export: runExport, data: () => h.open('saveChip'), settings: () => h.open('btnSettings'), privacy: () => h.open('btnPrivacy'),
+    backing: () => bring('backing'), vocal: () => bring(target().id), rec: askRecord, export: () => runExport(), stems: askStems, 'stems-go': () => { const at = q('[name=mTap]:checked').value; if (!q('#mOne').value) { paintOne(); if (q('#mOne').value) return; } // 選單打開後才變太大
+      const one = q('#mOne').value || null; h.setTap(at); runExport(at, one); }, 'clips-on': () => { edit('clips', p => { for (const t of p.tracks) for (const c of t.clips) { delete c.mute; delete c.solo; } }); h.sync(); }, data: () => h.open('saveChip'), settings: () => h.open('btnSettings'), privacy: () => h.open('btnPrivacy'),
     play: () => ui.playing ? h.stop() : play(), before: () => setBefore(true), after: () => setBefore(false),
     undo: () => { toast(''); if (h.locked() || !h.doc().undo()) return; if (ui.playing) h.stop(); h.afterHistory(); },
     add: () => { let id; edit('track', p => { const t = E.addVocal(p); if (!t) return false; id = t.id; }); if (id) ui.sel = id; paintNow(); q(`[data-track="${id}"]`)?.scrollIntoView({block: 'center'}); },
@@ -320,10 +341,10 @@ export function createMobile(h) {
     'fx-retry': () => h.sync(),
     'rec-go': () => { ui.processing = q('#mOpen').checked; q('dialog').close(); record(); },
     'sheet-close': () => q('dialog').close(), 'sheet-vocal': () => { q('dialog').close(); bring(target().id); }, copy: copyLink,
-    download: () => { platform.files.save(ready.name, ready.bytes); q('#mSaved').textContent = M.saved; },
+    download: () => { platform.files.save(ready.name, ready.bytes, ready.type); q('#mSaved').textContent = M.saved; },
     share: async () => { try { await ready.share(); } catch (e) { if (e?.name !== 'AbortError') q('#mSaved').textContent = M.shareFail; } }
   };
-  // 錄過的軌挪了多少，下一次錄音也照這個補，不用每次重調。
+  // 下一次錄音也照這個補。
   function nudge(id, ms) {
     if (h.locked()) return;
     h.change('nudge', p => { const t = track(p, id); E.nudgeTrack(p, id, ms / 1000 * RATE); t.nudge = (t.nudge ?? 0) + ms; if (t.recorded) p.latencyMs = Math.max(0, Math.min(400, p.latencyMs - ms)); }, `nudge:${id}`);
@@ -347,18 +368,19 @@ export function createMobile(h) {
   });
   root.addEventListener('change', e => {
     hold = false;
+    if (e.target.name === 'mTap') paintOne();
     if (e.target.id === 'mName') h.change('name', p => { p.name = e.target.value.trim(); });
     if (e.target.dataset.act === 'seekbar') h.seek(e.target.value / 1000 * total());
     dirty = true;
   });
-  // 拉回原位放開時不會有 change，靠手指離開來解除。
+  // 拉回原位放開時沒有 change，靠手指離開來解除。
   for (const ev of ['pointerup', 'pointercancel', 'touchend', 'touchcancel']) document.addEventListener(ev, e => {
     setTimeout(() => { if (hold) { hold = false; dirty = true; } }, 60);
-    if (e.pointerId !== undefined) { clearTimeout(letGo.get(e.pointerId)); letGo.set(e.pointerId, setTimeout(() => { press.delete(e.pointerId); letGo.delete(e.pointerId); }, 400)); } // click 在放開之後才來，手機忙的時候會慢一點；click 一到就解除
+    if (e.pointerId !== undefined) { clearTimeout(letGo.get(e.pointerId)); letGo.set(e.pointerId, setTimeout(() => { press.delete(e.pointerId); letGo.delete(e.pointerId); }, 400)); } // click 在放開之後才來，手機忙的時候會更慢
   });
-  // 紙條怎麼關的都算取消匯出。sheet() 換內容時不會關，所以不會誤判。
-  q('dialog').addEventListener('close', () => { if (exporting) exporting.cancelled = true; });
-  // 切到別的 App 或鎖螢幕：iOS 會停掉聲卡和麥克風，先把錄到的收好，不要留下壞掉的狀態。
+  // 視窗怎麼關的都算取消匯出；sheet() 換內容時不會關。
+  q('dialog').addEventListener('close', () => { if (exporting) exporting.cancelled = true; else ready = null; });
+  // 切走或鎖螢幕時，iOS 會停掉聲卡和麥克風，先把錄到的收好。
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { press.clear(); letGo.forEach(clearTimeout); letGo.clear(); h.interrupt(); if (!ui.rec && ui.playing) h.stop(); }
     else if (exporting && h.audioOn) platform.audio.start().catch(() => {});

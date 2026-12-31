@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// 用真的 Tone Barber 核心量頻率響應：送一個很小的脈衝（-60 dB，動態段不會被觸發），算各頻率的增益。
-// 畫面上的 EQ 曲線就是這樣量出來的，不是另外估的公式。
+// 用真的 Tone Barber 核心量 EQ 曲線：送 -60 dB 的脈衝，不會觸發動態段。
 import {load, Tool} from '../../../web/host.mjs';
 
 export class EqProbe {

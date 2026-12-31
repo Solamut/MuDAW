@@ -25,8 +25,8 @@ platform.audio
 platform.files
   pick({accept, multiple})     讓使用者選檔，回傳 File 陣列
   decode(file)                 解碼成 48 kHz 的 Float32Array[]
-  save(name, bytes, type)      存檔（網頁是下載）；bytes 可以是片段陣列，大檔不用先接成一整塊
-  shareable(name, bytes)       手機的系統分享面板：回傳可呼叫的函式，不支援就是 null
+  save(name, bytes, type)      存檔（網頁是下載）；bytes 可以是片段陣列或 Blob，大檔不用先接成一整塊；type 預設 audio/wav，分軌給 application/zip
+  shareable(name, bytes, type) 手機的系統分享面板：回傳可呼叫的函式，不支援就是 null
 platform.language
   saved(), keep(id|null)       使用者選的介面語言（網頁存 localStorage）；keep 回傳有沒有存成功
   prefers()                    系統或瀏覽器的語言偏好，依順序
@@ -35,7 +35,7 @@ platform.storage
   persist(), estimate()
   lock({wait})                 同時只准一個分頁：true 拿到、false 別的分頁在用、null 做不到（畫面會提醒）
 platform.renderer
-  render({track, rate, audio, slots, stale, progress})   套工具鏈，回傳 {audio, meters, latency, ...}；被新設定取代時丟出 {cancelled: true}
+  render({track, rate, audio, slots, gain, ref, limit, stale, progress})   套工具鏈，回傳 {audio, meters, latency, ...}；被新設定取代時丟出 {cancelled: true}
   core(id)                     單獨拿一款效果器的 WASM；第一次用到才下載，失敗丟出 {code: 'fx'}
   onLoading(fn)                下載進度 {done, total}；total 是 0 表示沒有在下載
   onOnline(fn)                 網路恢復（重試沒下載到的效果器）

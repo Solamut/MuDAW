@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// 專案備份檔（.mujiu）：專案 JSON＋原始音檔，一個檔案帶著走。
+// 專案備份檔（.mujiu）：專案 JSON＋原始音檔。
 //   8 位元組 "MUJIU\0\1\n"、uint32（小端）標頭長度、標頭 JSON、接著每個音檔的 Float32 樣本（小端，逐聲道排）。
 //   標頭：{sum, json, sources: [{id, channels, frames, sum}]}，順序就是資料順序；每個音檔有自己的校驗。
 import {migrate, usedSources, isNewer, newId} from './project.mjs';
@@ -8,13 +8,13 @@ import {checksum} from './draft.mjs';
 const MAGIC = [77, 85, 74, 73, 85, 0, 1, 10];
 export class BundleError extends Error { constructor(code) { super(code); this.code = code; } }
 
-// FNV-1a，一次吃 32 位元，逐聲道接著算。
+// FNV-1a，一次吃 32 位元。
 function soundSum(channels) {
   let h = 0x811c9dc5;
   for (const c of channels) { const w = new Uint32Array(c.buffer, c.byteOffset, c.length); for (let i = 0; i < w.length; ++i) { h ^= w[i]; h = Math.imul(h, 0x01000193); h ^= h >>> 15; } }
   return (h >>> 0).toString(16);
 }
-// 回傳可以直接丟給 new Blob() 的片段：各聲道原樣交出去，不另外複製。拿不到聲音就丟 incomplete，不做出漏音的備份。
+// 回傳給 new Blob() 的片段，不複製聲音。拿不到聲音就丟 incomplete，不做出漏音的備份。
 export function packBundle(project, audio) {
   const ids = [...usedSources(project)].filter(id => !project.sources[id].missing);
   for (const id of ids) if (audio(id)?.[0]?.length !== project.sources[id].frames) throw new BundleError('incomplete');
@@ -26,7 +26,7 @@ export function packBundle(project, audio) {
   return [top, head, ...ids.flatMap(id => audio(id))];
 }
 
-// file：Blob 或 File。音檔編號全部換新，不會和目前專案的撞在一起。壞檔丟 BundleError：format、newer、damaged。
+// 音檔編號全部換新，不會和目前專案相撞。壞檔丟 BundleError：format、newer、damaged。
 export async function readBundle(file) {
   const bytes = async (a, b) => { const x = await file.slice(a, b).arrayBuffer(); if (x.byteLength !== b - a) throw new BundleError('damaged'); return x; };
   if (file.size < 12) throw new BundleError('format');

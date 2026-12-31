@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// 隱私說明。改做法（加統計、加下載、換主機）之前先改這裡和 SITE.updated。
-// 依據：個人資料保護法第 8 條告知事項；GDPR 第 13 條。不寫「絕對」「100%」這類證明不了的話。
+// 加統計、加下載、換主機之前，先改這裡和 SITE.updated。
+// 依據：個人資料保護法第 8 條；GDPR 第 13 條。不寫證明不了的話。
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
 const CF = 'https://www.cloudflare.com/privacypolicy/';
 const link = u => `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(u)}</a>`;

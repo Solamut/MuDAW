@@ -1,5 +1,5 @@
-# 開沐玖的 R2 伴奏庫。只能手動執行，重複執行也不會出事：已經有了就不動它。
-# 只開空的 bucket：不上傳檔案、不開公開網址。伴奏要等有授權再放。
+# 開 R2 伴奏庫。只能手動執行，已經有了就不動它。
+# 只開空的 bucket，不上傳、不公開。伴奏要等有授權再放。
 name: r2
 on:
   workflow_dispatch:
@@ -24,7 +24,7 @@ jobs:
           if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
             echo "::error::production 環境還沒放 CLOUDFLARE_API_TOKEN 或 CLOUDFLARE_ACCOUNT_ID"; exit 1
           fi
-          # 這個 repo 的執行紀錄是公開的，所以不列出帳號裡的其他 bucket。
+          # 執行紀錄是公開的，所以不列出其他 bucket。
           if npx --yes wrangler@4.105.0 r2 bucket info "$BUCKET" > /dev/null 2>&1; then
             echo "$BUCKET 已經存在，不用動"; exit 0
           fi

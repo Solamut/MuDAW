@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// 真的瀏覽器（無頭、靜音）把錄音室從頭操作一遍。在 studio/ 執行：
+// 把錄音室從頭操作一遍。在 studio/ 執行：
 //   node web-studio/build.mjs build-web web-studio/dist && node web-studio/tests/browser.mjs
-// 麥克風：一律用 Chromium 的假裝置或「播放接回錄音」的延遲線，不碰真的麥克風。
+// 麥克風用假裝置或延遲線，不碰真的。
 import {writeFileSync, mkdirSync, readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {launch, serve} from './browser-lib.mjs';
@@ -31,7 +31,7 @@ try {
   check(await page.locator('#emptyBox .pick-tool-btn').count() === 10 && !await page.locator('#rackBody').isVisible(), '第一次打開：調聲台收著，裡面列出十款工具');
   await page.click('#btnRack');
 
-  // 1. 匯入伴奏（真的走檔案選擇視窗）
+  // 1. 匯入伴奏
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('#btnImportBacking')]);
   await chooser.setFiles({name: 'backing.wav', mimeType: 'audio/wav', buffer: Buffer.from(backing)});
   await page.waitForFunction(() => window.__studio.project.tracks[0].clips.length === 1);
@@ -42,11 +42,11 @@ try {
     await window.__studio.importFiles([new File([bytes], 'dry.wav', {type: 'audio/wav'})], window.__studio.project.tracks[1].id, 96000);
   }, Buffer.from(vocal).toString('base64'));
   await page.click('[data-preset="cloud"]');
-  const idle = async () => { await page.waitForTimeout(400); return page.waitForFunction(() => { const s = window.__studio; return s.project.tracks.every(t => !s.engine.jobs.has(t.id)) && s.project.tracks.every(t => s.engine.result(t.id)); }, null, {timeout: 120000}); }; // 先等改動的 120 ms 排程
+  const idle = async () => { await page.waitForTimeout(400); return page.waitForFunction(() => { const s = window.__studio; return s.project.tracks.every(t => !s.engine.jobs.has(t.id)) && s.project.tracks.every(t => s.engine.result(t.id)); }, null, {timeout: 120000}); }; // 等改動的 120 ms 排程
   await idle();
   check(await page.locator('.tool-sticker').count() === 7, '一鍵調聲：鏈上 7 個工具', String(await page.locator('.tool-sticker').count()));
 
-  // 2b. 改一個旋鈕：播放頭附近先出預覽（畫面標示「預覽」），整段算完和不用存檔點、從頭算的結果逐樣本相同
+  // 2b. 改一個旋鈕：先出預覽，算完和從頭算逐樣本相同
   for (const round of [1, 2]) {
     const fast = await page.evaluate(async amount => {
       const s = window.__studio, id = s.project.tracks[1].id;
@@ -76,7 +76,7 @@ try {
 
   const owned = await page.evaluate(async () => { const s = window.__studio; await s.ensureAudio(); await new Promise(r => setTimeout(r, 200)); return s.project.tracks.map(t => s.engine.result(t.id)?.audio === null); });
   check(owned.every(Boolean), '成品只放在混音器（主畫面不留第二份）', JSON.stringify(owned));
-  // 3. 工具面板：真的錶頭資料
+  // 3. 工具面板
   for (const tool of ['eq', 'glue', 'ride', 'push', 'ess', 'click']) {
     await page.click(`.tool-sticker[data-tool="${tool}"]`);
     await page.evaluate(() => { window.__studio.ui.pos = 96000 + 48000 * 2; });
@@ -94,7 +94,6 @@ try {
   const at = f => eqCurve.reduce((a, b) => Math.abs(Math.log(b.f / f)) < Math.abs(Math.log(a.f / f)) ? b : a).db;
   check(eqCurve && at(3600) > 2 && at(3600) < 4.5 && at(30) < -3, 'EQ 曲線用真的核心量：3.6 kHz 約 +3 dB、低頻被切', `3.6k ${at(3600).toFixed(2)} dB，30 Hz ${at(30).toFixed(1)} dB`);
 
-  // 圖上的點可以拖：拖 EQ 第 6 段
   await page.click('[data-band="6"]');
   const box = await page.locator('canvas.tool-graph').boundingBox();
   const before = await page.evaluate(() => window.__studio.project.tracks[1].chain.find(s => s.id === 'eq').values.gain6);
@@ -103,7 +102,6 @@ try {
   const after = await page.evaluate(() => window.__studio.project.tracks[1].chain.find(s => s.id === 'eq').values.gain6);
   check(after > before + 3, '拖 EQ 圖上的點：第 6 段增益跟著變', `${before} → ${after}`);
   const undoSteps = await page.evaluate(() => window.__studio.doc.undoList.length);
-  // 貼紙拖拉換順序、鍵盤換順序
   const order = () => page.evaluate(() => window.__studio.project.tracks[1].chain.map(s => s.id).join(','));
   const o1 = await order();
   const a = await page.locator('.tool-sticker').nth(0).boundingBox(), c = await page.locator('.tool-sticker').nth(2).boundingBox();
@@ -117,7 +115,7 @@ try {
   await page.screenshot({path: `${shots}/main.png`});
   await page.locator('.rack').screenshot({path: `${shots}/rack.png`});
 
-  // 4. 播放＝匯出：同一個 worklet 放進 OfflineAudioContext 跑，和匯出逐樣本比對
+  // 4. 播放＝匯出，逐樣本比對
   await idle();
   const eq = await page.evaluate(async () => {
     const s = window.__studio, p = s.project, rate = 48000;
@@ -141,7 +139,7 @@ try {
   });
   check(eq.bad === 0 && eq.peak > .01, '瀏覽器裡：AudioWorklet 播放與匯出逐樣本相同', JSON.stringify(eq));
 
-  // 5. 匯出 WAV 真的下載，內容等於混音（24-bit 量化內）
+  // 5. 下載的 WAV 等於混音
   await page.click('#btnExport');
   const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#exportGo')]);
   const file = readWav24(new Uint8Array(readFileSync(await dl.path())));
@@ -152,7 +150,7 @@ try {
   check((await page.textContent('#exportStatus')).includes('安全限幅器沒有動'), '匯出視窗老實說明限幅器有沒有動', await page.textContent('#exportStatus'));
   await page.click('#exportClose');
 
-  // 6. 延遲量測：播放接回錄音的延遲線（1234 樣本）
+  // 6. 延遲量測（1234 樣本）
   await page.click('#latChip');
   await page.click('#latMeasure');
   await page.waitForFunction(() => !document.getElementById('latMeasure').disabled && document.getElementById('latResult').textContent.includes('ms'), null, {timeout: 20000});
@@ -160,7 +158,7 @@ try {
   check(Math.abs(lat * 48 - LOOP) <= 1.5, '自動量測量到延遲線的長度', `${lat} ms = ${(lat * 48).toFixed(1)} 樣本（應為 ${LOOP}）`);
   await page.click('#latClose');
 
-  // 7. 錄音（延遲線當麥克風）：關節拍器、無預備拍，錄進第二條人聲軌，檢查擺位
+  // 7. 錄進第二條人聲軌，檢查擺位
   await page.evaluate(lat => {
     const s = window.__studio;
     s.doc.change('t', p => { p.metronome = false; p.countIn = 0; p.latencyMs = lat; });
@@ -168,7 +166,7 @@ try {
   await page.click('#btnAddVocal');
   const v2 = await page.evaluate(() => window.__studio.project.tracks[2].id);
   await page.click(`.th-row[data-track="${v2}"] [data-act="arm"]`);
-  // 把其他人聲軌靜音，錄到的就只有伴奏，拿來對照
+  // 其他人聲軌靜音，錄到的就只有伴奏，拿來對照
   await page.evaluate(() => { const s = window.__studio; s.doc.change('m', p => { p.tracks[1].mute = true; }); s.sendParams(); s.ui.pos = 48000; });
   await page.click('#btnRec');
   await page.waitForTimeout(3500);
@@ -183,7 +181,7 @@ try {
     return {at: c.at, lag, maxd, length: c.length};
   }, v2);
   check(align.at === 48000 && align.lag === 0, '錄音（延遲補償後）和伴奏對齊到同一個樣本', JSON.stringify(align));
-  // 重錄：同一段再錄一次，舊的被蓋掉，復原拿得回來
+  // 重錄蓋掉舊的，復原拿得回來
   const take1 = await page.evaluate(id => window.__studio.project.tracks.find(t => t.id === id).clips[0].source, v2);
   await page.evaluate(() => { window.__studio.ui.pos = 48000; });
   await page.click('#btnRec'); await page.waitForTimeout(2000); await page.click('#btnRec');
@@ -193,7 +191,7 @@ try {
   check(back, '重錄後按復原：第一次的錄音完整回來');
   await page.click('#btnRedo');
 
-  // 8. 剪開、刪除、復原（鍵盤）
+  // 8. 剪開、刪除、復原
   await page.evaluate(() => { window.__studio.ui.pos = 48000 * 2.5; });
   await page.click(`.lane[data-track="${v2}"] .clip`);
   const nClips = () => page.evaluate(id => window.__studio.project.tracks.find(t => t.id === id).clips.length, v2);
@@ -206,7 +204,6 @@ try {
   await page.keyboard.press('Control+z'); await page.keyboard.press('Control+z');
   const n3 = await nClips();
   check(n1 === n0 + 1 && n2 === n1 - 1 && n3 === n0, '剪開（S）、刪除（Delete）、復原（Ctrl+Z）', `${n0}→${n1}→${n2}→${n3}`);
-  // 拖拉片段移動（對齊拍點）
   const clip = page.locator(`.lane[data-track="${v2}"] .clip`).first(), cb = await clip.boundingBox();
   const at0 = await page.evaluate(id => window.__studio.project.tracks.find(t => t.id === id).clips[0].at, v2);
   await page.mouse.move(cb.x + cb.width / 2, cb.y + 30); await page.mouse.down(); await page.mouse.move(cb.x + cb.width / 2 + 60, cb.y + 30, {steps: 8}); await page.mouse.up();
@@ -224,7 +221,7 @@ try {
   check(audioBack >= 3, '重新整理：音檔也回來', String(audioBack));
   check((await page.textContent('#toast')).includes('上次的草稿'), '告訴使用者已打開上次的草稿');
 
-  // 10. 草稿壞掉：直接把 IndexedDB 裡的專案改壞，重新整理
+  // 10. 草稿壞掉
   await page.evaluate(() => new Promise(r => { const q = indexedDB.open('mujiu-studio', 1); q.onsuccess = () => { const tx = q.result.transaction('draft', 'readwrite'); tx.objectStore('draft').put('{"sum":"0","json":"{}"}', 'project'); tx.oncomplete = r; }; }));
   await page.reload();
   await page.waitForFunction(() => window.__studio);
@@ -232,21 +229,21 @@ try {
   const kept = await page.evaluate(() => new Promise(r => { const q = indexedDB.open('mujiu-studio', 1); q.onsuccess = () => { const g = q.result.transaction('draft').objectStore('draft').getAllKeys(); g.onsuccess = () => r(g.result.filter(k => String(k).startsWith('broken:')).length); }; }));
   check(kept === 1, '壞掉的草稿另外留著，沒有刪');
 
-  // 11. 不能存草稿時清楚警告
+  // 11. 不能存草稿時警告
   const c2 = await browser.newContext(), p2 = await c2.newPage();
   await p2.goto(url('&nostorage'));
   await p2.waitForFunction(() => window.__studio);
   check(await p2.locator('.storage-bar').isVisible() && (await p2.textContent('.storage-bar')).includes('不能存草稿'), '不能存草稿：畫面上方紅色警告');
   await c2.close();
 
-  // 12. 英文介面（語言偵測、設定頁在 ui.mjs；手機在 mobile.mjs）
+  // 12. 英文介面
   const c3 = await browser.newContext(), p3 = await c3.newPage();
   await p3.goto(url().replace('lang=zh-TW', 'lang=en'));
   await p3.waitForFunction(() => window.__studio);
   check((await p3.textContent('#btnExport')).trim() === 'Export', 'en 介面文字');
   await c3.close();
 
-  // 13b. 真的走 getUserMedia（Chromium 假麥克風裝置，會發出嗶聲）錄 1.5 秒
+  // 13b. 真的走 getUserMedia（Chromium 假麥克風）
   const cm = await browser.newContext(), pm = await cm.newPage();
   await pm.goto(url('&nostorage'));
   await pm.waitForFunction(() => window.__studio);

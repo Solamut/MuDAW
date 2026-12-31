@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// 進入點：把背景程式和效果器清單交給瀏覽器平台，再開錄音室。桌機版會有自己的進入點。
+// 進入點。
 import {browserPlatform} from './platform/browser.mjs';
 import {startStudio} from './ui/app.mjs';
 import {isPhone} from './ui/mobile.mjs';
@@ -9,7 +9,7 @@ import {pickLang} from './core/lang.mjs';
 const text = id => document.getElementById(id).textContent;
 const art = Object.fromEntries(ORDER.map(id => [id, text(`art-${id}`).trim()]));
 const q = new URLSearchParams(location.search);
-// 自動測試用：?loopback=樣本數 把播放接回錄音（不碰真的麥克風）；?nostorage 模擬不能存草稿。
+// 自動測試用：?loopback=樣本數 把播放接回錄音；?nostorage 模擬不能存草稿。
 const test = {};
 if (q.has('loopback')) test.loopback = Number(q.get('loopback'));
 if (q.has('nostorage')) test.noStorage = true;

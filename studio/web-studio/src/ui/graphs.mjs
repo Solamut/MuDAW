@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// 工具面板裡的大圖。每款都畫：真的錶頭資料（從這軌實際處理時記下來的，跟著播放頭走）＋可以拖的點。
-// 圖只認 ctx：{values, band, series(k) → (frame) → 數值或 null, frame, rate, curve, text, on}，不碰瀏覽器以外的東西。
+// 工具面板裡的大圖：真的錶頭資料，加上可以拖的點。
+// ctx：{values, band, series(k) → (frame) → 數值或 null, frame, rate, curve, text, on}
 const INK = '#193f46', RED = '#b3403a', YEL = '#ecca88', MINT = 'rgba(127,196,196,.38)', GRID = 'rgba(25,63,70,.13)', SOFT = 'rgba(25,63,70,.78)';
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const BACK = 3.5, AHEAD = .5; // 圖上顯示播放頭前 3.5 秒到後 0.5 秒
@@ -12,7 +12,7 @@ function frame(g, w, h) {
 }
 function hline(g, w, y, color = GRID, dash = []) { g.strokeStyle = color; g.setLineDash(dash); g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); g.setLineDash([]); }
 function label(g, text, x, y, color = SOFT, align = 'left') { g.fillStyle = color; g.textAlign = align; g.textBaseline = 'alphabetic'; g.fillText(text, x, y); }
-// 時間軸上的一條線：x 是時間（播放頭在 BACK/(BACK+AHEAD) 的位置）。
+// 時間軸上的一條線，播放頭在 BACK/(BACK+AHEAD)。
 function trace(g, ctx, w, k, toY, color, width = 2, fill = null) {
   const f = ctx.series(k);
   if (!f) return false;
@@ -46,10 +46,10 @@ const fmt = (v, d = 1) => v === null || !Number.isFinite(v) ? '—' : v.toFixed(
 const NOTES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 const noteName = m => m < 0 || m === null || !Number.isFinite(m) ? '—' : `${NOTES[Math.round(m) % 12]}${Math.floor(Math.round(m) / 12) - 1}`;
 
-// dB 為縱軸的動態工具共用：lo～hi dB。
+// dB 為縱軸的動態工具共用。
 const dbAxis = (h, lo, hi) => ({toY: v => h - 8 - (clamp(v, lo, hi) - lo) / (hi - lo) * (h - 22), fromY: y => lo + (h - 8 - y) / (h - 22) * (hi - lo)});
 function dbGrid(g, w, h, ax, marks) { for (const m of marks) { const y = ax.toY(m); hline(g, w, y); label(g, `${m} dB`, 4, y - 3); } }
-// 壓縮量：從上往下的紅色區塊。
+// 壓縮量。
 function reductionBars(g, ctx, w, h, k, scale) {
   const f = ctx.series(k);
   if (!f) return;
@@ -75,7 +75,7 @@ export const GRAPHS = {
         g.strokeStyle = INK; g.lineWidth = 2.5; g.stroke(); g.lineWidth = 1;
       }
       for (const hd of this.handles(w, h, ctx)) {
-        const i = hd.band, live = at(ctx, 4 + i); // 動態段這一刻實際加減了多少（核心錶頭）
+        const i = hd.band, live = at(ctx, 4 + i); // 動態段這一刻加減了多少
         if (live !== null && Math.abs(live) > .05) { g.strokeStyle = RED; g.lineWidth = 3; g.beginPath(); g.moveTo(hd.x, hd.y); g.lineTo(hd.x, a.dy(clamp(ctx.values['gain' + i] + live, -18, 18))); g.stroke(); g.lineWidth = 1; }
         dot(g, hd.x, hd.y, i === ctx.band, String(i));
       }
@@ -95,8 +95,8 @@ export const GRAPHS = {
     tag: ctx => `${ctx.text.sung} ${noteName(at(ctx, 5))} → ${ctx.text.pulled} ${noteName(at(ctx, 6))}`,
     draw(g, w, h, ctx) {
       frame(g, w, h);
-      // 縱軸範圍：看得到的這段裡，唱到的音的第 5～95 百分位，上下各留 2 個半音（至少 10、最多 24 個半音）。
-      // 範圍外的點（多半是八度誤判或氣音）不畫成線，在上下邊畫小三角形老實標出來。
+      // 縱軸範圍：唱到的音的第 5～95 百分位，上下各留 2 個半音（共 10～24 個半音）。
+      // 範圍外的點（多半是誤判或氣音）在上下邊畫小三角形。
       const f5 = ctx.series(5);
       let lo = 53, hi = 67;
       if (f5) {
@@ -120,10 +120,10 @@ export const GRAPHS = {
       label(g, `● ${ctx.text.sung}`, 8, 14, 'rgba(25,63,70,.6)'); label(g, `● ${ctx.text.pulled}`, 64, 14, RED);
       if (out) label(g, `▲▼ ${ctx.text.outOfRange}`, 128, 14, SOFT);
       if (!sung && !pulled) label(g, ctx.text.noData, sx / 2, h / 2, SOFT, 'center');
-      // 右邊：吸回去的樣子。橫軸是速度（越右越慢），縱軸是保留滑音。
+      // 橫軸是速度（越右越慢），縱軸是保留滑音。
       const bx = w * .79, bw = w * .2, by = 18, bh = h - 36;
       g.strokeStyle = 'rgba(25,63,70,.35)'; g.strokeRect(bx, by, bw, bh);
-      const sp = ctx.values.speed / 200, el = ctx.values.elastic / 100; // 示意：速度越慢越晚吸到，保留滑音越多吸得越少
+      const sp = ctx.values.speed / 200, el = ctx.values.elastic / 100; // 示意，不是實測
       g.strokeStyle = INK; g.lineWidth = 2; g.beginPath();
       for (let i = 0; i <= 40; ++i) { const u = i / 40, tau = .02 + sp * .5, y = Math.exp(-u / tau); const yy = by + bh * .15 + (1 - y * (1 - el * .6)) * bh * .7; (i ? g.lineTo : g.moveTo).call(g, bx + u * bw, yy); }
       g.stroke(); g.lineWidth = 1;
@@ -212,13 +212,13 @@ export const GRAPHS = {
       frame(g, w, h);
       const v = ctx.values, span = 6.4, fx = s => 10 + s / span * (w * .78 - 10), top = 22, bottom = h - 18;
       for (const s of [0, 1, 2, 3, 4, 5, 6]) { const x = fx(s); g.strokeStyle = GRID; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); label(g, `${s}s`, x + 3, h - 5); }
-      // 殘響樣子：原音一根，前置延遲後開始，花 decay 秒掉 60 dB。大小與距離決定開頭多高。
+      // 殘響：前置延遲後開始，花 decay 秒掉 60 dB。大小與距離決定開頭多高。
       const pre = v.predelay / 1000, level = .35 + .5 * v.size / 100 * (1 - .4 * v.distance / 100);
       g.fillStyle = INK; g.fillRect(fx(0) - 2, top, 4, bottom - top);
       g.beginPath(); g.moveTo(fx(pre), bottom);
       for (let s = pre; s <= span; s += .02) { const db = -60 * (s - pre) / v.decay; g.lineTo(fx(s), bottom - (bottom - top) * level * Math.max(0, 1 + db / 60)); }
       g.lineTo(fx(span), bottom); g.closePath(); g.fillStyle = MINT; g.fill(); g.strokeStyle = INK; g.lineWidth = 2; g.stroke(); g.lineWidth = 1;
-      // 右邊：這一刻真的出去多大聲（核心錶頭）。
+      // 這一刻的輸出音量。
       const ax = dbAxis(h, -60, 0), bx = w * .84, bw = w * .12;
       g.strokeStyle = 'rgba(25,63,70,.35)'; g.strokeRect(bx, ax.toY(0), bw, ax.toY(-60) - ax.toY(0));
       const lin = at(ctx, 0), lout = at(ctx, 1);
@@ -236,8 +236,8 @@ export const GRAPHS = {
   }
 };
 
-// 音高線：沒有音高（氣音、休息）就斷開；相鄰兩點差超過 1.5 個半音（換音或誤判）也斷開，不畫垂直線；
-// 超出範圍的點畫成上下邊的小三角形。回傳超出範圍的點數。
+// 沒有音高，或相鄰兩點差超過 1.5 個半音就斷開；
+// 回傳超出範圍的點數。
 function pitchTrace(g, ctx, w, h, k, lo, hi, toY, color, width) {
   const f = ctx.series(k);
   if (!f) return 0;
@@ -261,7 +261,7 @@ function pitchTrace(g, ctx, w, h, k, lo, hi, toY, color, width) {
   return outside;
 }
 
-// 去口水音、去回音：左邊是進來與出去的音量線，紅色是這一刻拿掉了多少；右邊直立的點是強度。
+// 去口水音、去回音：左邊是進出音量，紅色是拿掉了多少；右邊的點是強度。
 function amountGraph(key, max) {
   return {
     tag: ctx => `${ctx.text.reduction} ${fmt(Math.abs(at(ctx, 2) ?? NaN))} dB`,
@@ -287,7 +287,7 @@ function amountGraph(key, max) {
   };
 }
 
-// 鎮水降噪：灰線是進來多大聲，虛線是估到的底噪，紅色是這一刻壓掉多少；右邊直立的點是最多降多少。
+// 降噪：灰線是輸入，虛線是估到的底噪，紅色是壓掉多少；右邊的點是最多降多少。
 function hushGraph() {
   const base = amountGraph('amount', 30);
   return {...base,

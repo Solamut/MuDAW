@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// 畫面本身的約定：時間軸最大、調聲台收合、說明模式、設定與語言。在 studio/ 執行：node web-studio/tests/ui.mjs
-// README 教的本機伺服器也要送得出效果器（獨立跑一次真的指令）
+// 時間軸、調聲台、說明、設定、語言、裝置、片段控制、分軌。在 studio/ 執行：node web-studio/tests/ui.mjs [組名]
 import {spawn} from 'node:child_process';
+import {readFileSync} from 'node:fs';
 import {launch, serve} from './browser-lib.mjs';
+import {voice} from '../../web/signal.mjs';
+import {wav24} from '../src/core/wav.mjs';
+const wavB64 = Buffer.from(wav24(voice(48000, 1, 6).map(x => x.map(v => v * .8)), 48000).bytes).toString('base64');
 const site = await serve(), browser = await launch(), results = [], errors = [];
 const check = (ok, what, detail = '') => { results.push(!!ok); console.log(`${ok ? '✔' : '✖'} ${what}${detail === '' ? '' : ` — ${detail}`}`); };
 const open = async (c, url = site.url()) => { const p = await c.newPage(); p.on('pageerror', e => errors.push(e.message)); await p.goto(url); await p.waitForFunction(() => window.__studio); return p; };
@@ -57,7 +60,7 @@ async function calm() {
   const c = await browser.newContext({reducedMotion: 'reduce'}), p = await open(c, site.url('&loopback=0')); await tone(p); await p.click('#btnPlay'); await p.waitForTimeout(600);
   check(!Number(await p.evaluate(() => document.getElementById('water').style.getPropertyValue('--water') || 0)), '減少動態：水面不動'); await c.close();
 }
-// 效果器用到才下載，下載不到時說清楚並自動再試
+// 效果器用到才下載，失敗時說明並重試
 async function effects() {
   const own = await serve(); own.unref(); const c = await browser.newContext({viewport: {width: 1440, height: 900}}), p = await open(c, own.url()), got = () => own.hits.filter(h => h.includes('/fx/')).map(h => h.match(/fx\/(\w+)-/)[1]);
   await tone(p); await p.click('.th-row:nth-child(2) .th-name'); await p.waitForTimeout(500);
@@ -78,27 +81,27 @@ async function effects() {
   await p.click('#btnRack'); await p.click('#btnRack'); await p.click('.tool-sticker[data-tool=eq]'); check(await p.waitForFunction(() => window.__studio.ui.curve?.length > 100, null, {timeout: 10000}).then(() => true, () => false), 'EQ 曲線照樣用真的核心量');
   await p.waitForFunction(() => window.__studio.ui.savedRev === window.__studio.ui.rev); await p.keyboard.press('e'); await p.waitForTimeout(200); await p.reload(); await p.waitForFunction(() => window.__studio); await p.waitForTimeout(300); const folded = await p.evaluate(() => !!window.__studio.ui.curve); await p.click('#btnRack');
   check(!folded && await p.waitForFunction(() => window.__studio.ui.curve?.length > 100, null, {timeout: 8000}).then(() => true, () => false), '收著時不量 EQ 曲線，打開面板才量');
-  // 舊草稿、沒快取、下載不到：說這軌沒聲音；不算當機；網路回來自動好
+  // 舊草稿、下載不到：說這軌沒聲音，網路回來自動好
   own.down = true; await p.reload(); await p.waitForFunction(() => window.__studio); await p.waitForFunction(() => /暫時沒有聲音/.test(document.querySelector('.storage-bar')?.textContent ?? ''), null, {timeout: 15000}).then(() => check(true, '重開舊草稿但下載不到：說明這軌暫時沒聲音'), () => check(false, '重開舊草稿但下載不到：說明這軌暫時沒聲音'));
   check(await p.evaluate(async () => await window.__studio.store.kv.get('boot') === undefined), '下載失敗不算進當機次數'); own.down = false; await p.evaluate(() => window.dispatchEvent(new Event('online')));
   check(await p.waitForFunction(() => window.__studio.engine.result(window.__studio.project.tracks[1].id) && !document.querySelector('.storage-bar'), null, {timeout: 15000}).then(() => true, () => false), '網路恢復：自動補好');
   // 下載很慢時一直重新整理：不是當機
   await p.waitForFunction(() => window.__studio.ui.savedRev === window.__studio.ui.rev); own.slow = 8000; const boots = []; for (let k = 0; k < 4; ++k) { await p.reload(); await p.waitForFunction(() => window.__studio); await p.waitForTimeout(300); boots.push(await p.evaluate(async () => [await window.__studio.store.kv.get('boot'), window.__studio.ui.held].join('/'))); } own.slow = 0;
   check(boots.every(x => /^0?\/(false)?$/.test(x)), '下載中連續重新整理四次：不算當機', boots.join()); await p.reload(); await p.waitForFunction(() => window.__studio?.engine.result(window.__studio.project.tracks[1].id), null, {timeout: 15000});
-  // 慢的下載失敗時，已經換成別的設定：不能動到新工作的狀態
+  // 慢的下載失敗時，不能動到新工作的狀態
   const race = await p.evaluate(async () => { const s = window.__studio, r = s.platform.renderer, old = r.render, seen = [], on = s.engine.onState, id = s.project.tracks[1].id; let blow; s.engine.onState = (i, st) => { seen.push(st); on(i, st); };
     r.render = a => a.slots.some(x => x.id === 'push') ? new Promise((_, no) => { blow = () => no(Object.assign(new Error('fx'), {code: 'fx'})); }) : old.call(r, a);
     s.addTool(id, 'push'); await new Promise(x => setTimeout(x, 300)); s.doc.change('k', p => { p.tracks[1].chain = p.tracks[1].chain.filter(x => x.id !== 'push'); p.tracks[1].chain[0].values.amount = 61; }); await new Promise(x => setTimeout(x, 200)); blow(); await new Promise(x => setTimeout(x, 1500)); r.render = old; s.engine.onState = on; return seen.some(x => x.error); });
   check(!race, '過期的下載失敗不會蓋掉新工作的狀態');
   // 只放行 fx/ 資料夾
   check(await p.evaluate(() => new Promise(r => { const x = document.createElement('script'); x.src = '/other.js'; x.onload = () => r(false); x.onerror = () => r(true); document.addEventListener('securitypolicyviolation', () => r(true)); document.head.append(x); })) && !own.hits.some(h => h.includes('other.js')), '同網域的其他程式照樣擋掉，連請求都沒送出');
-  // 內容被換掉：瀏覽器核對雜湊，不執行
+  // 內容被換掉：不執行
   const q = await c.newPage(); await q.route('**/fx/*', r => r.fulfill({contentType: 'text/javascript', body: 'window.__evil = 1'})); await p.close({runBeforeUnload: false}); await q.goto(own.url()); await q.waitForFunction(() => window.__studio?.project); await q.evaluate(() => window.__studio.platform.renderer.core('hush').catch(() => {}));
   check(await q.evaluate(() => window.__evil === undefined), '效果器內容和雜湊不符：不執行');
   await c.close(); own.close();
 }
-// 假裝置：Chromium 會給幾支假麥克風和假喇叭
-// README 教的本機伺服器：首頁和效果器都要送得出來
+// Chromium 的假麥克風和假喇叭
+// README 教的本機伺服器
 async function local() {
   const port = 20000 + Math.floor(Math.random() * 20000), child = spawn(process.execPath, ['web-studio/serve.mjs'], {env: {...process.env, PORT: port}});
   try {
@@ -107,7 +110,7 @@ async function local() {
     check(await p.waitForFunction(() => window.__studio.engine.result(window.__studio.project.tracks[1].id)?.meters?.eq && performance.getEntriesByType('resource').some(x => /\/fx\/eq-/.test(x.name)), null, {timeout: 15000}).then(() => true, () => false), 'README 的本機伺服器：效果器載得到'); check((await fetch(`http://localhost:${port}/fx/../build.mjs`)).status === 404 && (await fetch(`http://localhost:${port}/fx/no.js`)).status === 404, '本機伺服器只送首頁和效果器'); await p.context().close();
   } finally { child.kill(); }
 }
-// 下載效果器時看得到進度條；下載完、失敗都要收掉
+// 下載進度條：完成、失敗都要收掉
 async function loading() {
   for (const phone of [false, true]) {
     const own = await serve(); own.unref(); own.slow = 900; const c = await browser.newContext(phone ? {viewport: {width: 390, height: 844}, isMobile: true, hasTouch: true, deviceScaleFactor: 2} : {viewport: {width: 1440, height: 900}}), p = await open(c, own.url()), who = phone ? '手機' : '電腦', bar = p.locator('#fxLoad');
@@ -118,7 +121,7 @@ async function loading() {
     await bar.waitFor({state: 'hidden', timeout: 15000}).catch(() => {}); check(!await bar.isVisible(), `${who}：下載完就收掉`);
     own.slow = 4000; await p.evaluate(() => { const s = window.__studio; s.addTool(s.project.tracks[1].id, 'hush'); }); await bar.waitFor({timeout: 5000}).catch(() => {});
     check(await bar.isVisible() && await p.evaluate(() => document.getElementById('fxLoad').classList.contains('one')), `${who}：只下載一款也看得到`, await bar.textContent());
-    // 剛掛上就匯出：進度條要在匯出視窗裡
+    // 進度條要在匯出視窗裡
     if (phone) await p.tap('[data-act=export]'); else { await p.click('#btnExport'); await p.click('#exportGo'); }
     const inside = await p.waitForFunction(m => /下載效果器/.test(document.querySelector(m ? '.m-dlg[open] #mExp' : '#exportDlg[open] #fxLoad:not([hidden])')?.textContent ?? ''), phone, {timeout: 5000}).then(() => true, () => false); check(inside, `${who}：匯出時在視窗裡看得到下載進度`); if (phone) check(await p.evaluate(() => document.getElementById('mExpBar').getBoundingClientRect().width > 20), '手機：匯出時的進度條看得出在動'); await p.screenshot({path: `web-studio/dist/shots-load-exp${phone ? '-m' : ''}.png`});
     await p.evaluate(() => document.querySelector('dialog[open]').close()); await p.waitForFunction(() => !window.__studio.ui.exporting, null, {timeout: 15000}); await bar.waitFor({state: 'hidden', timeout: 15000}).catch(() => {}); own.slow = 900;
@@ -155,31 +158,31 @@ async function devices() {
   check(!await p.evaluate(() => window.__studio.ui.rec) && /沒接上/.test(await p.textContent('#askTitle')), '選過的麥克風沒接上：先問要不要改用別支，答應才錄', await p.textContent('#askBody')); await p.click('#askNo'); await p.waitForTimeout(200); check(!await p.evaluate(() => window.__studio.ui.rec || window.__studio.ui.arming), '說不要：不錄，麥克風關掉');
   await p.click('#btnRec'); await p.waitForSelector('#askDlg[open]'); await p.click('#askYes'); await p.waitForFunction(() => window.__studio.ui.rec, null, {timeout: 8000});
   await p.waitForTimeout(500); await p.click('#btnRec'); await p.waitForFunction(() => !window.__studio.ui.rec);
-  // 延遲授權，途中換另一支：錄到的是後來選的
+  // 途中換另一支：錄到的是後來選的
   const inputs = await p.evaluate(async () => (await window.__studio.platform.audio.devices()).inputs.map(d => d.id)), swap = await p.evaluate(async ([a, b]) => { const au = window.__studio.platform.audio, md = navigator.mediaDevices, g = md.getUserMedia; let first = true; md.getUserMedia = async q => { if (first) { first = false; await new Promise(r => setTimeout(r, 400)); } return g.call(md, q); }; await au.choose('in', a); const p = au.openMic({}); setTimeout(() => au.choose('in', b), 100); await p; const used = window.__streams.at(-1).getAudioTracks()[0].getSettings().deviceId; const live = window.__streams.filter(s => s.getTracks().some(t => t.readyState === 'live')).length; au.closeMic(); md.getUserMedia = g; return [used === b, live]; }, inputs);
   check(swap[0] && swap[1] === 1, '等授權時換另一支：用後來選的，舊的那支關掉', swap.join());
   // 連著換播放裝置
   const outs = await p.evaluate(async () => { const au = window.__studio.platform.audio, o = (await au.devices()).outputs.map(d => d.id), ac = window.__ac, s = ac.setSinkId.bind(ac); let n = 0; ac.setSinkId = async id => { if (!n++) await new Promise(r => setTimeout(r, 300)); return s(id); }; const rs = [au.choose('out', o[0]), au.choose('out', o[1])]; await Promise.all(rs); const one = ac.sinkId === o[1]; n = 0; await Promise.all([au.choose('out', o[0]), au.choose('out', '')]); return [one, !ac.sinkId]; });
   check(outs.every(Boolean), '連著換播放裝置：停在最後選的那個', outs.join());
-  // 播放裝置很慢：超過期限的舊切換晚點才完成，也不能蓋掉後來選的；還沒換完時不錄也不量
+  // 舊切換晚點才完成，不能蓋掉後來選的；還沒換完時不錄也不量
   const slow = await p.evaluate(async () => { const s = window.__studio, au = s.platform.audio, o = (await au.devices()).outputs.map(d => d.id), ac = window.__ac, real = ac.setSinkId.bind(ac); let n = 0, free; ac.setSinkId = id => n++ ? real(id) : new Promise(r => { free = () => r(real(id)); });
     const a = await au.choose('out', o[0]), waiting = s.record(); await waiting; const none = !s.ui.rec && /還沒換好/.test(document.getElementById('toast').textContent); const b = au.choose('out', o[1]); free(); const r = await b; delete ac.setSinkId; const at = ac.sinkId === o[1]; await au.choose('out', ''); return [a.used === null, none, r.used === true, at, window.__streams.every(x => x.getTracks().every(t => t.readyState === 'ended'))]; });
   check(slow.every(Boolean), '播放裝置換很慢：不會蓋掉後來選的，換好前也不開始錄', slow.join());
-  // 準備中拔掉麥克風：確認前、確認後都不能錄到靜音
+  // 準備中拔掉麥克風：不能錄到靜音
   const pull = await p.evaluate(async () => { const s = window.__studio, au = s.platform.audio, nap = ms => new Promise(r => setTimeout(r, ms)), dead = () => { const t = window.__streams.at(-1).getAudioTracks()[0]; t.stop(); t.onended?.(); }, out = []; await au.choose('in', 'gone'); let r = s.record(); while (!document.getElementById('askDlg').open) await nap(20); dead(); await r; out.push(!s.ui.rec, !document.getElementById('askDlg').open, /還沒開始錄/.test(document.getElementById('toast').textContent));
     r = s.record(); while (!document.getElementById('askDlg').open) await nap(20); window.__streams.at(-1).getAudioTracks()[0].stop(); document.getElementById('askYes').click(); await r; out.push(!s.ui.rec); return out; });
   check(pull.every(Boolean), '準備中麥克風斷線：不錄靜音，並說明', pull.join());
-  // 詢問替代麥克風時切走：馬上關掉，不等使用者回來
-  // 連做五次：前一個視窗的 close 事件晚到，也不能把緊接著的詢問當成取消
+  // 詢問替代麥克風時切走：馬上關掉
+  // 前一個視窗的 close 事件晚到，不能把下一個詢問當成取消
   const away = await p.evaluate(async () => { const s = window.__studio, nap = ms => new Promise(r => setTimeout(r, ms)), dlg = document.getElementById('askDlg'), all = []; for (let k = 0; k < 5; ++k) { const r = s.record(); while (!dlg.open) await new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); }); await nap(k * 10); const alive = s.ui.arming; s.interrupt(); all.push(alive && window.__streams.at(-1).getAudioTracks()[0].readyState === 'ended' && !dlg.open); await r; all.push(!s.ui.rec && !s.ui.arming); } await s.platform.audio.choose('in', ''); return all; });
   check(away.every(Boolean), '詢問時切走：麥克風馬上關、視窗收起來', away.join());
-  // 列裝置等授權時關掉設定、馬上錄音：晚到的那支要關，錄音不受影響
+  // 列裝置時關掉設定、馬上錄音：晚到的那支要關
   const list = await p.evaluate(async () => { const s = window.__studio, md = navigator.mediaDevices, g = md.getUserMedia, nap = ms => new Promise(r => setTimeout(r, ms)); let n = 0, late; md.getUserMedia = async q => { if (!n++) { await nap(500); return late = await g.call(md, q); } return g.call(md, q); }; document.getElementById('btnSettings').click(); document.getElementById('devAsk').hidden = false; document.getElementById('devAsk').click(); await s.record(); const blocked = !s.ui.rec; document.getElementById('settingsClose').click(); await nap(50); await s.record(); await nap(700); const ok = [blocked, !!s.ui.rec, late.getTracks().every(t => t.readyState === 'ended'), window.__streams.filter(x => x.getTracks().some(t => t.readyState === 'live')).length === 1]; md.getUserMedia = g; await s.stopRecording(); return ok; });
   check(list.every(Boolean), '列裝置和錄音不會搶麥克風，晚到的那支會關掉', list.join());
   // 量測進行中關掉視窗：馬上放開
   const quit = await p.evaluate(async () => { const s = window.__studio, nap = ms => new Promise(r => setTimeout(r, ms)); document.getElementById('latChip').click(); document.getElementById('latMeasure').click(); for (let k = 0; k < 100 && !s.ui.calib?.got; ++k) await nap(20); const on = !!s.ui.calib?.got; document.getElementById('latClose').click(); await nap(100); return [on, !s.ui.calib, window.__streams.every(x => x.getTracks().every(t => t.readyState === 'ended'))]; });
   check(quit.every(Boolean), '量測到一半關掉視窗：馬上關麥克風', quit.join());
-  // 關掉又馬上打開（close 事件還沒到）：關掉的那次仍要取消，重開後能正常再做一次。按鈕和 Esc 都要。
+  // 關掉又馬上打開：前一次仍要取消，重開後能再做一次
   for (const how of ['按鈕', 'Esc']) {
     const again = dlg => how === 'Esc' ? p.evaluate(d => { document.addEventListener('close', () => document.getElementById(d).showModal(), {capture: true, once: true}); }, dlg).then(() => p.keyboard.press('Escape')) : p.evaluate(d => { document.getElementById(d === 'latDlg' ? 'latClose' : 'settingsClose').click(); document.getElementById(d).showModal(); }, dlg);
     const idle = () => p.evaluate(() => window.__streams.every(x => x.getTracks().every(t => t.readyState === 'ended')));
@@ -192,33 +195,103 @@ async function devices() {
     const l = [await p.isVisible('#settingsDlg'), await p.evaluate(() => !window.__studio.ui.listing), await idle()]; await p.evaluate(() => window.__fast()); await p.waitForTimeout(1300); await p.click('#settingsClose');
     check(l.every(Boolean), `設定用${how}關掉又馬上打開：列裝置用的麥克風馬上關`, l.join());
   }
-  // 測試音已經響了才取消：馬上停，也不會動到下一次量測
+  // 測試音響了才取消：馬上停
   const hush = await p.evaluate(async () => { const s = window.__studio, au = s.platform.audio, nap = ms => new Promise(r => setTimeout(r, ms)), $ = i => document.getElementById(i), seen = [], off = au.onMixer(m => { if (/^probe/.test(m.type)) seen.push([m.type, m.id]); });
     $('latChip').click(); $('latMeasure').click(); for (let k = 0; k < 200 && !seen.length; ++k) await nap(20); const first = seen[0]?.[1]; $('latClose').click(); await nap(30); $('latChip').click(); $('latMeasure').click(); const second = s.ui.calib.id; for (let k = 0; k < 400 && s.ui.calib; ++k) await nap(20); off(); $('latClose').click();
     return [!!first, !seen.some(x => x[0] === 'probe-end' && x[1] === first), first !== second && seen.some(x => x[0] === 'probe-end' && x[1] === second)]; });
   check(hush.every(Boolean), '測試音響到一半取消：馬上停，下一次量測不受影響', hush.join());
-  // 量測到一半聲卡停住、逾時：恢復後測試音不能繼續響
+  // 聲卡停住、逾時：恢復後測試音不能繼續響
   const stuck = await p.evaluate(async () => { const s = window.__studio, ac = window.__ac, nap = ms => new Promise(r => setTimeout(r, ms)), $ = i => document.getElementById(i), seen = [], off = s.platform.audio.onMixer(m => { if (/^probe/.test(m.type)) seen.push(m.type); }); $('latChip').click(); $('latMeasure').click(); for (let k = 0; k < 300 && !seen.length; ++k) await nap(20); await ac.suspend(); for (let k = 0; k < 500 && s.ui.calib; ++k) await nap(20); const said = $('latResult').textContent; await ac.resume(); await nap(2500); off(); $('latClose').click(); return [seen.join() === 'probe-start', !s.ui.calib, said.length > 0 && !/^量到/.test(said)]; });
   check(stuck.every(Boolean), '量測逾時：測試音不會在恢復後繼續響', stuck.join());
-  // 選好的麥克風沒接上：不量，也不改專案的延遲
+  // 選好的麥克風沒接上：不量
   const other = await p.evaluate(async () => { const s = window.__studio, was = s.project.latencyMs, $ = i => document.getElementById(i); await s.platform.audio.choose('in', 'gone'); $('latChip').click(); await $('latMeasure').onclick(); const r = [/麥克風沒接上/.test($('latResult').textContent), !$('askDlg').open, s.project.latencyMs === was, window.__streams.every(x => x.getTracks().every(t => t.readyState === 'ended'))]; $('latClose').click(); await s.platform.audio.choose('in', ''); return r; });
   check(other.every(Boolean), '選好的麥克風沒接上：不量測，延遲不變', other.join());
-  // 臨時改用別支麥克風、或播放裝置退回預設：這次用瀏覽器回報的延遲，專案的不變；選好的裝置才用專案的
+  // 臨時改用別的裝置：這次用瀏覽器回報的延遲，專案的不變
   const lat = await p.evaluate(async () => { const s = window.__studio, au = s.platform.audio, nap = ms => new Promise(r => setTimeout(r, ms)), real = au.guessMs, out = []; s.doc.change('t', q => { q.latencyMs = 120; }); au.guessMs = () => 35; for (const [i, o] of [['gone', ''], ['', 'gone'], ['', '']]) { await au.choose('in', i); await au.choose('out', o); const r = s.record(); if (i) { while (!document.getElementById('askDlg').open) await nap(20); document.getElementById('askYes').click(); } await r; out.push(s.ui.rec?.latency); await nap(300); await s.stopRecording(); } au.guessMs = real; return [...out, s.project.latencyMs]; });
   check(lat.join() === '1680,1680,5760,120', '臨時改用別的裝置：這次用它的延遲，專案的不變', lat.join());
-  // 聲卡晚 1.5 秒才恢復：等它好了才開始錄
+  // 聲卡晚恢復：等它好了才開始錄
   const late = await p.evaluate(async () => { const s = window.__studio, ac = window.__ac, real = ac.resume.bind(ac), md = navigator.mediaDevices, g = md.getUserMedia; let ok = false; md.getUserMedia = async q => { const x = await g.call(md, q); ac.resume = () => ok ? real() : Promise.reject(new Error('interrupted')); await ac.suspend(); setTimeout(() => { ok = true; }, 1500); return x; }; const t = performance.now(); await s.record(); const r = [ok, performance.now() - t > 1300, !!s.ui.rec, ac.state === 'running']; delete ac.resume; md.getUserMedia = g; await s.stopRecording(); return r; });
   check(late.every(Boolean), '聲卡晚一點才恢復：等它好了才開始錄', late.join());
-  // 換裝置和回預設都被拒：照實說還在原本的裝置
+  // 換裝置被拒：照實說還在原本的裝置
   const kept = await p.evaluate(async () => { const s = window.__studio, au = s.platform.audio, o = (await au.devices()).outputs.map(d => d.id), ac = window.__ac; await au.choose('out', o[0]); ac.setSinkId = () => Promise.reject(new Error('no')); const sel = document.getElementById('devOut'); document.getElementById('btnSettings').click(); await new Promise(r => setTimeout(r, 200)); sel.value = o[1]; await sel.onchange(); const r = [ac.sinkId === o[0], /原本的裝置/.test(document.getElementById('devNote').textContent)]; delete ac.setSinkId; document.getElementById('settingsClose').click(); await au.choose('out', ''); return r; });
   check(kept.every(Boolean), '換播放裝置完全失敗：說還在原本的裝置', kept.join());
-  // 量測等授權時，不能同時錄音；關掉視窗就取消
+  // 量測等授權時，不能同時錄音
   const both = await p.evaluate(async () => { const s = window.__studio, md = navigator.mediaDevices, g = md.getUserMedia; md.getUserMedia = async q => { await new Promise(r => setTimeout(r, 500)); return g.call(md, q); }; document.getElementById('latChip').click(); const b = document.getElementById('latMeasure'); b.click(); b.click(); document.getElementById('latClose').click(); s.record(); await new Promise(r => setTimeout(r, 900)); md.getUserMedia = g; return [!s.ui.rec, !s.ui.calib, window.__streams.every(x => x.getTracks().every(t => t.readyState === 'ended'))]; });
   check(both.every(Boolean), '量測和錄音不會搶麥克風；關掉視窗就取消並關麥克風', both.join());
   await c.close();
 }
+async function clips() {
+  const c = await browser.newContext({viewport: {width: 1280, height: 800}}), p = await open(c);
+  await p.evaluate(async w => { const s = window.__studio, f = n => new File([Uint8Array.from(atob(w), x => x.charCodeAt(0))], n); await s.importFiles([f('伴奏.wav')], 'backing'); await s.importFiles([f('主唱.wav')], s.project.tracks[1].id, 48000); await s.ensureAudio(); s.addTool(s.project.tracks[1].id, 'glue'); }, wavB64);
+  const idle = () => p.waitForFunction(() => !window.__studio.engine.busy, null, {timeout: 20000}).then(() => p.waitForTimeout(150)), clip = k => p.evaluate(k => window.__studio.project.tracks[k].clips[0], k), steps = () => p.evaluate(() => window.__studio.doc.undoList.length);
+  await p.waitForTimeout(200); await idle();
+  check(!await p.isVisible('#clipBar'), '沒滑過片段時，沒有旋鈕'); const el = p.locator('.lane:nth-child(2) .clip'), b = await el.boundingBox();
+  await p.mouse.move(b.x + 200, b.y + 40); const bar = await p.locator('#clipBar').boundingBox();
+  check(bar && Math.abs(bar.x - b.x) < 14 && Math.abs(bar.y - b.y) < 6 && bar.x - b.x >= 8, '滑過片段：左上角出現旋鈕、靜音、獨奏，沒擋到左邊的修剪區', JSON.stringify([b, bar])); await p.screenshot({path: 'web-studio/dist/shots-clip-hover.png'});
+  const k = await p.locator('#clipGain').boundingBox(), kx = k.x + 12, ky = k.y + 12, ink = () => p.evaluate(() => { const cv = document.querySelector('.lane:nth-child(2) .clip canvas'), d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 200) ++n; return n; });
+  const n0 = await steps(), i0 = await ink(), loud = () => p.evaluate(async () => { const x = (await window.__studio.fetchAudio(window.__studio.project.tracks[1].id))?.[0]; let s = 0; for (const v of x ?? []) s += v * v; return Math.sqrt(s); }), l0 = await loud();
+  await p.mouse.move(kx, ky); await p.mouse.down(); await p.mouse.move(kx, ky - 24, {steps: 6}); const live = await p.textContent('#clipDb'); await p.waitForTimeout(80); const i1 = await ink(); await p.mouse.move(b.x + 700, ky - 24); await p.mouse.up();
+  check((await clip(1)).gain === 6 && live === '+6.0 dB' && await steps() === n0 + 1 && i1 > i0 * 1.15, '往上轉 +6 dB：數字和波形跟著變，放開只算一步復原', `${live}，${i0}→${i1}`);
+  await p.waitForTimeout(200); await idle(); check(await loud() > l0 * 1.2, '聲音真的變大', `${l0.toFixed(1)} → ${(await loud()).toFixed(1)}`);
+  await p.mouse.move(b.x + 400, b.y + 300); check((await p.textContent('.lane:nth-child(2) .clip-hdr')).includes('+6.0 dB'), '滑鼠離開後，片段上看得到增益');
+  await p.mouse.move(b.x + 200, b.y + 40); await p.mouse.move(kx, ky); await p.keyboard.down('Shift'); await p.mouse.down(); await p.mouse.move(kx, ky - 10, {steps: 5}); await p.mouse.up(); await p.keyboard.up('Shift'); check((await clip(1)).gain === 6.5, 'Shift 微調', String((await clip(1)).gain));
+  await p.mouse.wheel(0, 100); await p.waitForTimeout(60); const w1 = (await clip(1)).gain, z = await p.evaluate(() => window.__studio.ui.zoom); check(w1 === 5.5, '滾輪調整', String(w1));
+  await p.keyboard.down('Control'); await p.mouse.wheel(0, -100); await p.keyboard.up('Control'); await p.waitForTimeout(80); check((await clip(1)).gain === w1 && await p.evaluate(() => window.__studio.ui.zoom) > z, 'Ctrl＋滾輪還是縮放時間軸'); await p.evaluate(z => { const s = window.__studio; s.ui.zoom = z; document.getElementById('btnZoomIn').click(); document.getElementById('btnZoomOut').click(); document.getElementById('lanesWrap').scrollLeft = 0; }, z);
+  await p.focus('#clipGain'); await p.keyboard.press('ArrowDown'); await p.keyboard.press('PageUp'); check((await clip(1)).gain === 8, '鍵盤調整', String((await clip(1)).gain)); await p.evaluate(() => document.activeElement.blur());
+  await p.mouse.move(b.x + 400, b.y + 40); const k2 = await p.locator('#clipGain').boundingBox(); await p.mouse.dblclick(k2.x + 12, k2.y + 12); check((await clip(1)).gain === undefined && (await p.textContent('#clipDb')) === '+0.0 dB', '點兩下歸零');
+  await p.click('#btnUndo'); check((await clip(1)).gain === 8, '復原回到歸零前'); await p.click('#btnRedo');
+  // 取消、錄音準備中、轉到一半按復原
+  { const at = async () => { await p.mouse.move(b.x + 150, b.y + 40); const q = await p.locator('#clipGain').boundingBox(); await p.mouse.move(q.x + 12, q.y + 12); await p.mouse.down(); await p.mouse.move(q.x + 12, q.y - 4, {steps: 3}); return [q.x + 12, q.y - 4]; }, g = async () => (await clip(1)).gain, s0 = await steps();
+    await at(); const mid = await g(); await p.evaluate(() => document.getElementById('clipGain').dispatchEvent(new PointerEvent('pointercancel', {pointerId: 1}))); await p.mouse.up(); check(mid === 4 && await g() === undefined && await steps() === s0, '拖拉被系統取消：退回原本的增益，不留復原紀錄', `${mid}→${await g()}`);
+    let [x, y] = await at(); await p.evaluate(() => { window.__studio.ui.arming = true; }); await p.mouse.move(x, y - 40, {steps: 3}); const armed = await g(); await p.mouse.up(); await p.evaluate(() => { window.__studio.ui.arming = false; }); check(armed === 4, '準備錄音後繼續拖：不會再改', String(armed));
+    [x, y] = await at(); await p.keyboard.press('Control+z'); const u = await g(); await p.mouse.move(x, y - 40, {steps: 3}); await p.mouse.up(); check(u === 4 && await g() === 4, '轉到一半按復原：不會又蓋回去', `${u}→${await g()}`); await p.click('#btnUndo');
+    // 轉到一半有別的改動
+    const was = await g() ?? 0; [x, y] = await at(); const half = await g(); await p.evaluate(() => { const i = document.getElementById('projName'); i.value = '中途改名'; i.dispatchEvent(new Event('change', {bubbles: true})); }); const named = await p.evaluate(() => window.__studio.project.name); await p.mouse.move(x, y - 40, {steps: 3}); await p.mouse.up(); const end = await g();
+    check(named === '中途改名' && half === was + 4 && end === half, '轉到一半有別的改動：手勢到此為止，兩邊都留著', [named, was, half, end].join('｜')); await p.click('#btnUndo'); await p.click('#btnUndo'); check((await g() ?? 0) === was, '各算一步復原'); }
+  await p.mouse.move(700, 600); await p.evaluate(() => { window.__studio.ui.clip = null; document.querySelector('[data-act=mute]').click(); document.querySelector('[data-act=mute]').click(); document.activeElement.blur(); });
+  check(await p.locator('#lanes .clip[tabindex="0"]').count() === 1, '所有片段只佔一個 Tab 停點'); let hit = false; for (let i = 0; i < 60 && !hit; ++i) { await p.keyboard.press('Tab'); hit = await p.evaluate(() => !!document.activeElement.closest('#lanes .clip')); }
+  const who = () => p.evaluate(() => [window.__studio.project.tracks.findIndex(t => t.clips.some(c => c.id === window.__studio.ui.clip)), document.activeElement.dataset.clip === window.__studio.ui.clip].join()), first = await who(); await p.keyboard.press('ArrowDown'); const second = await who(); await p.keyboard.press('Tab'); const on = await p.evaluate(() => document.activeElement.id); await p.keyboard.press('ArrowUp'); await p.keyboard.press('ArrowUp');
+  check(hit && first === '0,true' && second === '1,true' && on === 'clipGain' && (await clip(1)).gain === 1, '只用鍵盤：Tab 到片段、方向鍵換軌、Tab 到旋鈕、調增益', [hit, first, second, on, (await clip(1)).gain].join('｜')); await p.keyboard.press('Shift+Tab'); { const o = await p.locator('.lane:nth-child(1) .clip').boundingBox(); await p.mouse.move(o.x + 200, o.y + 40); await p.keyboard.press('Tab'); await p.keyboard.press('ArrowUp'); check((await clip(0)).gain === undefined && (await clip(1)).gain === 1.5, '滑鼠停在別段上：鍵盤改的還是有焦點的那段', [(await clip(0)).gain, (await clip(1)).gain].join()); }
+  await p.keyboard.press('Tab'); await p.keyboard.press('Enter'); check((await clip(1)).mute === true && await p.evaluate(() => document.activeElement.id) === 'clipMute', '鍵盤按靜音，焦點還在'); await p.keyboard.press('Enter'); await p.evaluate(() => { document.activeElement.blur(); window.__studio.doc.change('x', q => { delete q.tracks[1].clips[0].gain; }); });
+  await p.mouse.move(b.x + 200, b.y + 40); await p.click('#clipMute'); check((await clip(1)).mute === true && await p.locator('.lane:nth-child(2) .clip.off').count() === 1, '片段靜音：變淡並標 M'); await idle(); check(await loud() === 0, '靜音後沒有聲音');
+  await p.click('#clipSolo'); await idle(); const one = await p.evaluate(async () => { const s = window.__studio, m = await s.engine.exportMix({...s.project, limiter: false}); let a = 0, t = 0; for (let i = 0; i < 40000; ++i) a = Math.max(a, Math.abs(m.L[i])); for (const v of m.L) t = Math.max(t, Math.abs(v)); return [a, t]; });
+  check(one[0] === 0 && one[1] > .01 && await p.locator('.lane:nth-child(1) .clip.off').count() === 1, '片段獨奏：蓋過靜音，伴奏也安靜，匯出一樣', one.join()); await p.screenshot({path: 'web-studio/dist/shots-clip-solo.png'});
+  await p.click('#clipMute'); check(JSON.stringify([(await clip(1)).solo, (await clip(1)).mute]) === '[null,true]', '獨奏時按靜音：退出獨奏並靜音'); await p.click('#clipMute');
+  await p.click('#clipSolo'); await p.evaluate(async w => { const s = window.__studio; await s.importFiles([new File([Uint8Array.from(atob(w), x => x.charCodeAt(0))], '新.wav')], s.project.tracks[1].id, 48000 * 20); }, wavB64);
+  check(await p.evaluate(() => !window.__studio.project.tracks.some(t => t.clips.some(c => c.solo))) && /退出片段獨奏/.test(await p.textContent('#toast')), '獨奏時匯入新的：退出獨奏並說明'); await p.click('#btnUndo'); check((await clip(1)).solo === true, '復原一次，獨奏也回來'); await p.mouse.move(b.x + 200, b.y + 40); await p.click('#clipSolo');
+  // 拖移、修剪照常；換語言、說明
+  await p.mouse.move(b.x + 150, b.y + 45); await p.mouse.down(); await p.mouse.move(b.x + 230, b.y + 45, {steps: 5}); const gone = !await p.isVisible('#clipBar'); await p.mouse.up(); check(gone && (await clip(1)).at > 48000 && await p.isVisible('#clipBar'), '拖移時收起，放開後回到片段上'); const nb = await el.boundingBox(); await p.mouse.move(nb.x + 3, nb.y + 12); await p.mouse.down(); await p.mouse.move(nb.x + 60, nb.y + 12, {steps: 5}); await p.mouse.up(); check((await clip(1)).offset > 0, '左邊界照樣能修剪');
+  await p.click('#btnHelp'); await p.hover('#clipGain'); check(/效果器之前/.test(await p.textContent('#helpTip')), '說明模式：旋鈕有說明', await p.textContent('#helpTip')); await p.keyboard.press('Escape');
+  await p.waitForFunction(() => window.__studio.ui.savedRev === window.__studio.ui.rev, null, {timeout: 10000}); const saved = JSON.stringify(await clip(1)); await p.reload(); await p.waitForFunction(() => window.__studio?.project.tracks[1].clips.length); check(JSON.stringify(await clip(1)) === saved, '重新打開還在'); await c.close();
+}
+const unzip = b => { const out = {}; for (let o = 0; b.readUInt32LE(o) === 0x04034b50;) { const n = b.readUInt32LE(o + 18), k = b.readUInt16LE(o + 26), at = o + 30 + k; out[b.subarray(o + 30, at).toString()] = b.subarray(at, at + n); o = at + n; } return out; };
+const wavF = b => { const ch = b.readUInt16LE(22), n = b.readUInt32LE(54) / 4, x = new Float32Array(n); for (let i = 0; i < n; ++i) x[i] = b.readFloatLE(58 + i * 4); return {code: b.readUInt16LE(20), bits: b.readUInt16LE(34), rate: b.readUInt32LE(24), ch, frames: n / ch, x}; };
+async function stems() {
+  for (const phone of [false, true]) {
+    const who = phone ? '手機' : '桌機', c = await browser.newContext(phone ? {viewport: {width: 390, height: 844}, isMobile: true, hasTouch: true, acceptDownloads: true} : {viewport: {width: 1280, height: 800}, acceptDownloads: true}), p = await open(c);
+    await p.evaluate(async w => { const s = window.__studio, f = n => new File([Uint8Array.from(atob(w), x => x.charCodeAt(0))], n); await s.importFiles([f('伴奏.wav')], 'backing'); await s.importFiles([f('主唱.wav')], s.project.tracks[1].id, 0); await s.ensureAudio(); s.doc.change('t', q => { q.name = '夜/雨'; q.tracks[1].clips[0].gain = 24; q.tracks[1].vol = 6; q.tracks[1].pan = -1; }); s.addTool(s.project.tracks[1].id, 'eq'); s.sync(); }, wavB64);
+    const want = async tap => {
+      if (phone) { await p.tap('[data-act=stems]'); await p.tap(`.taps label:has([value=${tap}])`); await p.screenshot({path: 'web-studio/dist/shots-stems-m.png'}); await p.tap('[data-act=stems-go]'); await p.waitForSelector('[data-act=download]', {timeout: 30000}); const [d] = await Promise.all([p.waitForEvent('download'), p.tap('[data-act=download]')]); await p.tap('[data-act=sheet-close]'); return d; }
+      if (!await p.isVisible('#exportDlg')) await p.click('#btnExport'); await p.click('#exportDlg .seg label:has([value=stems])'); await p.click(`.taps label:has([value=${tap}])`); await p.screenshot({path: 'web-studio/dist/shots-stems.png'}); const [d] = await Promise.all([p.waitForEvent('download', {timeout: 30000}), p.click('#exportGo')]); return d;
+    };
+    const got = {}; for (const tap of ['pre-fx', 'pre-fader', 'post-fader']) { const d = await want(tap), z = unzip(readFileSync(await d.path())); got[tap] = {name: d.suggestedFilename(), files: Object.keys(z), w: Object.values(z).map(wavF)}; }
+    const a = got['pre-fx'], f = got['pre-fader'], q = got['post-fader'];
+    check(a.name === '夜_雨_stems_pre-fx.zip' && a.files.join() === '01_伴奏_pre-fx.wav,02_人聲 1_pre-fx.wav', `${who}分軌：一個 ZIP，每軌一個檔`, `${a.name}：${a.files.join('、')}`);
+    check(Object.values(got).every(g => g.w.every(w => w.code === 3 && w.bits === 32 && w.rate === 48000 && w.frames === g.w[0].frames)) && a.w[1].ch === 1 && f.w[1].ch === 1 && q.w[1].ch === 2, `${who}分軌：32-bit 浮點、等長、聲道對`, Object.values(got).map(g => g.w.map(w => `${w.ch}ch ${w.frames}`).join()).join('｜'));
+    const top = w => { let m = 0; for (const v of w.x) m = Math.max(m, Math.abs(v)); return m; }, right = w => { let m = 0; for (let i = 1; i < w.x.length; i += 2) m = Math.max(m, Math.abs(w.x[i])); return m; };
+    check(top(a.w[1]) > 1.2 && right(q.w[1]) < 1e-6 && top(q.w[1]) > top(f.w[1]) * 1.9, `${who}分軌：超過 0 dBFS 沒被削掉，Post-Fader 才有音量和左右`, [a, f, q].map(g => top(g.w[1]).toFixed(2)).join('／'));
+    if (!phone) { check(/2 軌都封好了/.test(await p.textContent('#exportStatus')), '說明匯出了幾軌', await p.textContent('#exportStatus')); await p.click('#exportDlg .seg label:has([value=mix])'); check(await p.isVisible('#limiterRow') && !await p.isVisible('#expTaps') && /WAV/.test(await p.textContent('#exportGo')), '換回立體聲混音：恢復原本的畫面'); await p.click('#exportClose');
+      await p.evaluate(() => { const s = window.__studio; s.doc.change('m', q => { for (const t of q.tracks) t.mute = true; }); s.sync(); }); await p.click('#btnExport'); await p.click('#exportDlg .seg label:has([value=stems])'); check(/已靜音/.test(await p.textContent('#exportList')), '靜音的軌：列出來並說不匯出'); await p.click('#exportGo'); await p.waitForFunction(() => /沒有分軌可以匯出/.test(document.getElementById('exportStatus').textContent), null, {timeout: 8000}).then(() => check(true, '全部靜音：不給空的 ZIP'), () => check(false, '全部靜音：不給空的 ZIP')); }
+    else {
+      await p.tap('[data-act=stems]'); await p.selectOption('#mOne', {index: 2}); await p.screenshot({path: 'web-studio/dist/shots-stems-one.png'}); await p.tap('[data-act=stems-go]'); await p.waitForSelector('[data-act=download]', {timeout: 30000}); check(/32-bit/.test(await p.textContent('dialog .m-meta')), '手機：單軌寫明 32-bit'); const [one] = await Promise.all([p.waitForEvent('download'), p.tap('[data-act=download]')]), w = wavF(readFileSync(await one.path())); await p.tap('[data-act=sheet-close]');
+      check(one.suggestedFilename() === '夜_雨_人聲 1_post-fader.wav' && w.code === 3 && w.frames === q.w[1].frames && w.x.every((v, i) => v === q.w[1].x[i]), '手機：可以只匯出一軌，和 ZIP 裡的一樣', one.suggestedFilename());
+      const keep = await p.evaluate(() => { const s = window.__studio, k = JSON.stringify(s.project); for (const x of Object.values(s.project.sources)) x.frames = 48000 * 890; for (const t of s.project.tracks) for (const c of t.clips) c.length = 48000 * 890; return k; }); await p.tap('[data-act=stems]'); check(await p.evaluate(() => document.querySelector('#mOne option').disabled && document.querySelector('#mOne').value !== '') && /一軌一軌/.test(await p.textContent('#mBig')), '手機：整包太大時改成一軌一軌', await p.textContent('#mOne option')); await p.screenshot({path: 'web-studio/dist/shots-stems-big.png'}); await p.tap('[data-act=sheet-close]'); await p.evaluate(k => Object.assign(window.__studio.project, JSON.parse(k)), keep);
+      await p.evaluate(() => { const s = window.__studio; s.doc.change('m', q => { q.tracks[1].clips[0].mute = true; }); s.mob.paint(); }); await p.waitForSelector('.m-odd'); await p.tap('[data-act=clips-on]'); await p.waitForTimeout(100); check(await p.evaluate(() => !window.__studio.project.tracks[1].clips[0].mute) && !await p.isVisible('.m-odd'), '手機：看得到有片段被靜音，按一下恢復'); }
+    await c.close();
+  }
+}
 const pick = process.argv.slice(2);
-try { await Promise.all([rack, help, language, calm, effects, local, loading, devices].filter(f => !pick.length || pick.includes(f.name)).map(f => f().catch(e => check(false, `${f.name} 中斷`, String(e.message).slice(0, 400))))); }
+try { await Promise.all([rack, help, language, calm, effects, local, loading, devices, clips, stems].filter(f => !pick.length || pick.includes(f.name)).map(f => f().catch(e => check(false, `${f.name} 中斷`, String(e.message).slice(0, 1500))))); }
 finally { await browser.close(); site.close(); }
 const bye = setTimeout(() => process.exit(process.exitCode), 3000); bye.unref();
 check(!errors.length, '沒有程式錯誤', errors.join(' | ').slice(0, 300));

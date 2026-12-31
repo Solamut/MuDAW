@@ -12,6 +12,8 @@
 
 - **錄音**：1 軌伴奏加最多 4 軌人聲，錄到一半當機也能救回。
 - **修聲音**：每軌十款工具，包含降噪，也可以一鍵調聲。工具用到才下載。
+- **片段控制**：滑過聲音片段，左上角可以調進效果器之前的增益，也可以只靜音或只聽這一段。
+- **匯出**：立體聲 WAV，或每軌一個檔的分軌（Pre-FX、Pre-Fader、Post-Fader）。
 - **手機**：有自己的版面，可以錄音、匯入、一鍵調聲、對拍和匯出。多軌剪輯建議用電腦。
 - **裝置**：在設定選麥克風和播放裝置。Safari 和 Firefox 不能選播放裝置，會用系統預設的。
 - **語言**：繁體中文和英文，自動偵測，也可以在設定更改。
@@ -152,6 +154,22 @@ Pop-Location
 素材和字型的授權在 [CREDITS.txt](CREDITS.txt)。
 
 </details>
+
+## 用到的開源程式
+
+這個專案不是 Audacity 的修改版，但**去口水音（Click Zapper）改寫自 Audacity**。其他改寫自別人的部分：
+
+| 哪裡用到 | 來源 | 授權 |
+|---|---|---|
+| 去口水音（Click Zapper） | [Audacity 3.7.9](https://github.com/audacity/audacity/blob/Audacity-3.7.9/libraries/lib-builtin-effects/ClickRemovalBase.cpp) 的 `ClickRemovalBase.cpp`，Craig DeForest | GPL-2.0-or-later，採 GPLv3 |
+| 等化（Tone Barber） | [ZLEqualizer 1.4.2](https://github.com/ZL-Audio/ZLEqualizer)，zsliu98 | AGPLv3 |
+| 去回音（Room Shaver） | [NARA-WPE 0.0.11](https://github.com/fgnt/nara_wpe)，Paderborn University | MIT |
+| 空間感（Space Inflater） | [CloudSeedCore](https://github.com/GhostNoteAudio/CloudSeedCore)，Ghost Note Audio | MIT |
+| 限幅（Loudness Bouncer） | [libebur128 1.2.6](https://github.com/jiixyj/libebur128)，Jan Kokemüller | MIT |
+| 桌面版 Cover Cooker 的時間軸與混音 | [Xirius 1.1.0-beta.52](https://github.com/tekalu1/xirius) | MIT |
+| Pitch Rescuer 的音高工具 | [OpenTune 1.7.7](https://github.com/YuFeng926/OpenTune)、[WORLD](https://github.com/mmorise/World) | AGPLv3、BSD |
+
+前五項同時用在網頁錄音室和外掛。片段的音量旋鈕、靜音和獨奏參考了 REAPER 的操作方式（細節不完全相同），沒有使用 REAPER 的程式碼。每一項改了什麼，寫在[來源與授權](studio/release/Credits.md)和[網頁錄音室的聲明](studio/web-studio/NOTICE.txt)。
 
 ## 授權
 

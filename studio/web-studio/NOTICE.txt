@@ -30,6 +30,11 @@
   Noise reduction (hush) is original work in this fork, based on published papers only (Ephraim &
     Malah 1984, 1985; Martin 2001). No code from the papers' authors is included.
 
+操作設計 / Interaction design
+  片段的音量旋鈕、靜音與獨奏參考 REAPER 的操作方式，細節不完全相同，沒有使用 REAPER 的程式碼或圖像。
+  The clip volume knob, mute and solo are inspired by REAPER; the details differ. No REAPER code or artwork is used.
+  REAPER is a trademark of Cockos Incorporated, which does not endorse this site.
+
 編譯工具帶入的執行環境 / Runtime linked by the compiler
   Emscripten 7.0.5, MIT or University of Illinois/NCSA, https://github.com/emscripten-core/emscripten
   musl libc, MIT, https://musl.libc.org

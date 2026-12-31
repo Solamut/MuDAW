@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// 專案檔格式 v1（說明見 FORMAT.md）。這裡只有純資料與檢查，不碰瀏覽器，桌機版可以原封不動沿用。
+// 專案檔格式 v1（見 FORMAT.md）。純資料與檢查，不碰瀏覽器。
 import {TOOLS, ORDER, defaults, PRESETS} from './tools.mjs';
 
 export const FORMAT = 'scissorsound-studio-project', VERSION = 1, RATE = 48000, MAX_VOCALS = 4;
@@ -25,14 +25,15 @@ export function vocalTrack(n) {
   return {id: newId('v'), kind: 'vocal', name: '', color, wave, vol: 0, pan: 0, mute: false, solo: false, arm: n === 0, bypassAll: false, preset: null, open: null, chain: [], clips: []};
 }
 export const slot = (id, on = true, set = {}) => ({id, on, values: {...defaults(id), ...set}});
-// 一鍵情境換成這軌的鏈：只放情境用到的工具，順序照預設排法，數值沿用 tools.mjs（和 /try/ 完全一樣）。
+// 只放情境用到的工具，順序照預設排法，數值沿用 tools.mjs。
 export const presetChain = name => ORDER.filter(id => PRESETS[name].on.includes(id)).map(id => slot(id, true, PRESETS[name].set[id]));
 
 const fail = why => { throw new Error(`專案檔損壞：${why}`); };
 const num = (v, what, lo = -Infinity, hi = Infinity) => { if (typeof v !== 'number' || !Number.isFinite(v) || v < lo || v > hi) fail(what); };
 const int = (v, what, lo = 0, hi = MAX_FRAMES) => { if (!Number.isInteger(v) || v < lo || v > hi) fail(what); };
-// 專案檔可能是別人給的：編號和顏色會進到畫面，只收固定格式；長度設上限，免得時間軸算到當掉。
-// 每軌都是從 0 開始的一整條，15 分鐘立體聲就要 346 MB。
+// 專案檔可能是別人給的：編號和顏色會進到畫面，只收固定格式；長度設上限，免得算到當掉。
+// 每軌 15 分鐘立體聲就要 346 MB。
+export const GAIN_MIN = -60, GAIN_MAX = 24; // 片段增益（dB）
 export const MAX_END = 15 * 60 * RATE, MAX_FRAMES = 20 * 60 * RATE;
 const code = (v, what) => { if (typeof v !== 'string' || !/^[\w-]{1,64}$/.test(v)) fail(what); };
 const color = (v, what) => { if (typeof v !== 'string' || !/^#[0-9a-f]{6}$/i.test(v)) fail(what); };
@@ -40,7 +41,7 @@ const words = (v, what) => { if (v !== undefined && (typeof v !== 'string' || v.
 
 const flag = (v, what) => { if (typeof v !== 'boolean') fail(what); };
 
-// 讀進來的專案一律先過這關：格式不對、數字壞掉、片段指到不存在的音檔，都當作損壞，不硬開。
+// 讀進來的專案一律先檢查，不對就當作損壞。
 export function check(p) {
   if (!p || typeof p !== 'object') fail('不是物件');
   if (p.format !== FORMAT) fail('格式名稱不對');
@@ -85,6 +86,8 @@ export function check(p) {
       const s = p.sources[c.source];
       if (!s) fail(`片段指到不存在的音檔 ${c.source}`);
       int(c.at, '片段位置'); int(c.offset, '片段起點'); int(c.length, '片段長度', 1);
+      if (c.gain !== undefined) num(c.gain, '片段增益', GAIN_MIN, GAIN_MAX);
+      for (const k of ['mute', 'solo']) if (c[k] !== undefined) flag(c[k], `片段 ${k}`);
       if (c.offset + c.length > s.frames) fail('片段超出音檔');
       if (c.at + c.length > MAX_END) throw Object.assign(new Error('超過 15 分鐘'), {code: 'long'});
     }
@@ -92,18 +95,23 @@ export function check(p) {
   return p;
 }
 
-// 是我們的格式、但比這一版新（版本號較大，或音軌比這版允許的多）：不是壞掉，只是這版不該碰。
+// 比這一版新的格式不是壞掉，只是不該碰。
 export function isNewer(json) {
   const p = typeof json === 'string' ? JSON.parse(json) : json;
   return p?.format === FORMAT && (p.version > VERSION || (Array.isArray(p.tracks) && p.tracks.filter(t => t?.kind === 'vocal').length > MAX_VOCALS));
 }
-// 舊版或手改過的檔案，先補齊預設值再檢查。目前只有 v1，留著這個入口給之後的版本。
+// 先補齊預設值再檢查。目前只有 v1。
 export function migrate(json) {
   const p = typeof json === 'string' ? JSON.parse(json) : json;
   if (p?.format === FORMAT && p.version === VERSION) return check(p);
   fail(`不認得的格式 ${p?.format} v${p?.version}`);
 }
 
+// 片段獨奏：範圍是整個專案，蓋過片段靜音；軌道的靜音與獨奏另外算。
+export const soloing = p => p.tracks.some(t => t.clips.some(c => c.solo));
+export const clipHeard = (c, solo) => solo ? !!c.solo : !c.mute;
+// 只留出聲的片段；被拿開的底下那段會露出來。
+export function heard(t, p) { const solo = soloing(p); return {...t, clips: t.clips.filter(c => clipHeard(c, solo))}; }
 export const usedSources = p => new Set(p.tracks.flatMap(t => t.clips.map(c => c.source)));
 export const clipEnd = c => c.at + c.length;
 export const projectFrames = p => Math.max(0, ...p.tracks.flatMap(t => t.clips.map(clipEnd)));

@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// 錄音室畫面。所有聲卡、麥克風、檔案、儲存都透過 platform（見 PLATFORM.md），這裡不直接呼叫瀏覽器的那些 API。
+// 錄音室畫面。聲卡、麥克風、檔案、儲存都透過 platform（見 PLATFORM.md）。
 import {STUDIO, TOOLTEXT, SITE, fill} from './strings.mjs';
 import {privacyHtml} from './privacy.mjs';
 import {LANGS} from '../../../web/app/lang.mjs';
 import {LANG_ORDER, pickLang} from '../core/lang.mjs';
 import {TOOLS, ORDER} from '../core/tools.mjs';
-import {emptyProject, track, projectFrames, usedSources, newId, findClip, MAX_VOCALS, MAX_END} from '../core/project.mjs';
+import {emptyProject, track, projectFrames, usedSources, newId, findClip, soloing, clipHeard, GAIN_MIN, GAIN_MAX, MAX_VOCALS, MAX_END} from '../core/project.mjs';
 import * as E from '../core/edit.mjs';
 import {Doc} from '../core/doc.mjs';
 import {Engine} from '../core/engine.mjs';
@@ -13,7 +13,9 @@ import {DraftStore, MemoryKV, TakeJournal, joinChunks} from '../core/draft.mjs';
 import {packBundle, readBundle} from '../core/bundle.mjs';
 import {peaks, PEAK_HOP, snap, beatFrames} from '../core/timeline.mjs';
 import {probe, detect, placeTake} from '../core/latency.mjs';
-import {wav24, wav24Writer} from '../core/wav.mjs';
+import {wav24, wav24Writer, floatHead, floatBody} from '../core/wav.mjs';
+import {TAPS, stemTracks, stemBytes, exportStems} from '../core/stems.mjs';
+import {zip, crc32} from '../core/zip.mjs';
 import {EqProbe} from '../core/probe.mjs';
 import {createToolRack} from './toolrack.mjs';
 import {GRAPHS} from './graphs.mjs';
@@ -35,7 +37,7 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
   let S = STUDIO[lang], L = texts(lang);
   const RATE = 48000;
 
-  // 隱私說明、授權、原始碼：手機頁與「別的分頁已開啟」頁也要看得到。
+  // 手機頁與「別的分頁已開啟」頁也要看得到。
   const paintText = () => document.querySelectorAll('[data-t]').forEach(el => { el.textContent = S[el.dataset.t]; });
   document.documentElement.lang = lang === 'zh-TW' ? 'zh-Hant-TW' : lang;
   document.querySelectorAll('[data-icon]').forEach(el => { el.insertAdjacentHTML('afterbegin', icon(el.dataset.icon)); });
@@ -46,10 +48,10 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
   $('privacyClose').onclick = () => $('privacyDlg').close();
   $('legalClose').onclick = () => $('legalDlg').close();
 
-  // 手機：同一套引擎、草稿、錄音與匯出，換成直式的畫面（mobile.mjs）。mob 有值時，桌機的畫面一律不畫。
+  // mob 有值時是手機版（mobile.mjs），桌機的畫面一律不畫。
   const phone = isPhone();
   let mob = null;
-  // 同一時間只准一個分頁編輯，不然兩邊會互相蓋掉草稿。要在讀草稿之前拿到；等到之後重新載入，不沿用舊內容。
+  // 只准一個分頁編輯。要在讀草稿之前拿到鎖；等到之後重新載入。
   const mineOnly = await platform.storage.lock();
   if (mineOnly === false) {
     $('notice').hidden = false;
@@ -65,11 +67,11 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
     meters: {tracks: {}, L: 0, R: 0, acted: 0}, processing: false, focus: null, curve: null, curveKey: ''};
   const sourcePeaks = new Map();
 
-  // 混音器那邊：聲卡還沒開（要等使用者按一下）就先留著，開了再一起送。
+  // 聲卡要等使用者按一下才開，先留著，開了再一起送。
   const patches = new Map();
   let audioOn = false;
-  // 成品交給混音器保管（owns）：聲卡開了就整塊搬過去、不留第二份；還沒開之前先放在這裡。
-  // held：每軌混音器手上有哪些版本（和混音器同樣的保留規則），引擎靠它判斷復原能不能直接切換。
+  // owns：成品交給混音器保管，聲卡還沒開之前先放這裡。
+  // held：混音器手上有哪些版本，保留規則和它一樣。
   const held = new Map(), current = new Map();
   const buffers = data => [...new Set(data.map(x => x.buffer))];
   let exportSerial = 0;
@@ -84,57 +86,58 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
       if (audioOn) platform.audio.toMixer({type: 'audio', id, key, keep, data}, buffers(data));
     },
     show(id, key) { patches.delete(id); current.set(id, key); if (audioOn) platform.audio.toMixer({type: 'show', id, key}); },
-    setPatch(id, patch) { patches.set(id, patch); if (audioOn) platform.audio.toMixer({type: 'patch', id, patch}); },
+    setPatch(id, patch) { patches.set(id, patch); if (audioOn) platform.audio.toMixer({type: 'patch', id, patch}); sendParams(); },
     remove(id) { held.delete(id); current.delete(id); patches.delete(id); if (audioOn) platform.audio.toMixer({type: 'remove', id}); },
-    // 聲卡第一次開：把手上的版本全部搬過去（舊的先、目前這版最後）。
+    // 舊版先送，目前這版最後。
     flush() {
       for (const [id, list] of held) {
         for (const v of [...list].reverse()) if (v.data) { platform.audio.toMixer({type: 'audio', id, key: v.key, keep: v.keep, data: v.data}, buffers(v.data)); v.data = null; }
         platform.audio.toMixer({type: 'show', id, key: current.get(id)});
       }
     },
-    async exportMix({tracks, limiter, frames, chunk, progress, stale, onChunk}) {
+    async exportMix({tracks, limiter, frames, keys, chunk, progress, stale, onChunk}) {
       if (!await ensureAudio()) throw new Error('audio');
       const serial = ++exportSerial, L = onChunk ? null : new Float32Array(frames), R = onChunk ? null : new Float32Array(frames);
       let lim = null;
-      for (let from = 0; from < frames; from += chunk) {
+      try { for (let from = 0; from < frames; from += chunk) {
         const n = Math.min(chunk, frames - from);
-        // 聲卡被系統停掉或處理器壞了就不會有回音：等 15 秒沒收到就當失敗，不能讓畫面一直卡著。
+        // 聲卡停掉就不會有回音：等 15 秒當失敗，不能一直卡著。
         const m = await new Promise((resolve, reject) => {
           const end = (f, v) => { clearTimeout(timer); clearInterval(watch); off(); f(v); };
           const timer = setTimeout(() => end(reject, new Error('mixer')), 15000);
           const watch = setInterval(() => { if (stale()) end(resolve, null); }, 100);
           const off = platform.audio.onMixer(x => { if (x.type === 'export-chunk' && x.serial === serial && x.from === from) end(resolve, x); });
-          platform.audio.toMixer({type: 'export', serial, from, n, last: from + n >= frames, limiter, tracks: tracks.map(({id, vol, pan, mute, solo}) => ({id, vol, pan, mute, solo}))});
+          platform.audio.toMixer({type: 'export', serial, from, n, last: from + n >= frames, keys, limiter, tracks: tracks.map(({id, vol, pan, mute, solo}) => ({id, vol, pan, mute, solo}))});
         });
         if (!m) return null;
+        if (m.moved) return {moved: true};
         if (onChunk) onChunk(m.L, m.R, from); else { L.set(m.L, from); R.set(m.R, from); }
         lim = m.limiter;
         progress((from + n) / frames);
         if (stale()) return null;
-      }
+      } } finally { platform.audio.toMixer({type: 'export-end', serial}); }
       return {L, R, limiter: lim};
     },
-    // 測試用：從混音器拿目前這版的複本。
+    // 測試用
     fetch(id) { if (!audioOn) { const v = held.get(id)?.find(x => x.key === current.get(id)); return Promise.resolve(v?.data?.map(x => x.slice()) ?? null); } return new Promise(resolve => { const serial = ++exportSerial; const off = platform.audio.onMixer(x => { if (x.type === 'got' && x.serial === serial) { off(); resolve(x.data); } }); platform.audio.toMixer({type: 'get', id, serial}); }); }
   };
-  const engine = new Engine({rate: RATE, renderer: platform.renderer, sink, parallel: platform.renderer.parallel ?? 2, onState: (id, st) => { ui.busy[id] = st; paintBusy(id); if (st.code === 'fx') fxLost(); else if (st.error) toast(`${S.renderFail} ${st.error}`, 9000); paintStorage(); }});
-  // 效果器沒下載到：警告會一直留著（附重試鈕），每 15 秒和網路恢復時自動再試。這不是當機，不算進開啟失敗的次數。
+  const engine = new Engine({rate: RATE, renderer: platform.renderer, sink, parallel: platform.renderer.parallel ?? 2, onState: (id, st) => { ui.busy[id] = st; paintBusy(id); if (!st.busy) sendParams(); if (st.code === 'fx') fxLost(); else if (st.error) toast(`${S.renderFail} ${st.error}`, 9000); paintStorage(); }});
+  // 效果器沒下載到：每 15 秒和網路恢復時自動再試。不算當機。
   const fxDown = () => P().tracks.filter(t => ui.busy[t.id]?.code === 'fx' && !ui.busy[t.id].busy);
   let fxTimer = 0;
   function fxLost() {
     clearTimeout(fxTimer); fxTimer = setTimeout(() => { if (fxDown().length) sync(); }, 15000);
     if (ui.booting) { ui.booting = false; store.kv.del('boot').catch(() => {}); }
   }
-  // 下載效果器時的進度條。太快的話也至少停半秒，才看得出剛剛在做什麼。
+  // 下載進度條至少顯示半秒，才看得清楚。
   let loadOff = 0, loading = {done: 0, total: 0};
   const loadText = ({done, total}) => total > 1 ? fill(S.fxLoadingMany, done, total) : S.fxLoading;
-  // 匯出視窗開著時，進度條要在視窗裡才看得到。手機的匯出紙條有自己的進度條（onLoad）。
+  // 匯出視窗開著時，要放在視窗裡才看得到。手機有自己的（onLoad）。
   const placeLoad = () => { const el = $('fxLoad'); if (mob) document.body.append(el); else if (ui.exporting) $('exportStatus').closest('.seal-row').after(el); else $('bypassNote').before(el); };
   platform.renderer.onLoading?.(now => {
     const {done, total} = now, el = $('fxLoad');
     loading = now;
-    // 還在下載就重新整理不是當機：下載中先不算這次，下載完開始處理才算。
+    // 還在下載就重新整理，不算當機。
     if (ui.booting) store.kv.put('boot', total ? ui.bootTry - 1 : ui.bootTry).catch(() => {});
     if (total) ui.exporting?.onLoad?.(loadText(now), done / total);
     clearTimeout(loadOff);
@@ -148,14 +151,13 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
   });
   platform.renderer.onOnline?.(() => { if (fxDown().length) sync(); });
 
-  // 草稿
-  // 手機的復原只留 12 步：每一步用到的錄音都要留在記憶體裡。播放時也不放節拍器，錄音的預備拍還是有。
+  // 手機的復原只留 12 步，因為錄音都要留在記憶體裡。播放時也不放節拍器。
   const undo = phone ? 12 : 200, blank = () => ({...emptyProject(''), ...(phone ? {metronome: false} : {})});
   let store, doc;
   try { store = new DraftStore(await platform.storage.open()); } catch { ui.storage = 'off'; store = new DraftStore(new MemoryKV()); }
   const loaded = await store.load();
   let notice = '';
-  // 讀不懂的草稿還在原處：這次不存檔，免得蓋掉它。搬得走（kept）才照常使用。
+  // 讀不懂的草稿搬不走，這次就不存檔，免得蓋掉它。
   if (loaded.error === 'newer') ui.storage = 'newer';
   else if (loaded.error === 'read') ui.storage = 'read';
   else if (loaded.error) { if (loaded.kept) notice = S.draftBroken; else ui.storage = 'read'; }
@@ -170,15 +172,14 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
   if (ui.storage === 'ok') platform.storage.persist().then(v => { persisted = v; });
   const P = () => doc.project;
   ui.sel = P().tracks.find(t => t.kind === 'vocal')?.id ?? 'backing';
-  // 調聲台收合是畫面偏好，不進專案：不影響復原、存檔與備份狀態。讀不到就當收合。
+  // 收合是畫面偏好，不進專案。
   ui.rackOpen = await store.kv.get('rack').catch(() => null) === 'open';
 
-  // 工具鏈元件
   const rackText = () => ({tools: L.tools, eqTypes: L.eqTypes, roots: L.roots, scales: L.scales, ui: S});
   let rack = phone ? null : createToolRack($('toolRack'), {defs: TOOLS, text: rackText(), art, graphs: GRAPHS, onAction: rackAction});
-  // EQ 曲線要用真的核心量，打開 EQ 面板才下載。沒拿到就先不畫曲線，過一會再試。
+  // EQ 曲線要用真的核心量，打開面板才下載。
   let eqProbe = null, eqAsked = 0;
-  // 曲線算得出來了：只補那條線，不重建面板（可能正拖著滑桿）。
+  // 只補曲線，不重建面板（可能正拖著滑桿）。
   function showCurve() {
     const eq = sel().chain.find(s => s.id === 'eq');
     if (mob || !eq || rack?.view?.open !== 'eq') return;
@@ -192,16 +193,19 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
   }
 
   // ===== 存檔與重剪排程 =====
+  let turn = null; // 正在轉的增益旋鈕
   let saveTimer = 0, syncTimer = 0;
   function changed() {
     clearTimeout(syncTimer); syncTimer = setTimeout(sync, 120);
-    // 停手 0.7 秒就存；一直改個不停，最多 5 秒也要存一次。
+    // 停手 0.7 秒就存，最多 5 秒存一次。
     if (ui.rev === ui.savedRev) ui.dirtyAt = Date.now();
     ++ui.rev;
+    // 復原或刪除也可能讓片段不出聲：不等重剪，先蓋掉
+    if (P().tracks.some(t => engine.gates(t, P()).length)) sendParams();
     clearTimeout(saveTimer); saveTimer = setTimeout(save, Math.max(0, Math.min(700, ui.dirtyAt + 5000 - Date.now())));
     paintUndo(); paintSave();
   }
-  // 正在編輯的軌與播放頭附近（或循環的片段）：這段先算出來給你聽。
+  // 先算正在編輯的軌與播放頭附近（或循環的片段）。
   function focus() {
     const lr = loopRange();
     const from = ui.loop && lr ? lr[0] : Math.max(0, Math.round(ui.pos - .5 * RATE));
@@ -209,13 +213,13 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
     engine.setFocus({track: ui.sel, from, to});
   }
   function sync() {
-    if (ui.held) return; // 上次打開時當掉：先讓使用者下載備份，再開始算
+    if (ui.held) return; // 上次打開時當掉：先讓使用者下載備份
     engine.dropUnused(doc.referenced());
     focus();
     engine.sync(P()).then(() => { if (ui.booting && !engine.busy) { ui.booting = false; store.kv.del('boot').catch(() => {}); } }, () => {}); // 失敗由 onState 告知
     sendParams();
   }
-  // 錄音日誌要等「音檔和引用它的專案都存好」才能刪；存檔失敗就一直留著。
+  // 音檔和引用它的專案都存好，才能刪錄音日誌。
   const journals = new Map();
   const canSave = () => ui.storage === 'ok' || ui.storage === 'full' || ui.storage === 'write';
   async function save() {
@@ -237,7 +241,7 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
     } finally { ui.saving = false; paintStorage(); paintSave(); }
   }
   const hasSound = () => P().tracks.some(t => t.clips.length);
-  // 關掉分頁會掉東西：正在錄、改動還沒存、或根本存不了而且還沒下載備份。
+  // 關掉分頁會掉東西：正在錄、還沒存、或存不了又沒下載備份。
   const atRisk = () => !ui.wiping && !!(ui.rec || (hasSound() && ui.rev !== ui.savedRev && ui.rev !== ui.backedRev));
   addEventListener('beforeunload', e => { if (atRisk()) { e.preventDefault(); e.returnValue = ''; } });
   const settle = () => { ui.rec?.journal?.flush(); if (ui.rev !== ui.savedRev) save(); };
@@ -251,11 +255,12 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
   }
   function paintSave() {
     if (mob) return mob.paint();
-    // 平常只有圖示；沒存成功時一定把字寫出來。小圓點：還沒下載備份。
+    // 沒存成功時一定寫出文字。小圓點：還沒下載備份。
     const el = $('saveChip'), {text, data} = saveText();
     $('saveTxt').textContent = text; el.setAttribute('aria-label', `${S.dataBtn}：${text}`); Object.assign(el.dataset, data);
   }
   function change(label, fn, merge) {
+    if (turn && merge !== turn.key) endTurn(); // 例如轉到一半，匯入剛好完成
     try { const ok = doc.change(label, fn, merge); return ok; } catch (e) { toast(e?.code === 'long' ? S.tooFar : String(e?.message ?? e), 7000); return false; }
   }
 
@@ -273,7 +278,7 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
   }
 
   // ===== 設定 =====
-  // 沒選過就跟著瀏覽器；選了就記住（platform.language 存在 localStorage），下次照舊。存不了時這次仍然會換。
+  // 選了就記住；存不了時這次仍然會換。
   let choice = platform.language.saved() ?? 'auto';
   function paintSettings() { for (const r of document.querySelectorAll('[name=lang]')) r.checked = r.value === choice; }
   function setLang(v) {
@@ -285,7 +290,7 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
   document.querySelectorAll('[name=lang]').forEach(r => { r.onchange = () => setLang(r.value); });
   $('btnSettings').onclick = () => { paintSettings(); $('devNote').textContent = ''; paintDevices(); $('settingsDlg').showModal(); };
 
-  // 麥克風與播放裝置。錄音中不能換；瀏覽器要先給過麥克風權限才肯列出裝置。
+  // 錄音中不能換；給過麥克風權限才列得出裝置。
   async function paintDevices(list = null) {
     const d = list ?? await platform.audio.devices(), off = busyRec() || !!ui.calib;
     for (const [id, kind, items] of [['devIn', 'in', d.inputs], ['devOut', 'out', d.outputs]]) {
@@ -303,9 +308,9 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
     if (r.late) return;
     $('devNote').textContent = r.used !== true ? outText(r.used, S.outFail) : `${S.devChanged}${r.saved ? '' : ` ${S.langUnsaved}`}`;
   };
-  // 列裝置、錄音、量測共用麥克風，一次只能一個；關掉設定就放棄列裝置。
+  // 列裝置、錄音、量測共用麥克風，一次只能一個。
   $('devAsk').onclick = async () => { if (busyRec() || ui.calib || ui.listing) return; const mine = ui.listing = {}; $('devAsk').disabled = true; try { await paintDevices(await platform.audio.askDevices()); $('devIn').focus(); } catch (e) { if (e.code !== 'cancelled') $('devNote').textContent = S[e.code] ?? S.nomic; } finally { if (ui.listing === mine) ui.listing = null; $('devAsk').disabled = false; } };
-  // 關視窗的當下就取消正在用麥克風的事。close 事件會晚一步，那時視窗可能又打開了，只當備援。
+  // 關視窗的當下就取消。close 事件晚一步，那時視窗可能又打開了，只當備援。
   function onShut(id, close, busy) {
     const d = $(id), cancel = () => { if (busy()) releaseMic(); };
     $(close).onclick = () => { d.close(); cancel(); };
@@ -321,7 +326,6 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
   const trackName = t => t.name || (t.kind === 'backing' ? S.backingName : fill(S.vocalName, vocals().indexOf(t) + 1));
   const trackTag = t => t.kind === 'backing' ? S.backing : vocals().indexOf(t) === 0 ? S.lead : S.harmony;
   const busyRec = () => !!(ui.rec || ui.arming);
-  // 錄音中不能動會讓錄音沒地方放的東西。
   const locked = () => { if (busyRec()) { toast(S.recLocked); return true; } return false; };
   const sel = () => track(P(), ui.sel) ?? P().tracks[0];
 
@@ -347,7 +351,7 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
     $('btnPlay').setAttribute('aria-pressed', ui.playing && !ui.rec);
     const going = ui.playing && !ui.rec;
     $('btnPlay').innerHTML = icon(going ? 'pause' : 'play'); $('btnPlay').setAttribute('aria-label', going ? S.pause : S.play);
-    // 準備中和預備拍一定要有字；開始錄之後用停止方塊、整顆變紅和軌上的紅框表示。
+    // 準備中和預備拍一定要有字；錄音中用停止方塊和紅框表示。
     const wait = ui.arming ? S.recArming : ui.rec?.counting ? S.recCountIn : '';
     $('btnRec').setAttribute('aria-pressed', !!ui.rec); $('btnRec').setAttribute('aria-label', ui.rec ? S.stopRec : S.rec);
     $('btnRec').innerHTML = icon(ui.rec ? 'stop' : 'rec'); $('recTxt').textContent = wait; $('recTxt').hidden = !wait;
@@ -357,7 +361,7 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
     paintUndo();
     $('btnLoop').setAttribute('aria-pressed', ui.loop);
   }
-  // 錄音警告和存檔警告可能同時發生，兩個都要看得到。ui.alert 存的是文字代號，換語言時跟著換。
+  // 錄音警告和存檔警告都要看得到。ui.alert 存文字代號，換語言時才跟著換。
   const alerts = () => [ui.alert && S[ui.alert], {off: S.storageOff, full: S.storageFull, write: S.storageWrite, newer: S.storageNewer, read: S.storageRead}[ui.storage], ...fxDown().map(t => fill(engine.current.has(t.id) ? S.fxFail : S.fxNone, trackName(t)))].filter(Boolean);
   function paintStorage() {
     if (mob) return mob.paint();
@@ -398,7 +402,7 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
     for (const t of p.tracks) paintBusy(t.id);
     if (back) document.querySelector(`.th-row[data-track="${back[0]}"] [data-act="${back[1]}"]`)?.focus();
   }
-  // 重剪狀態的文字：排隊中／預覽（只有播放頭附近是新的）／重剪中。聽到的不是最終版時一定看得到。
+  // 聽到的不是最終版時，一定要看得到狀態。
   const busyText = st => st?.queued ? S.queued : st?.preview ? fill(S.busyPreview, Math.round((st.progress ?? 0) * 100)) : fill(S.busy, Math.round((st?.progress ?? 0) * 100));
   function paintBusy(id) {
     if (mob) return mob.paint();
@@ -439,20 +443,23 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
 
   function paintLanes() {
     if (mob) return mob.paint();
-    const p = P(), anySolo = p.tracks.some(t => t.solo && !t.mute), empty = !p.tracks.some(t => t.clips.length);
+    const p = P(), anySolo = p.tracks.some(t => t.solo && !t.mute), lone = soloing(p), empty = !p.tracks.some(t => t.clips.length);
+    // 所有片段共用一個 Tab 停點；重畫後還原焦點
+    const stop = (findClip(p, ui.clip) ?? {clip: p.tracks.flatMap(t => t.clips)[0]}).clip?.id, had = document.activeElement?.closest?.('#lanes .clip')?.dataset.clip;
     $('lanes').innerHTML = p.tracks.map(t => {
       const silent = t.mute || (anySolo && !t.solo);
-      let inner = t.clips.map(c => `<div class="clip${c.id === ui.clip ? ' sel' : ''}" data-clip="${c.id}" data-help="clip" style="left:${px(c.at)}px;width:${Math.max(2, px(c.length))}px;--c-bg:${t.color}">
-          <div class="clip-hdr"><span>${p.sources[c.source]?.missing ? `<b class="clip-lost">${esc(S.clipLost)}</b> ` : ''}${esc(c.name || p.sources[c.source]?.name || '')}</span></div><canvas></canvas><i class="edge l"></i><i class="edge r"></i></div>`).join('');
+      let inner = t.clips.map(c => `<div class="clip${c.id === ui.clip ? ' sel' : ''}${clipHeard(c, lone) ? '' : ' off'}" data-clip="${c.id}" tabindex="${c.id === stop ? 0 : -1}" role="button" aria-pressed="${c.id === ui.clip}" aria-label="${esc(fill(S.clipBar, c.name || p.sources[c.source]?.name || ''))}" data-help="clip" style="left:${px(c.at)}px;width:${Math.max(2, px(c.length))}px;--c-bg:${t.color}">
+          <div class="clip-hdr">${c.mute ? '<em class="clip-tag m">M</em>' : ''}${c.solo ? '<em class="clip-tag s">S</em>' : ''}${c.gain ? `<em class="clip-tag">${fmtDb(c.gain)}</em>` : ''}<span>${p.sources[c.source]?.missing ? `<b class="clip-lost">${esc(S.clipLost)}</b> ` : ''}${esc(c.name || p.sources[c.source]?.name || '')}</span></div><canvas></canvas><i class="edge l"></i><i class="edge r"></i></div>`).join('');
       const drop = (ic, title, acts) => `<div class="drop-zone">${icon(ic)}<b>${esc(title)}</b>${acts}</div>`, pick = (act, ic, text) => `<button type="button" class="t-btn" data-act="${act}">${ic ? icon(ic) : ''}${esc(text)}</button>`;
       if (empty && t.kind === 'backing') inner = drop('note', S.dropBacking, pick('pick-backing', '', S.pickBacking));
       else if (empty && t.id === vocals()[0]?.id) inner = drop('mic', S.dropVocal, pick('rec', 'rec', S.startRec) + pick('pick-vocal', '', S.importVocal));
       return `<div class="lane${t.id === ui.sel ? ' selected' : ''}${silent ? ' muted' : ''}" data-track="${t.id}" data-help="lane">${inner}</div>`;
     }).join('');
-    paintPlayhead();
+    if (had) document.querySelector(`.clip[data-clip="${findClip(p, had) ? had : stop}"]`)?.focus({preventScroll: true});
+    paintPlayhead(); placeBar();
     requestAnimationFrame(drawWaves);
   }
-  // 只畫看得到的那一段，放大到很大也不會超過畫布上限。
+  // 只畫看得到的那一段，才不會超過畫布上限。
   function drawWaves() {
     const wrap = $('lanesWrap'), left = wrap.scrollLeft, right = left + wrap.clientWidth;
     for (const el of document.querySelectorAll('.clip')) {
@@ -470,12 +477,12 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
       const pk = sourcePeaks.get(f.clip.source);
       if (!pk) continue;
       g.fillStyle = f.track.wave;
-      const per = RATE / ui.zoom; // 每個像素幾個樣本
+      const per = RATE / ui.zoom, up = 10 ** ((f.clip.gain ?? 0) / 20); // 每個像素幾個樣本
       for (let x = 0; x < b - a; ++x) {
         const s0 = f.clip.offset + (a + x) * per, s1 = s0 + per;
         let lo = 0, hi = 0;
         for (let k = Math.floor(s0 / PEAK_HOP); k <= Math.floor(s1 / PEAK_HOP) && k < pk.lo.length; ++k) { if (pk.lo[k] < lo) lo = pk.lo[k]; if (pk.hi[k] > hi) hi = pk.hi[k]; }
-        const y0 = h / 2 - hi * h * .46, y1 = h / 2 - lo * h * .46;
+        const y0 = Math.max(0, h / 2 - hi * up * h * .46), y1 = Math.min(h, h / 2 - lo * up * h * .46);
         g.fillRect(x, y0, 1, Math.max(1, y1 - y0));
       }
     }
@@ -494,12 +501,12 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
     $('rackTrackPill').style.setProperty('--t-color', t.color);
     $('btnBypassAll').setAttribute('aria-pressed', t.bypassAll); $('btnBypassAll').setAttribute('aria-label', S.bypassAll);
     $('bypassNote').textContent = t.bypassAll && t.chain.length ? S.bypassedAll : '';
-    // 第一次來、什麼都還沒有：列出十款工具，按了就加上去。
+    // 什麼都還沒有時，列出十款工具。
     const blank = !P().tracks.some(x => x.clips.length) && !t.chain.length;
     $('emptyBox').hidden = !blank; $('toolRack').hidden = blank; $('btnBypassAll').hidden = !t.chain.length;
     if (blank) $('emptyBox').innerHTML = ORDER.map(toolBtn).join('');
     $('presetsBar').innerHTML = icon('wand') + Object.keys(L.scenes).map(id => `<button type="button" class="preset-chip" data-preset="${id}" data-help="scene:${id}" aria-pressed="${t.preset === id}">${esc(L.scenes[id][0])}</button>`).join('');
-    // 收合時的摘要：掛了哪些工具、哪些真的在作用。
+    // 收合時的摘要。
     $('rackMini').innerHTML = t.chain.map(s => `<button type="button" class="mini-tool${s.on && !t.bypassAll ? '' : ' off'}" data-mini="${s.id}" data-help="tool:${s.id}" aria-label="${esc(L.tools[s.id].fn)}：${s.on && !t.bypassAll ? S.on : S.off}"><img src="${art[s.id]}" alt=""></button>`).join('');
     const open = t.chain.find(s => s.id === t.open) ? t.open : t.chain[0]?.id ?? null;
     const eq = t.chain.find(s => s.id === 'eq');
@@ -513,7 +520,7 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
     ui.focus = null;
     setRack(ui.rackOpen);
   }
-  // 圖上的真資料：這軌最近一次處理時，每 512 個樣本記下的錶頭。
+  // 這軌最近一次處理時記下的錶頭。
   function live() {
     const r = engine.result(ui.sel);
     return {frame: ui.pos, rate: RATE, series: (toolId, k) => {
@@ -524,14 +531,13 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
     }};
   }
   const toolBtn = id => `<button type="button" class="pick-tool-btn" data-add="${id}" data-help="tool:${id}"><img src="${art[id]}" alt=""><span>${esc(L.tools[id].fn)}</span></button>`;
-  // 收合只切換這一塊的顯示，不重畫時間軸，也不碰錄音和播放。
   function setRack(open, tool = null) {
     if (tool) rackAction({type: 'open', id: tool});
-    if (!open && $('rack').contains(document.activeElement)) $('btnRack').focus(); // 收起來的按鈕不能留著焦點
+    if (!open && $('rack').contains(document.activeElement)) $('btnRack').focus(); // 藏起來的按鈕不能留著焦點
     ui.rackOpen = open;
     $('rack').classList.toggle('closed', !open);
     $('btnRack').setAttribute('aria-expanded', open); $('btnRack').setAttribute('aria-label', `${open ? S.rackClose : S.rackOpen}：${trackName(sel())}`);
-    if (open) rack.tick(live()); // 收合時圖的大小是 0，打開要補畫
+    if (open) rack.tick(live()); // 收合時圖的大小是 0，要補畫
   }
   const toggleRack = (open = !ui.rackOpen, tool) => { setRack(open, tool); if (open) paintRack(); store.kv.put('rack', open ? 'open' : 'closed').catch(() => {}); };
   $('btnRack').onclick = () => toggleRack();
@@ -550,7 +556,7 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
     else if (a.type === 'remove') change('tool', p => E.removeTool(p, id, a.id));
     else if (a.type === 'params') {
       change('param', p => { for (const [k, v] of Object.entries(a.values)) E.setParam(p, id, a.id, k, v); }, a.merge);
-      // 拖拉中不重畫整個面板（會打斷拖拉），只更新圖與數字。
+      // 拖拉中只更新圖與數字，重畫會打斷拖拉。
       const eq = track(P(), id).chain.find(s => s.id === 'eq');
       if (a.id === 'eq' && eqProbe) { ui.curve = eqProbe.measure(eq.values); ui.curveKey = JSON.stringify(eq.values); }
       const v = {...rack.view, chain: track(P(), id).chain, curve: a.id === 'eq' ? ui.curve : rack.view.curve};
@@ -568,7 +574,7 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
     sweep();
     paintHeaders(); paintRack();
   });
-  // 套用情境時雲氣拂過一次，讓人知道整條鏈換掉了。不擋操作；減少動態時只有文字提示。
+  // 套用情境時雲氣拂過一次；減少動態時只有文字。
   function sweep() { const el = $('sweep'); el.textContent = S.sweep; el.classList.remove('go'); void el.offsetWidth; el.classList.add('go'); }
   $('btnBypassAll').onclick = () => { change('bypass', p => { const t = track(p, ui.sel); t.bypassAll = !t.bypassAll; }); paintRack(); };
   function openPicker() {
@@ -592,7 +598,7 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
     if (b?.tagName === 'BUTTON') {
       const act = b.dataset.act;
       if (act === 'remove') { if (locked()) return; change('track', p => E.removeTrack(p, id)); if (ui.sel === id) ui.sel = P().tracks[0].id; paintAll(); return; }
-      // 只選軌和打開調聲台，不改專案。
+      // 不改專案。
       if (act === 'fx') { ui.sel = id; ui.more = false; focus(); paintHeaders(); paintLanes(); paintRack(); toggleRack(true); return; }
       if (act === 'arm') change('arm', p => { for (const t of p.tracks) t.arm = t.id === id ? !t.arm : false; });
       else change(act, p => { const t = track(p, id); t[act] = !t[act]; });
@@ -623,16 +629,16 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
   function sendParams() {
     if (!audioOn) return;
     const p = P();
-    platform.audio.toMixer({type: 'params', tracks: mob ? mob.mixTracks(p) : p.tracks.map(({id, vol, pan, mute, solo}) => ({id, vol, pan, mute, solo})), limiter: p.limiter,
+    platform.audio.toMixer({type: 'params', tracks: mob ? mob.mixTracks(p) : p.tracks.map(t => ({id: t.id, vol: t.vol, pan: t.pan, mute: t.mute, solo: t.solo, gates: engine.gates(t, p)})), limiter: p.limiter,
       metro: {on: p.metronome || !!ui.rec, bpm: p.bpm, perBar: p.beatsPerBar, level: .25, kind: p.click === 'chime' ? 'chime' : 'tick'}});
   }
 
   // ===== 聲卡 =====
   let opening = null;
   async function ensureAudio() {
-    if (ui.dead) { setAlert('engineLost'); return false; } // 處理器壞了只能重新整理，不要讓人錄到空的
-    if (audioOn) { try { await platform.audio.start(); if (ui.alert === 'engineLost' && !ui.dead) setAlert(''); return true; } catch { setAlert('engineLost'); return false; } } // 聲卡已經被關掉，只能重新整理
-    // 連點兩下時共用同一次開啟，免得第二下在處理器還沒載完前就往下走。
+    if (ui.dead) { setAlert('engineLost'); return false; } // 處理器壞了，不要讓人錄到空的
+    if (audioOn) { try { await platform.audio.start(); if (ui.alert === 'engineLost' && !ui.dead) setAlert(''); return true; } catch { setAlert('engineLost'); return false; } } // 聲卡已經被關掉
+    // 連點兩下時共用同一次開啟。
     try { await (opening ??= platform.audio.start()); } catch (e) { opening = null; toast(e?.code === 'stuck' ? S.engineLost : e?.code === 'old' ? S.oldBrowser : e?.code === 'rate' ? S.rateFail : String(e?.message ?? e), 9000); return false; }
     if (audioOn) return true;
     audioOn = true;
@@ -669,12 +675,12 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
     const pk = Math.max(m.L ?? 0, m.R ?? 0);
     $('masterDb').textContent = pk > 1e-6 ? (20 * Math.log10(pk)).toFixed(1) : '–';
     for (const el of document.querySelectorAll('[data-meter]')) el.style.setProperty('--lvl', w(m.tracks?.[el.dataset.meter] ?? 0));
-    // 時間軸底的水位＝主輸出音量；停下來或使用者要求減少動態時不動。
+    // 水位＝主輸出音量；減少動態時不動。
     if (!calm.matches) $('water').style.setProperty('--water', ui.playing ? Math.max(0, Math.min(1, (20 * Math.log10(Math.max(pk, 1e-6)) + 48) / 48)).toFixed(2) : 0);
     const lim = $('limChip'), acted = (m.acted ?? 0) > (ui.limBase ?? 0);
     lim.hidden = !acted; lim.textContent = S.limiterLive;
     if (acted) ui.limBase = m.acted;
-    // 錄音時主唱那軌顯示麥克風收到多大聲。
+    // 顯示麥克風收到多大聲。
     const input = ui.rec?.level ?? 0;
     if (ui.rec) document.querySelector(`[data-meter="${ui.rec.track}"]`)?.style.setProperty('--lvl', w(input));
     if (acted || pk >= .999 || input >= .99) { ui.floodAt = performance.now(); $('flood').hidden = false; $('flood').textContent = input >= .99 ? S.floodMic : S.flood; }
@@ -703,9 +709,9 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
 
   // ===== 錄音 =====
   function armed() { const v = vocals(); return v.find(t => t.arm) ?? (sel().kind === 'vocal' ? sel() : null); }
-  // 選好的麥克風沒接上：先說要改用哪一支，答應了才錄，免得唱完才發現錄錯。
+  // 選好的麥克風沒接上：答應改用別支才錄。
   const useOther = async got => { ui.asking = true; try { return await ask({title: S.micGone, body: fill(S.micOther, got.label || S.devDefault), yes: S.micUse}); } finally { ui.asking = false; } };
-  // 麥克風還沒開始用就不要了（切走、關視窗、拔掉）：馬上關掉，還在問的視窗也收起來。why 是要說的原因。
+  // 馬上關掉麥克風，還在問的視窗也收起來。why：要說的原因。
   function releaseMic(why = '') {
     if (ui.arming) ui.armCut ||= why || ' ';
     if (ui.calib) ui.calib.cut ||= why || ' ';
@@ -714,7 +720,7 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
     if (ui.asking) reply(false);
     ui.calib?.got?.();
   }
-  // 手機切走或鎖螢幕：還在準備的取消，正在錄的收好並說明原因。
+  // 手機切走或鎖螢幕：準備中的取消，正在錄的收好。
   function interrupt() {
     if (ui.arming || ui.calib || ui.listing) releaseMic(S.recHidden);
     else if (ui.rec && !ui.rec.stopping) { ui.rec.why = S.recHidden; stopRecording(); }
@@ -723,8 +729,8 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
     if (busyRec() || ui.calib || ui.listing || ui.exporting) return;
     const t = armed();
     if (!t) return toast(S.noVocalArmed);
-    // 等麥克風授權時再按一次，會開出兩個錄音：從這裡就擋住。
-    ui.arming = true; ui.armCut = ''; paintTransport();
+    // 等授權時再按一次會開出兩個錄音，從這裡擋住。
+    endTurn(); ui.arming = true; ui.armCut = ''; paintTransport(); placeBar();
     try {
       if (ui.playing) stop();
       if (!await ensureAudio()) return;
@@ -735,19 +741,19 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
       toast('');
       if (got.outOk === null) return toast(S.outSlow, 9000); // 播放裝置還在換，錄下去位置會不準
       const yes = !got.gone || await useOther(got);
-      if (ui.armCut) return toast(ui.armCut.trim(), 9000); // 等的時候切走了：不要在背景偷偷開始
+      if (ui.armCut) return toast(ui.armCut.trim(), 9000); // 不要在背景偷偷開始
       if (!yes) return;
-      const bad = await platform.audio.micReady(); // 等的時候麥克風拔掉或聲卡停了：不要錄一段靜音
+      const bad = await platform.audio.micReady(); // 不要錄一段靜音
       if (bad || ui.armCut) return toast(ui.armCut.trim() || S[bad], 9000);
       if (got.outOk !== true) toast(outText(got.outOk, S.outGone), 9000);
-      // 專案記的延遲是選好的那組裝置的。臨時改用別的，這次就用瀏覽器回報的（沒回報才沿用專案的），也不寫進專案。
+      // 專案記的是選好那組裝置的延遲。臨時改用別的，就用瀏覽器回報的，也不寫進專案。
       const own = !got.gone && got.outOk === true;
       if (own) mob?.micReady();
       const late = own ? P().latencyMs : Math.max(0, Math.min(300, platform.audio.guessMs())) || P().latencyMs;
       const p = P(), tid = track(p, t.id) ? t.id : vocals()[0]?.id;
       if (!tid) return toast(S.noVocalArmed);
       const countIn = Math.round(p.countIn * p.beatsPerBar * beatFrames(p.bpm, RATE)), from = Math.max(0, Math.round(ui.pos));
-      // 音檔編號現在就定好：日誌和專案用同一個，才認得出「已經存好了」。
+      // 日誌和專案用同一個編號，才認得出「已經存好了」。
       const rec = ui.rec = {id: newId('s'), track: tid, from, start: from - countIn, own, latency: Math.round(late * RATE / 1000), ctx0: null, chunks: [], counting: countIn > 0, level: 0, heard: performance.now()};
       const meta = {track: tid, name: trackName(track(p, tid)), start: rec.start, from, latency: rec.latency, ctx0: null, rate: RATE, at: Date.now()};
       if (ui.storage !== 'off') rec.journal = new TakeJournal(store.kv, rec.id, meta, {onFail: () => setAlert('journalFail')});
@@ -766,13 +772,13 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
       if (!ui.rec) platform.audio.closeMic();
     }
   }
-  // 連續 3 秒完全是 0：多半是麥克風被靜音或接錯，馬上講，不要等唱完才發現。
+  // 連續 3 秒完全是 0：多半是靜音或接錯，馬上提醒。
   function hear(rec, peak) {
     if (ui.rec !== rec) return;
     rec.level = peak;
     if (peak > 0) { rec.heard = performance.now(); if (ui.alert === 'noInput') setAlert(''); }
   }
-  // 用計時器看，錄音器完全沒回應時也會提醒。
+  // 用計時器看，錄音器沒回應時也會提醒。
   setInterval(() => { if (ui.rec && !ui.rec.stopping && !ui.alert && performance.now() - ui.rec.heard > 3000) setAlert('noInput'); }, 1000);
   async function stopRecording() {
     const rec = ui.rec;
@@ -789,14 +795,14 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
     sendParams(); paintTransport(); paintPlayhead();
     const {data, first, gaps} = joinChunks(rec.chunks);
     rec.chunks = [];
-    // 先放進專案再說；日誌在背景寫完，存檔成功才刪。
+    // 先放進專案，存檔成功才刪日誌。
     if (rec.journal) journals.set(rec.id, rec.journal);
     rec.journal?.finish();
     if (!data.length) { discard(rec.id); return toast(S.recEmpty, 7000); }
     const placed = placeRecording({...rec, first, data, name: fill(S.clipName, clipCount() + 1)});
     if (placed === 'early') { discard(rec.id); return; }
-    if (!placed) { await rec.journal?.finish(); journals.delete(rec.id); return; } // 留在磁碟上，「本機資料」馬上列得到
-    // 手機：回到這一段開頭，按播放就聽得到剛唱的。
+    if (!placed) { await rec.journal?.finish(); journals.delete(rec.id); return; } // 「本機資料」馬上列得到
+    // 手機：回到開頭，按播放就聽得到剛唱的。
     if (mob) { ui.pos = rec.from; mob.recEnded(true, ui.sel, rec.own); }
     const say = [rec.why, gaps && fill(S.recGaps, gaps), !whole && S.recTail].filter(Boolean).join(' ');
     if (say) toast(say, 12000);
@@ -804,17 +810,20 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
   }
   const clipCount = () => P().tracks.reduce((k, t) => k + t.clips.length, 0);
   function discard(id) { const j = journals.get(id); journals.delete(id); j?.remove().catch(() => {}); }
-  // 把一段錄音放進專案。回傳 true、'early'（預備拍還沒數完就停，沒有唱到）或 false。
-  // 放不進去也不能丟掉：馬上下載成 WAV，日誌也留著。
+  // 回傳 true、'early'（預備拍還沒數完就停）或 false。
+  // 放不進去就馬上下載成 WAV，日誌也留著。
+  let waveRaf = 0;
   function placeRecording({keepOld = false, id, track: tid, start, ctx0, first, latency, from, data, name}) {
     const take = ctx0 === null || ctx0 === undefined || first === null ? {at: Math.max(0, from ?? 0), offset: 0, length: data.length}
       : placeTake({start, ctx0, first, latency, from, frames: data.length});
     if (!take) return 'early';
     engine.addSource(id, [data]); sourcePeaks.set(id, peaks([data]));
+    let left = false;
     const ok = change('rec', p => {
+      left = E.unsoloClips(p);
       let t = track(p, tid);
       if (t?.kind !== 'vocal') t = p.tracks.find(x => x.kind === 'vocal' && !x.clips.length) || E.addVocal(p);
-      // 晚點才救回的：原位置已經有新唱的就放別軌，不蓋掉它。
+      // 原位置已經有新唱的就放別軌。
       const free = x => x?.kind === 'vocal' && !x.clips.some(c => c.at < take.at + take.length && take.at < c.at + c.length);
       if (keepOld && !free(t)) t = p.tracks.find(free) || E.addVocal(p);
       if (!t) return false;
@@ -825,6 +834,7 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
     if (!ok) { platform.files.save(`${safeName(name)}.wav`, wav24([data], RATE).bytes); toast(S.recNoPlace, 15000); return false; }
     ui.pos = take.at + take.length; ui.sel = tid;
     paintAll();
+    if (left) toast(S.soloOff, 7000);
     return true;
   }
   $('btnRec').onclick = () => ui.arming ? undefined : ui.rec ? stopRecording() : record();
@@ -847,17 +857,17 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
   $('procOn').onchange = e => { ui.processing = e.target.checked; };
   $('latMeasure').onclick = async () => {
     if (busyRec() || ui.calib || ui.listing || ui.exporting) return;
-    // 一開始就占住：等授權時不能再按一次，也不能同時錄音（兩邊共用同一個錄音器）。
-    const id = newId('p'); // 認得是哪一次量測，上一次的測試音和計時器不會動到這一次
+    // 一開始就占住：量測和錄音共用同一個錄音器。
+    const id = newId('p'); // 上一次的測試音和計時器不能動到這一次
     ui.calib = {id, ctx0: null}; $('latMeasure').disabled = true;
     const quit = t => { const why = ui.calib.cut?.trim() ?? t; platform.audio.closeMic(); ui.calib = null; $('latMeasure').disabled = false; $('latResult').textContent = why; };
     if (ui.playing) stop();
     if (!await ensureAudio() || ui.calib.cut) return quit('');
     try {
       const got = await platform.audio.openMic({processing: false});
-      // 只量選好的那組裝置：別的裝置量到的延遲不一樣，寫進專案會讓之後的錄音錯位。
+      // 只量選好的那組裝置，不然之後的錄音會錯位。
       if (got.outOk !== true) return quit(outText(got.outOk, S.outAway));
-      if (got.gone) return quit(S.micAway); // 同理：換一支麥克風，延遲就不一樣
+      if (got.gone) return quit(S.micAway);
     } catch (e) { return quit(S[e.code] ?? S.nomic); }
     const bad = await platform.audio.micReady();
     if (bad || ui.calib.cut) return quit(S[bad] ?? ''); // 等的時候拔掉、關了視窗或切走
@@ -872,7 +882,7 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
       setTimeout(() => { if (ui.calib?.id === id && !ui.calib.cut) platform.audio.toMixer({type: 'probe', id, data: signal}); }, 150);
     });
     off();
-    // 取消或逾時：測試音和錄音器都要停，不然聲卡恢復後會播進下一次錄音。
+    // 測試音和錄音器都要停，不然會播進下一次錄音。
     if (!done || ui.calib.cut) { platform.audio.toRecorder({type: 'stop'}); platform.audio.toMixer({type: 'stop'}); return quit(S.latFail); }
     platform.audio.closeMic();
     const calib = ui.calib;
@@ -902,8 +912,9 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
       if (ch[0].length > MAX_FILE_FRAMES) { toast(fill(S.tooLong, file.name), 7000); continue; }
       const id = newId('s'), name = file.name.replace(/\.[^.]+$/, '');
       engine.addSource(id, ch); sourcePeaks.set(id, peaks(ch));
-      let tid = target;
+      let tid = target, left = false;
       const before = $('toast').textContent, ok = change('import', p => {
+        left = E.unsoloClips(p);
         E.addSource(p, id, {frames: ch[0].length, channels: ch.length, name});
         if (tid === 'backing') { track(p, 'backing').clips = []; E.addClip(p, 'backing', id, 0, name); return; }
         let t = track(p, tid);
@@ -914,7 +925,7 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
       });
       if (!ok) { if ($('toast').textContent === before) toast(S.addVocalFull, 7000); continue; }
       if (tid !== 'backing') ui.sel = tid;
-      toast('');
+      toast(left ? S.soloOff : '', 7000);
       paintAll();
     }
     await save();
@@ -950,7 +961,7 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
     if (!clipEl) { ui.clip = null; document.querySelectorAll('.clip.sel').forEach(c => c.classList.remove('sel')); seek(fr(x)); return; }
     const f = findClip(P(), clipEl.dataset.clip), cr = clipEl.getBoundingClientRect();
     ui.clip = f.clip.id;
-    document.querySelectorAll('.clip').forEach(c => c.classList.toggle('sel', c === clipEl));
+    markClip();
     const mode = e.clientX - cr.left < 8 ? 'start' : cr.right - e.clientX < 8 ? 'end' : 'move';
     drag = {el: clipEl, id: f.clip.id, mode, x0: x, clip: {...f.clip}, track: f.track.id, kind: f.track.kind, moved: false, pointer: e.pointerId};
     clipEl.setPointerCapture(e.pointerId);
@@ -959,7 +970,7 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
     if (!drag || e.pointerId !== drag.pointer) return;
     const r = $('lanesInner').getBoundingClientRect(), dx = fr(e.clientX - r.left - drag.x0), p = P(), c = drag.clip;
     if (!drag.moved && Math.abs(e.clientX - r.left - drag.x0) < 3) return;
-    drag.moved = true;
+    if (!drag.moved) { drag.moved = true; placeBar(); }
     if (drag.mode === 'move') {
       drag.at = snap(c.at + dx, p.bpm, RATE, p.snap);
       drag.el.style.left = `${px(drag.at)}px`;
@@ -986,6 +997,122 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
     else change('trim', p => { E.trimClip(p, d.id, d.mode, d.trim); });
     paintLanes(); paintTop();
   };
+  // ===== 片段左上角的小列：增益旋鈕、靜音、獨奏（操作方式參考 REAPER） =====
+  // 全部片段共用一個，放在會重畫的區塊外面，轉到一半才不會被換掉。
+  const bar = $('clipBar'), knob = $('clipGain');
+  let turns = 0;
+  function placeBar() {
+    if (mob) return;
+    const held = turn?.id ?? (bar.querySelector(':focus-visible') ? bar.dataset.clip : null), p = P();
+    const f = drag?.moved || busyRec() ? null : [held, ui.hot, ui.clip].reduce((a, id) => a ?? (id ? findClip(p, id) : null), null);
+    document.querySelectorAll('.clip').forEach(el => el.classList.toggle('at', el.dataset.clip === f?.clip.id));
+    const wrap = $('lanesWrap'), c = f?.clip;
+    // 捲到畫面外就收起來；正在調的不收，不然焦點會不見
+    bar.hidden = !f || (!held && (px(c.at + c.length) < wrap.scrollLeft || px(c.at) > wrap.scrollLeft + wrap.clientWidth));
+    if (bar.hidden) return;
+    const gain = c.gain ?? 0;
+    bar.dataset.clip = c.id;
+    bar.style.left = `${Math.max(wrap.scrollLeft, Math.min(Math.max(px(c.at), wrap.scrollLeft) + 9, wrap.scrollLeft + wrap.clientWidth - bar.offsetWidth - 4))}px`; // 讓開左邊 8 px 的修剪區
+    bar.style.top = `${document.querySelector(`.lane[data-track="${f.track.id}"]`).offsetTop + 6}px`;
+    bar.setAttribute('aria-label', fill(S.clipBar, c.name || p.sources[c.source]?.name || ''));
+    knob.style.setProperty('--turn', `${gain < 0 ? gain / -GAIN_MIN * 135 : gain / GAIN_MAX * 135}deg`);
+    knob.setAttribute('aria-label', S.clipGainOf); knob.setAttribute('aria-valuenow', gain); knob.setAttribute('aria-valuetext', fmtDb(gain));
+    $('clipDb').textContent = fmtDb(gain);
+    for (const [id, on, tip] of [['clipMute', c.mute, S.clipMuteTip], ['clipSolo', c.solo, S.clipSoloTip]]) { $(id).setAttribute('aria-pressed', !!on); $(id).setAttribute('aria-label', tip); }
+  }
+  const markClip = () => document.querySelectorAll('.clip').forEach(c => { const on = c.dataset.clip === ui.clip; c.classList.toggle('sel', on); c.setAttribute('aria-pressed', on); c.tabIndex = on ? 0 : -1; });
+  // 鍵盤：左右換片段，上下換軌，Tab 到旋鈕。
+  $('lanes').addEventListener('focusin', e => {
+    const el = e.target.closest('.clip');
+    if (!el || !el.matches(':focus-visible') || el.dataset.clip === ui.clip) return;
+    pickClip(el.dataset.clip); placeBar();
+  });
+  $('lanes').addEventListener('keydown', e => {
+    const f = findClip(P(), e.target.closest('.clip')?.dataset.clip);
+    // 滑鼠可能停在別段上，用鍵盤時以焦點為準
+    if (f) { ui.hot = null; if (ui.clip !== f.clip.id) pickClip(f.clip.id); placeBar(); }
+    const way = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1]}[e.key];
+    if (!f || !way || e.ctrlKey || e.metaKey || e.altKey) return;
+    e.preventDefault();
+    const list = P().tracks.filter(t => t.clips.length), k = list.findIndex(t => t.id === f.track.id), row = [...f.track.clips].sort((a, b) => a.at - b.at);
+    const to = way[0] ? row[row.findIndex(c => c.id === f.clip.id) + way[0]] : list[k + way[1]]?.clips.reduce((a, c) => Math.abs(c.at - f.clip.at) < Math.abs(a.at - f.clip.at) ? c : a);
+    if (!to) return;
+    pickClip(to.id);
+    const wrap = $('lanesWrap'), a = px(to.at), b = px(to.at + to.length);
+    if (b < wrap.scrollLeft + 40 || a > wrap.scrollLeft + wrap.clientWidth - 140) wrap.scrollLeft = a - 40;
+    const el = document.querySelector(`.clip[data-clip="${to.id}"]`), lane = el.parentElement;
+    if (lane.offsetTop < wrap.scrollTop || lane.offsetTop + lane.offsetHeight > wrap.scrollTop + wrap.clientHeight) wrap.scrollTop = lane.offsetTop;
+    el.focus({preventScroll: true}); placeBar();
+  });
+  function pickClip(id) {
+    const f = findClip(P(), id);
+    if (!f) return null;
+    ui.clip = id;
+    markClip();
+    if (ui.sel !== f.track.id) { ui.sel = f.track.id; ui.more = false; focus(); paintHeaders(); paintRack(); document.querySelectorAll('.lane').forEach(l => l.classList.toggle('selected', l.dataset.track === ui.sel)); }
+    return f.clip;
+  }
+  // 一次手勢共用一個 key，復原只算一步。
+  function setGain(id, v, key) {
+    const to = Math.round(Math.max(GAIN_MIN, Math.min(GAIN_MAX, v)) * 10) / 10;
+    if (change('gain', p => E.setClip(p, id, 'gain', to), key)) { placeBar(); cancelAnimationFrame(waveRaf); waveRaf = requestAnimationFrame(drawWaves); }
+  }
+  const gainKey = id => `gain:${id}:${++turns}`;
+  $('lanesInner').addEventListener('pointerover', e => { if (e.target.closest('#clipBar')) return; const id = e.target.closest('.clip')?.dataset.clip ?? null; if (id !== ui.hot) { ui.hot = id; placeBar(); } });
+  $('lanesInner').addEventListener('pointerleave', () => { ui.hot = null; placeBar(); });
+  bar.addEventListener('focusin', placeBar); bar.addEventListener('focusout', () => setTimeout(placeBar));
+  knob.addEventListener('pointerdown', e => {
+    if (e.button !== 0 || locked()) return;
+    const c = pickClip(bar.dataset.clip);
+    if (!c) return;
+    turn = {id: c.id, y: e.clientY, v: c.gain ?? 0, set: c.gain ?? 0, key: gainKey(c.id), pointer: e.pointerId};
+    knob.setPointerCapture(e.pointerId); knob.classList.add('turning');
+  });
+  knob.addEventListener('pointermove', e => {
+    if (!turn || e.pointerId !== turn.pointer) return;
+    // 轉到一半開始錄音，或增益被別處改過：到此為止
+    if (busyRec() || (findClip(P(), turn.id)?.clip.gain ?? 0) !== turn.set || !findClip(P(), turn.id)) return endTurn();
+    turn.v = Math.max(GAIN_MIN, Math.min(GAIN_MAX, turn.v + (turn.y - e.clientY) * (e.shiftKey || e.ctrlKey || e.metaKey ? .05 : .25))); turn.y = e.clientY;
+    setGain(turn.id, turn.v, turn.key); turn.set = findClip(P(), turn.id)?.clip.gain ?? 0;
+  });
+  // cancel：被系統取消，退回轉之前。
+  function endTurn(cancel = false) {
+    if (!turn) return;
+    const t = turn; turn = null;
+    knob.classList.remove('turning');
+    if (cancel && !busyRec() && (findClip(P(), t.id)?.clip.gain ?? 0) === t.set) doc.revert(t.key);
+    paintLanes();
+  }
+  knob.addEventListener('pointerup', () => endTurn());
+  for (const ev of ['pointercancel', 'lostpointercapture']) knob.addEventListener(ev, () => endTurn(true));
+  knob.addEventListener('dblclick', () => { if (locked()) return; const id = bar.dataset.clip; setGain(id, 0, gainKey(id)); paintLanes(); });
+  // 滾輪和按鍵：停手半秒就算下一步。
+  let nudge = null;
+  function nudgeGain(by) {
+    const id = bar.dataset.clip, c = findClip(P(), id)?.clip;
+    if (!c || locked()) return;
+    if (nudge?.id !== id || performance.now() - nudge.at > 500 || Math.abs(nudge.v - (c.gain ?? 0)) > .06) nudge = {id, v: c.gain ?? 0, key: gainKey(id)};
+    nudge.v = Math.max(GAIN_MIN, Math.min(GAIN_MAX, nudge.v + by)); nudge.at = performance.now();
+    setGain(id, nudge.v, nudge.key); paintLanes();
+  }
+  knob.addEventListener('wheel', e => { if (e.ctrlKey) return; e.preventDefault(); const d = -(e.deltaY || e.deltaX) * (e.deltaMode ? .5 : .01); nudgeGain(Math.max(-1, Math.min(1, d)) * (e.shiftKey ? .2 : 1)); }, {passive: false});
+  knob.addEventListener('keydown', e => {
+    const by = {ArrowUp: .5, ArrowRight: .5, ArrowDown: -.5, ArrowLeft: -.5, PageUp: 3, PageDown: -3}[e.key];
+    if (by === undefined || e.ctrlKey || e.metaKey || e.altKey) return;
+    e.preventDefault(); e.stopPropagation(); nudgeGain(e.shiftKey ? by / 5 : by);
+  });
+  // 馬上重剪，不等 120 ms。
+  function flip(label, fn) {
+    if (locked()) return;
+    const c = pickClip(bar.dataset.clip);
+    if (!c || !change(label, p => fn(p, c.id))) return;
+    sync(); paintLanes(); paintHeaders();
+    const p = P(), f = findClip(p, c.id);
+    if (f.clip.solo && (f.track.mute || (p.tracks.some(t => t.solo && !t.mute) && !f.track.solo))) toast(S.clipHidden, 7000);
+  }
+  $('clipMute').onclick = () => flip('clipMute', E.toggleClipMute);
+  $('clipSolo').onclick = () => flip('clipSolo', (p, id) => E.setClip(p, id, 'solo', !findClip(p, id).clip.solo));
+
   $('lanes').addEventListener('pointerup', endDrag);
   $('lanes').addEventListener('pointercancel', endDrag);
   function split() {
@@ -997,15 +1124,14 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
   }
   function del() { if (!ui.clip) return; const id = ui.clip; ui.clip = null; change('delete', p => E.deleteClip(p, id)); paintLanes(); paintTop(); }
   $('btnCut').onclick = split;
-  $('btnUndo').onclick = () => { if (!busyRec() && doc.undo()) { ui.clip = null; afterHistory(); } };
-  $('btnRedo').onclick = () => { if (!busyRec() && doc.redo()) { ui.clip = null; afterHistory(); } };
+  $('btnUndo').onclick = () => { endTurn(); if (!busyRec() && doc.undo()) { ui.clip = null; afterHistory(); } };
+  $('btnRedo').onclick = () => { endTurn(); if (!busyRec() && doc.redo()) { ui.clip = null; afterHistory(); } };
   function afterHistory() { if (!track(P(), ui.sel)) ui.sel = P().tracks[0].id; paintAll(); }
   $('btnSnap').onclick = () => { change('snap', p => { p.snap = !p.snap; }); paintTop(); };
   const zoom = k => { const wrap = $('lanesWrap'), center = fr(wrap.scrollLeft + wrap.clientWidth / 2); ui.zoom = Math.max(4, Math.min(800, ui.zoom * k)); paintRuler(); paintLanes(); wrap.scrollLeft = px(center) - wrap.clientWidth / 2; scrollRuler(); };
   $('btnZoomIn').onclick = () => zoom(1.5); $('btnZoomOut').onclick = () => zoom(1 / 1.5);
-  let waveRaf = 0;
   $('trackHeaders').addEventListener('scroll', () => { $('lanesWrap').scrollTop = $('trackHeaders').scrollTop; });
-  $('lanesWrap').addEventListener('scroll', () => { $('trackHeaders').scrollTop = $('lanesWrap').scrollTop; scrollRuler(); cancelAnimationFrame(waveRaf); waveRaf = requestAnimationFrame(drawWaves); });
+  $('lanesWrap').addEventListener('scroll', () => { $('trackHeaders').scrollTop = $('lanesWrap').scrollTop; scrollRuler(); placeBar(); cancelAnimationFrame(waveRaf); waveRaf = requestAnimationFrame(drawWaves); });
   $('lanesWrap').addEventListener('wheel', e => { if (e.ctrlKey) { e.preventDefault(); zoom(e.deltaY < 0 ? 1.25 : .8); } }, {passive: false});
   addEventListener('resize', () => { paintLanes(); rack?.tick(live()); });
 
@@ -1027,12 +1153,47 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
   });
 
   // ===== 匯出 =====
+  // 記得上次選的，到關掉網頁為止。
+  let kind = 'mix', tap = 'post-fader';
+  const tapPick = name => TAPS.map(id => `<label><input type="radio" name="${name}" value="${id}"${id === tap ? ' checked' : ''}><span>${esc(S[`tap-${id}`])}</span><small>${esc(S[`tapNote-${id}`])}</small></label>`).join('');
+  function paintExport() {
+    const p = P(), stems = kind === 'stems', list = stemTracks(p);
+    document.querySelectorAll('[name=expKind]').forEach(r => { r.checked = r.value === kind; });
+    $('expTaps').hidden = !stems; $('limiterRow').hidden = stems;
+    $('expTaps').querySelectorAll('label').forEach(x => x.remove()); $('expTaps').insertAdjacentHTML('beforeend', tapPick('expTap'));
+    $('exportMeta').textContent = stems ? fill(S.stemMeta, RATE, fmtBytes(stemBytes(p, tap))) : fill(S.exportMeta, RATE, fmtTime(projectFrames(p) / RATE));
+    $('exportGo').textContent = stems ? S.stemGo : S.exportGo;
+    $('exportList').innerHTML = list.map(({track: t, skip}) => { const fx = fill(S.tools, t.bypassAll ? 0 : t.chain.filter(s => s.on).length), lv = `${fmtDb(t.vol)}・${fmtPan(t.pan)}`;
+      return `<li><span>${esc(trackName(t))}</span><span>${stems ? skip ? S[`skip-${skip}`] : tap === 'pre-fx' ? S['tap-pre-fx'] : tap === 'pre-fader' ? fx : `${lv}・${fx}` : t.mute ? S.muted : skip === 'clips' ? S.clipsSilent : `${lv}・${fx}`}</span></li>`; }).join('');
+  }
+  $('exportDlg').addEventListener('change', e => { if (e.target.name === 'expKind') kind = e.target.value; else if (e.target.name === 'expTap') tap = e.target.value; else return; const at = e.target.value, name = e.target.name; paintExport(); $('exportStatus').textContent = ''; $('seal').hidden = true; $('exportDlg').querySelector(`[name=${name}][value=${at}]`).focus(); });
+  // 邊寫邊收成 Blob，省記憶體。
+  // only：只要這一軌，給 WAV 不包 ZIP。
+  async function renderStems(job, at, progress, only = null) {
+    const live = P(), p = structuredClone(live), files = [], names = new Map(P().tracks.map(t => [t.id, safeName(trackName(t))]));
+    ui.exporting = job; placeLoad();
+    if (loading.total) job.onLoad?.(loadText(loading), loading.done / loading.total);
+    try {
+      let now = null;
+      const work = exportStems(engine, p, {tap: at, only, stale: () => job.cancelled, progress: v => { if (!job.cancelled) progress(v); },
+        onStem: ({track: t, frames, channels}) => { const head = floatHead(frames, channels, RATE); now = {fresh: 0, name: `${String(files.length + 1).padStart(2, '0')}_${names.get(t.id)}_${at}.wav`, parts: [head], size: head.length, crc: crc32(head)}; },
+        onChunk: ch => { const b = floatBody(ch); now.parts.push(b); now.size += b.length; if ((now.fresh += b.length) > 8e6) { now.parts = [new Blob(now.parts)]; now.fresh = 0; } now.crc = crc32(b, now.crc); },
+        onEnd: () => { now.parts = [new Blob(now.parts)]; files.push(now); now = null; }});
+      const quit = new Promise(done => { const t = setInterval(() => { if (job.cancelled) { clearInterval(t); done(null); } }, 100); work.catch(() => {}).finally(() => clearInterval(t)); });
+      const r = await Promise.race([work, quit]);
+      if (job.cancelled || !r) return null;
+      if (!files.length) return {count: 0};
+      if (only) return {bytes: files[0].parts[0], size: files[0].size, type: 'audio/wav', count: 1, seconds: r.frames / RATE, name: `${safeName(p.name || S.untitled)}_${files[0].name.slice(3)}`, note: S.stemNote};
+      const z = zip(files), blob = new Blob(z.parts, {type: 'application/zip'});
+      window.__lastExport = {frames: r.frames, bytes: blob.size, stems: files.map(f => f.name)};
+      return {bytes: blob, size: blob.size, type: 'application/zip', count: r.count, seconds: r.frames / RATE, name: `${safeName(p.name || S.untitled)}_stems_${at}.zip`, note: S.stemNote};
+    } finally { ui.exporting = null; placeLoad(); if (job.cancelled || P() !== live) sync(); } // 回到目前這版
+  }
   $('btnExport').onclick = () => {
     if (busyRec() || ui.exporting) return;
     $('seal').classList.remove('go'); $('seal').hidden = true;
     const p = P();
-    $('exportMeta').textContent = fill(S.exportMeta, RATE, fmtTime(projectFrames(p) / RATE));
-    $('exportList').innerHTML = p.tracks.filter(t => t.clips.length).map(t => `<li><span>${esc(trackName(t))}</span><span>${t.mute ? S.muted : `${fmtDb(t.vol)}・${fmtPan(t.pan)}・${fill(S.tools, t.bypassAll ? 0 : t.chain.filter(s => s.on).length)}`}</span></li>`).join('');
+    paintExport();
     $('exportStatus').textContent = '';
     $('limiterOn').checked = p.limiter;
     $('exportGo').disabled = false;
@@ -1041,23 +1202,23 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
   $('limiterOn').onchange = e => { change('limiter', p => { p.limiter = e.target.checked; }); sendParams(); };
   $('exportClose').onclick = () => { if (ui.exporting) ui.exporting.cancelled = true; $('exportDlg').close(); };
   $('exportDlg').addEventListener('cancel', () => { if (ui.exporting) ui.exporting.cancelled = true; });
-  // 混好整首、包成 24-bit WAV（桌機和手機共用）。沒有聲音或中途取消時回傳 null；job.cancelled 設成 true 就會停。
+  // 沒有聲音或中途取消時回傳 null；job.cancelled 設成 true 就會停。
   async function renderWav(job, progress) {
     const p = P();
     ui.exporting = job; placeLoad();
     if (loading.total) job.onLoad?.(loadText(loading), loading.done / loading.total);
     try {
-      // 一段一段混、一段一段寫進 WAV，不留整首的浮點數（4 分鐘可以少用約 90 MB）。
+      // 分段混、分段寫，4 分鐘可以少用約 90 MB。
       let w = null;
       const mix = engine.exportMix(p, {progress: v => { if (!job.cancelled) progress(v); }, stale: () => job.cancelled,
-        onChunk: (l, rr, at) => { if (!w) w = wav24Writer(engine.exportFrames(p), 2, RATE); w.write([l, rr], at); }});
+        onChunk: (l, rr, at, total) => { if (!w) w = wav24Writer(total, 2, RATE); w.write([l, rr], at); }});
       const quit = new Promise(done => { const t = setInterval(() => { if (job.cancelled) { clearInterval(t); done(null); } }, 100); mix.catch(() => {}).finally(() => clearInterval(t)); });
       const r = await Promise.race([mix, quit]);
       if (job.cancelled || !r?.frames || !w) return null;
       window.__lastExport = {frames: r.frames, limiter: r.limiter, bytes: w.bytes.length}; // 給自動測試看
       return {bytes: w.bytes, seconds: r.frames / RATE, name: `${safeName(p.name || S.untitled)}_${S.fileTag}.wav`,
         note: !p.limiter ? S.limiterOff : r.limiter.acted ? fill(S.limiterActed, Math.abs(r.limiter.maxReductionDb).toFixed(1)) : S.limiterNone};
-    } finally { ui.exporting = null; placeLoad(); if (job.cancelled) sync(); } // 匯出中取消並改過參數：回到目前這版
+    } finally { ui.exporting = null; placeLoad(); if (job.cancelled || P() !== p) sync(); } // 回到目前這版
   }
   function exportError(e) {
     if (e?.code === 'fx') return S.fxExport;
@@ -1067,16 +1228,17 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
   $('exportGo').onclick = async () => {
     if (ui.exporting) return;
     const job = {cancelled: false}, say = t => { $('exportStatus').textContent = t; };
-    $('exportGo').disabled = true; $('seal').hidden = true;
+    $('exportGo').disabled = true; $('seal').hidden = true; for (const r of $('exportDlg').querySelectorAll('[type=radio]')) r.disabled = true;
     try {
       say(S.exportPreparing);
-      const w = await renderWav(job, v => say(fill(S.exporting, Math.round(v * 100))));
+      const stems = kind === 'stems', w = stems ? await renderStems(job, tap, v => say(fill(S.stemMaking, Math.round(v * 100)))) : await renderWav(job, v => say(fill(S.exporting, Math.round(v * 100))));
       if (job.cancelled) return;
       if (!w) return say(S.nothing);
-      platform.files.save(w.name, w.bytes);
-      say(`${S.exported} ${w.note}`);
+      if (stems && !w.count) return say(hasSound() ? S.stemNone : S.nothing);
+      platform.files.save(w.name, w.bytes, w.type);
+      say(`${stems ? fill(S.stemDone, w.count) : S.exported} ${w.note}`);
       $('seal').hidden = false; $('seal').classList.add('go');
-    } catch (e) { say(exportError(e)); console.error(e); } finally { $('exportGo').disabled = false; }
+    } catch (e) { say(exportError(e)); console.error(e); } finally { $('exportGo').disabled = false; for (const r of $('exportDlg').querySelectorAll('[type=radio]')) r.disabled = false; }
   };
 
   // ===== 本機資料：備份、救回錄音、刪除 =====
@@ -1091,7 +1253,7 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
   const reply = v => { const f = answer; answer = null; $('askDlg').close(); f?.(v); };
   $('askYes').onclick = () => reply(true);
   $('askNo').onclick = () => reply(false);
-  // close 事件會晚一步才來：這時如果已經又開了新的詢問，不能把新的當成取消。
+  // close 事件晚一步才來，不能把新開的詢問當成取消。
   $('askDlg').addEventListener('close', () => { if ($('askDlg').open) return; const f = answer; answer = null; f?.(false); });
 
   function backup() {
@@ -1099,11 +1261,11 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
     ui.backedRev = ui.rev; paintSave();
   }
   const replaceProject = (label, next) => change(label, p => { for (const k of Object.keys(p)) delete p[k]; Object.assign(p, next); });
-  function afterReplace() { ui.sel = vocals()[0]?.id ?? 'backing'; ui.clip = null; ui.pos = 0; paintAll(); }
+  function afterReplace() { endTurn(); ui.sel = vocals()[0]?.id ?? 'backing'; ui.clip = null; ui.pos = 0; paintAll(); }
   async function openBackup(file) {
     if (!file || locked()) return false;
     let got;
-    // 整個檔案讀完、檢查過才動目前的專案。
+    // 讀完、檢查過才動目前的專案。
     try { got = await readBundle(file); } catch (e) { toast(e.code === 'newer' ? S.openNewer : e.code === 'format' ? S.openFormat : S.openDamaged, 9000); return false; }
     if (hasSound() && !await ask({title: S.openTitle, body: fill(S.openBody, got.project.name || S.untitled, got.project.tracks.reduce((n, t) => n + t.clips.length, 0)), yes: S.openYes, extra: {text: S.backupFirst, run: backup}})) return false;
     if (locked()) return false;
@@ -1115,7 +1277,7 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
     toast(got.missing.length ? fill(S.draftMissing, got.missing.length) : ok ? S.openDone : S.openUnsaved, 8000);
     return true;
   }
-  // 上次沒收尾的錄音。只有磁碟上的專案已經含有它才清掉；只在記憶體裡的不算。
+  // 磁碟上的專案已經含有它才清掉。
   async function unfinished() {
     if (ui.storage === 'off') return [];
     const out = [];
@@ -1131,7 +1293,7 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
     const m = entry.meta, {data, first, gaps} = await TakeJournal.read(store.kv, entry);
     if (!data.length) return false;
     const n = v => Number.isFinite(v) ? v : null, name = fill(S.recoveredName, new Date(m.at || Date.now()).toLocaleString(document.documentElement.lang));
-    // 先登記，存檔成功時才由 save() 刪日誌；存不進去就一直留在磁碟上。
+    // 存檔成功時才由 save() 刪日誌。
     journals.set(entry.id, {remove: () => TakeJournal.remove(store.kv, entry.id)});
     const ok = placeRecording({keepOld: true, id: entry.id, track: m.track, start: n(m.start) ?? 0, ctx0: n(m.ctx0), first, latency: n(m.latency) ?? 0, from: Math.max(0, n(m.from) ?? 0), data, name});
     if (ok === 'early') { discard(entry.id); return true; }
@@ -1222,10 +1384,10 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
   }
 
   if (phone) mob = createMobile({platform, engine, ui, art, sourcePeaks, logo: document.querySelector('.brand img').src, project: P, doc: () => doc, get S() { return S; }, get L() { return L; }, get lang() { return lang; }, get audioOn() { return audioOn; },
-    vocals, trackName, busyText, saveText, alerts, fxDown, interrupt, locked, change, importFiles, ensureAudio, sendParams, sync, play, stop, seek, record, stopRecording, renderWav, exportError, afterHistory, open: id => $(id).click()});
+    vocals, trackName, busyText, saveText, alerts, fxDown, interrupt, locked, change, importFiles, ensureAudio, sendParams, sync, play, stop, seek, record, stopRecording, renderWav, renderStems, stemList: at => stemTracks(P()).filter(x => !x.skip).map(x => ({id: x.track.id, name: trackName(x.track), bytes: stemBytes(P(), at, x.track.id)})), getTap: () => tap, fmtBytes, tapPick, setTap: v => { tap = v; }, exportError, afterHistory, open: id => $(id).click()});
   applyLang();
   paintAll();
-  // 連續兩次打開都沒算完（多半是記憶體不夠整頁被關掉）：先不算，讓人有機會把備份拿走。
+  // 連續兩次打開都沒算完：先不算，讓人有機會下載備份。
   if (loaded.project && canSave()) {
     const tries = (Number(await store.kv.get('boot').catch(() => 0)) || 0) + 1;
     ui.booting = true; ui.bootTry = tries;
@@ -1237,6 +1399,6 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
   else if (mineOnly === null) toast(S.noLock, 9000);
   if (ui.storage !== 'off') askRecover().catch(e => console.error(e));
   if (mob) mob.start(); else requestAnimationFrame(frameLoop);
-  // 給自動測試用的唯讀窗口（不影響使用者）。
+  // 自動測試用。
   return {doc, engine, ui, store, fetchAudio: id => sink.fetch(id), get project() { return P(); }, addTool: (tid, id) => change('tool', p => E.addTool(p, tid, id)), play, stop, record, stopRecording, interrupt, importFiles, split, sync, save, sendParams, ensureAudio, backup, openBackup, unfinished, recover, platform, mob, get lang() { return lang; }};
 }

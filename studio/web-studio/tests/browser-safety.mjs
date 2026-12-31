@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// 錄音不能掉：用真的瀏覽器把會出事的情況都演一遍。在 studio/ 執行：node web-studio/tests/browser-safety.mjs
+// 錄音不能掉：把會出事的情況都演一遍。在 studio/ 執行：node web-studio/tests/browser-safety.mjs
 import {readFileSync} from 'node:fs';
 import {launch, serve} from './browser-lib.mjs';
 const site = await serve(), browser = await launch(), results = [];
 const check = (ok, what, detail = '') => { results.push(!!ok); console.log(`${ok ? '✔' : '✖'} ${what}${detail === '' ? '' : ` — ${detail}`}`); };
-// 抓住頁面自己建立的麥克風、聲卡、背景執行緒，才能在測試裡把它們弄壞。
+// 抓住頁面建立的麥克風、聲卡、背景執行緒，才能弄壞它們。
 const hooks = () => {
   const w = window; w.__mics = []; w.__ctx = []; w.__workers = []; w.__asks = 0;
   const gum = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
@@ -54,7 +54,6 @@ async function crash() {
   const left = await p.evaluate(async () => (await window.__studio.store.kv.keys()).filter(k => k.startsWith('rec:')));
   check(left.length >= 6, '錄到一半分頁被殺：磁碟上有錄音日誌', `${left.length - 1} 塊`);
   check(await until(p, () => document.getElementById('askDlg').open), '重開後主動詢問要不要放回');
-  // 再抽掉中間一塊
   const blocks = left.filter(k => !k.endsWith('meta')).sort();
   const at = k => Number(k.split(':').pop()) - Number(blocks[0].split(':').pop()), next = await p.evaluate(async k => [...new Float32Array(await window.__studio.store.kv.get(k))], blocks[3]);
   await p.evaluate(k => window.__studio.store.kv.del(k), blocks[2]);
@@ -63,7 +62,7 @@ async function crash() {
   await p.click('#askYes'); await until(p, () => window.__studio.project.tracks[1].clips.length);
   const [k] = await clips(p), seconds = k?.frames / 48000;
   check(k && seconds > 4.5, '救回來，長度不因缺一塊而縮短', `${seconds?.toFixed(2)} 秒`);
-  // 缺的那段全是 0，下一塊的每個樣本都還在原本的位置
+  // 缺的那段全是 0，後面的樣本位置不變
   const hole = await p.evaluate(([a, b, next]) => { const s = window.__studio, x = s.engine.sources.get(s.project.tracks[1].clips[0].source)[0]; return [x.subarray(a, b).every(v => v === 0), next.some(v => v !== 0) && next.every((v, i) => x[b + i] === v)]; }, [at(blocks[2]), at(blocks[3]), next]);
   check(hole.every(Boolean), '缺的那塊是靜音，後面沒有往前擠', hole.join());
   await until(p, async () => !(await window.__studio.store.kv.keys()).some(x => x.startsWith('rec:')));
@@ -71,7 +70,7 @@ async function crash() {
   check(!await p.evaluate(() => document.getElementById('askDlg').open) && (await clips(p)).length === 1, '放回之後不會再問一次');
   await c.close();
 }
-// 救回之後存不進去：打開「本機資料」不能把磁碟上唯一的一份刪掉。後來重唱的也不能被蓋掉。
+// 救回之後存不進去：不能刪掉磁碟上唯一的一份，也不能蓋掉後來唱的。
 async function recoverFull() {
   const c = await context(); let p = await open(c);
   await quiet(p); await take(p, 3500);
@@ -116,7 +115,7 @@ async function twoTabs() {
   await b.goto(site.url('&b')); await b.locator('#notice').waitFor({timeout: 15000}).catch(() => {});
   check(await b.locator('#notice').isVisible() && !await b.evaluate(() => !!window.__studio?.project), '第二個分頁不會打開草稿，會說明原因', await b.textContent('#noticeTitle'));
   await a.evaluate(() => window.__studio.doc.change('n', q => { q.name = '甲'; }));
-  // 等真的存好再關，不能只等固定秒數：機器慢時會還沒存就被關掉。
+  // 等真的存好再關，機器慢時固定秒數不夠。
   check(await until(a, () => window.__studio.ui.savedRev === window.__studio.ui.rev), '關掉之前，第一個分頁自動存好');
   await a.close({runBeforeUnload: false});
   check(await until(b, () => window.__studio?.project.name === '甲'), '關掉第一個，第二個自動打開最新草稿', await b.evaluate(() => window.__studio?.project?.name ?? '沒有打開'));
@@ -160,7 +159,7 @@ async function exportFails() {
   const [dl] = await Promise.all([p.waitForEvent('download', {timeout: 20000}), p.click('#exportGo')]);
   check(readFileSync(await dl.path()).length > 48000 * 6, '重按就匯出成功', dl.suggestedFilename());
   check(await p.locator('#seal').isVisible(), '完成後蓋上官印');
-  // 聲卡被系統收走：可以重開一個繼續匯出，或說明失敗，就是不能卡住。
+  // 聲卡被系統收走：可以繼續或說明失敗，就是不能卡住。
   await p.evaluate(() => { document.getElementById('exportStatus').textContent = ''; return window.__ctx.at(-1).close(); });
   await p.click('#exportGo');
   const t0 = Date.now(), over = await p.waitForFunction(() => !document.getElementById('exportGo').disabled && /沒有回應|封好了/.test(document.getElementById('exportStatus').textContent), null, {timeout: 25000}).then(() => true, () => false);

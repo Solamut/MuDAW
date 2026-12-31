@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// 錄音不能掉：草稿保護、錄音日誌、備份檔、混音器收訊順序、重複匯出、算圖失敗重試。
+// 草稿保護、錄音日誌、備份檔、混音器收訊順序、重複匯出、算圖重試。
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {emptyProject, check, track, presetChain, VERSION, MAX_END} from '../src/core/project.mjs';
@@ -178,7 +178,7 @@ test('開著時網站資料被清掉：連線重開後整份重存，不會只�
   kv.map.clear(); kv.onReopen();
   await store.save(p, get);
   assert.deepEqual(await srcs(kv), ['src:a', 'src:bk']);
-  // 寫到一半才重開：這次要算失敗，下次補齊
+  // 寫到一半才重開：這次算失敗，下次補齊
   kv.map.clear(); const put = kv.put.bind(kv); let n = 0;
   kv.put = async (k, v) => { if (++n === 1) kv.onReopen(); return put(k, v); };
   p.sources.a.name = 'x';

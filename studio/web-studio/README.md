@@ -8,6 +8,20 @@
 
 改自蘇白（Subaiyaya）的 [ScissorSound](https://github.com/Subaiyaya/scissorsound) 網頁翻唱錄音室。沒有使用原作者的插圖。
 
+## 片段控制與分軌
+
+滑過聲音片段，左上角會出現增益旋鈕、靜音和獨奏。旋鈕上下拖，按 Shift 微調，點兩下歸零，停在上面也可以用滾輪或方向鍵。只用鍵盤時，按 Tab 到片段，方向鍵換片段，再按 Tab 到旋鈕。操作參考 REAPER，沒有使用它的程式碼。滑過才出現、滾輪調整，以及獨奏涵蓋整個專案，是這裡自己的設計。
+
+匯出可以選立體聲混音（24-bit WAV）或分軌。分軌每軌一個 32-bit 浮點 WAV，48 kHz、等長、不經過主輸出限幅，包成一個 ZIP：
+
+| 取點 | 內容 |
+|---|---|
+| Pre-FX | 剪輯和片段增益之後，效果器之前 |
+| Pre-Fader | 效果器之後，音量與左右之前 |
+| Post-Fader | 再加上音量與左右；全部相加等於限幅前的混音 |
+
+聽不到的軌（靜音，或被獨奏排除）不匯出。手機可以只匯出一軌；整包估計超過 400 MB 時，只能一軌一軌匯出。
+
 ## 建置
 
 在 `studio/` 執行，需要 Node.js 22 以上與 Emscripten 7.0.5（安裝方式見 [web/README.md](../web/README.md)）。
@@ -25,12 +39,12 @@ node web-studio/serve.mjs                              # 打開 http://localhost
 不出聲，也不碰真的麥克風。
 
 ~~~bash
-node --test web-studio/tests/*.test.mjs                # 引擎、剪輯、草稿、錄音日誌、備份、降噪
+node --test web-studio/tests/*.test.mjs                # 引擎、剪輯、片段控制、分軌、草稿、錄音日誌、備份、降噪
 node web/compare.mjs hush-simd                         # 降噪的網頁版與原生版逐樣本比對
 npm i --no-save playwright && npx playwright install chromium
 node web-studio/tests/browser.mjs                      # 從匯入到匯出操作一遍
 node web-studio/tests/browser-safety.mjs               # 當機、拔麥克風、空間滿、兩個分頁、匯出失敗
-node web-studio/tests/ui.mjs                           # 折疊、說明、語言、效果器下載、裝置選擇
+node web-studio/tests/ui.mjs                           # 折疊、說明、語言、效果器下載、裝置選擇、片段控制、分軌
 node web-studio/tests/mobile.mjs                       # 手機版從錄音到匯出
 ~~~
 

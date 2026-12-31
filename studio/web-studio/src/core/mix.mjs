@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// 混音只有這一份：播放時在 AudioWorklet 裡一小段一小段呼叫，匯出時在背景一大段一大段呼叫，
-// 同樣的數字、同樣的順序，所以聽到的就是匯出的（測試逐樣本比對）。
+// 播放和匯出共用這一份混音，
+// 所以聽到的就是匯出的（測試逐樣本比對）。
 export const CEILING_DB = -0.3, RELEASE_MS = 120;
 
-// 聲像：單聲道軌用等功率（正中間兩邊各 -3 dB），立體聲軌用平衡（正中間不變）。
+// 單聲道用等功率（正中間 -3 dB），立體聲用平衡（正中間不變）。
 export function gains(vol, pan, channels) {
   const g = 10 ** (vol / 20);
   if (channels === 1) { const a = (pan + 1) * Math.PI / 4; return [g * Math.cos(a), g * Math.sin(a)]; }
@@ -17,18 +17,18 @@ export class Mixer {
     this.ceiling = 10 ** (CEILING_DB / 20);
     this.release = Math.exp(-1 / (RELEASE_MS / 1000 * rate));
     this.limiter = true;
-    this.params = new Map(); // 最新的音量與聲像：聲音比參數晚到、或聲道數變了，都要重算增益
+    this.params = new Map(); // 聲音可能比參數晚到，聲道數也會變，都要重算增益
     this.reset();
   }
-  // data：從時間軸 0 開始、已套好工具鏈的整軌聲音（每聲道一個 Float32Array）。
+  // data：從時間軸 0 開始、已套好工具鏈的整軌聲音。
   setAudio(id, data) {
     const t = this.tracks.get(id) ?? {gL: 0, gR: 0, peak: 0};
     t.data = data;
-    t.patch = null; // 正式結果到了，預覽作廢
+    t.patch = null;
     this.tracks.set(id, t);
     this.regain(id);
   }
-  // 預覽：時間軸 at 起蓋上一小段新算的聲音，頭尾 5 ms 和舊的交叉淡化。匯出永遠不會有這個（匯出等正式結果）。
+  // 預覽：從 at 起蓋上一小段新聲音，頭尾 5 ms 交叉淡化。匯出不會有這個。
   setPatch(id, patch) {
     const t = this.tracks.get(id) ?? {gL: 0, gR: 0, peak: 0, data: null};
     t.patch = patch && patch.data[0].length ? {...patch, fade: Math.min(240, patch.data[0].length >> 1)} : null;
@@ -38,13 +38,15 @@ export class Mixer {
   remove(id) { this.tracks.delete(id); this.params.delete(id); }
   regain(id) {
     const t = this.tracks.get(id), p = this.params.get(id);
+    if (t && p) t.gates = p.gates?.length ? p.gates : null;
     if (t && p) [t.gL, t.gR] = p.audible ? gains(p.vol, p.pan, (t.data ?? t.patch?.data)?.length ?? 1) : [0, 0];
   }
-  // list：[{id, vol, pan, mute, solo}]，靜音與獨奏在這裡算成增益，不用重剪。
+  // list：[{id, vol, pan, mute, solo, gates}]
+  // gates：[[起, 迄]]，重剪好以前先蓋掉的範圍。
   setParams(list, limiter = true) {
     const solo = list.some(t => t.solo && !t.mute);
     for (const p of list) {
-      this.params.set(p.id, {vol: p.vol, pan: p.pan, audible: !p.mute && (!solo || p.solo)});
+      this.params.set(p.id, {vol: p.vol, pan: p.pan, audible: !p.mute && (!solo || p.solo), gates: p.gates});
       this.regain(p.id);
     }
     this.limiter = limiter;
@@ -71,6 +73,7 @@ export class Mixer {
             x += w * (P.data[0][q] - x); y += w * (P.data[P.data.length - 1][q] - y);
           }
         }
+        if (t.gates) for (const [s, e] of t.gates) if (k >= s && k < e) { const w = Math.max(0, 1 - (k - s) / 96, 1 - (e - k) / 96); x *= w; y *= w; }
         const l = x * t.gL, r = y * t.gR;
         L[i] += l; R[i] += r;
         const m = l > r ? (l > -r ? l : -r) : (r > -l ? r : -l);
@@ -78,7 +81,7 @@ export class Mixer {
       }
       t.peak = peak;
     }
-    // 主輸出安全限幅：混音沒超過 -0.3 dBFS 時增益一直是 1（等於沒開）；超過才瞬間壓、再慢慢放開，並記下次數。
+    // 安全限幅：超過 -0.3 dBFS 才瞬間壓、慢慢放開，並記下次數。
     let g = this.g, pl = 0, pr = 0;
     const c = this.ceiling, rel = this.release;
     for (let i = 0; i < n; ++i) {
@@ -97,8 +100,8 @@ export class Mixer {
   }
 }
 
-// 節拍器：只在監聽時加進去，不會進匯出。重拍高、其他拍低。
-// tick：短促的敲擊聲（30 ms）；chime：風鈴，幾個不成整數倍的泛音慢慢散掉。
+// 節拍器只在監聽時加，不進匯出。
+// tick：敲擊聲；chime：風鈴。
 const CHIME = [[1, 1], [2.76, .45], [5.4, .2]];
 export function metronome(L, R, from, n, bpm, rate, perBar, level = .25, kind = 'tick') {
   const beat = rate * 60 / bpm, chime = kind === 'chime', len = Math.round(rate * (chime ? Math.min(.45, 54 / bpm) : .03));

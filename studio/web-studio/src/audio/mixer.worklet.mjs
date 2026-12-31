@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// 播放用的 AudioWorklet：每 128 個樣本呼叫一次和匯出同一份 Mixer，另外只在監聽時加節拍器和量測用的聲音。
-// 聲卡時鐘 currentFrame 和錄音那邊共用，錄音擺位置就靠它。
+// 播放用的 AudioWorklet，和匯出用同一份 Mixer；節拍器和量測聲只在監聽時加。
+// 聲卡時鐘 currentFrame 和錄音共用，錄音擺位置靠它。
 import {Mixer, metronome} from '../core/mix.mjs';
 
 class MixerProcessor extends AudioWorkletProcessor {
@@ -10,27 +10,31 @@ class MixerProcessor extends AudioWorkletProcessor {
     this.playing = false;
     this.metro = {on: false, bpm: 120, perBar: 4, level: .25};
     this.hold = {}; this.peakL = 0; this.peakR = 0; this.since = 0;
-    this.versions = new Map(); // 音軌 → [{key, data}]：成品由這裡保管（主畫面不留第二份）
+    this.versions = new Map(); // 音軌 → [{key, data}]，主畫面不留第二份
+    this.now = new Map();      // 音軌 → 目前這版的 key
     this.port.onmessage = ({data: m}) => this.handle(m);
-    // 也可以在建立時就帶一串訊息（離線算圖時用，保證第一格之前就到）。
+    // 離線算圖時用，保證第一格之前就到。
     for (const m of options?.processorOptions?.init ?? []) this.handle(m);
   }
   handle(m) {
     if (m.type === 'audio') {
       if (m.key !== undefined) { const list = (this.versions.get(m.id) ?? []).filter(v => v.key !== m.key); list.unshift({key: m.key, data: m.data}); this.versions.set(m.id, list.slice(0, m.keep ?? 1)); }
+      this.now.set(m.id, m.key);
       this.mixer.setAudio(m.id, m.data);
     }
-    else if (m.type === 'show') { const v = this.versions.get(m.id)?.find(x => x.key === m.key); if (v) this.mixer.setAudio(m.id, v.data); }
-    else if (m.type === 'remove') { this.mixer.remove(m.id); this.versions.delete(m.id); }
+    else if (m.type === 'show') { const v = this.versions.get(m.id)?.find(x => x.key === m.key); if (v) { this.now.set(m.id, m.key); this.mixer.setAudio(m.id, v.data); } }
+    else if (m.type === 'remove') { this.mixer.remove(m.id); this.versions.delete(m.id); this.now.delete(m.id); }
     else if (m.type === 'get') {
-      // 測試或除錯用：拿目前這版的複本
+      // 測試用
       const d = this.mixer.tracks.get(m.id)?.data;
       this.port.postMessage({type: 'got', serial: m.serial, data: d ? d.map(x => x.slice()) : null});
     }
     else if (m.type === 'export') {
-      // 匯出：另一個 Mixer、同樣的聲音與參數，從頭一段一段混（每次只混一段，聲卡執行緒不會被卡住太久）。
-      // 認序號：取消後重按時，舊的那次不能混進新的。
-      if (m.from === 0) { this.exSerial = m.serial; this.ex = new Mixer(sampleRate); for (const [id, t] of this.mixer.tracks) if (t.data) this.ex.setAudio(id, t.data); this.ex.setParams(m.tracks, m.limiter); }
+      // 匯出：另開一個 Mixer，每次只混一段，聲卡執行緒才不會卡住。
+      // 認序號：取消後重按，舊的那次不能混進新的。
+      // 版本不符就回報，不拿別版充數；第一段之後聲音就固定了。
+      if (m.from === 0 && m.keys && Object.entries(m.keys).some(([id, key]) => this.now.get(id) !== key)) { this.port.postMessage({type: 'export-chunk', serial: m.serial, from: 0, moved: true}); return; }
+      if (m.from === 0) { this.exSerial = m.serial; this.ex = new Mixer(sampleRate); for (const {id} of m.tracks) { const t = this.mixer.tracks.get(id); if (t?.data) this.ex.setAudio(id, t.data); } this.ex.setParams(m.tracks, m.limiter); }
       if (!this.ex || this.exSerial !== m.serial) return;
       const L = new Float32Array(m.n), R = new Float32Array(m.n);
       this.ex.process(L, R, m.from, m.n);
@@ -38,6 +42,7 @@ class MixerProcessor extends AudioWorkletProcessor {
       this.port.postMessage({type: 'export-chunk', serial: m.serial, from: m.from, L, R, limiter: {acted: ex.acted, maxReductionDb: ex.maxReduction ? 20 * Math.log10(1 - ex.maxReduction) : 0, overs: ex.overs}}, [L.buffer, R.buffer]);
       if (m.last) this.ex = null;
     }
+    else if (m.type === 'export-end') { if (this.exSerial === m.serial) this.ex = null; }
     else if (m.type === 'patch') this.mixer.setPatch(m.id, m.patch);
     else if (m.type === 'params') { this.mixer.setParams(m.tracks, m.limiter); if (m.metro) this.metro = m.metro; }
     else if (m.type === 'play') { this.pending = m; }
@@ -47,7 +52,7 @@ class MixerProcessor extends AudioWorkletProcessor {
   process(inputs, outputs) {
     const out = outputs[0], L = out[0], R = out[1] ?? out[0], n = L.length;
     if (this.pending) {
-      // 下一個樣本就是時間軸 start；回報對應的聲卡時鐘，錄音那邊用同一個數字。
+      // 下一個樣本就是時間軸 start，錄音用同一個時鐘數字。
       const m = this.pending;
       this.pending = null;
       Object.assign(this, {playing: true, start: m.start, ctx0: currentFrame, end: m.end ?? Infinity, metroFrom: m.metroFrom ?? -Infinity, metroTo: m.metroTo ?? Infinity});

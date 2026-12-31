@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// 瀏覽器測試共用：無頭、靜音、假的麥克風裝置，不碰真的麥克風。
-// 要 Playwright：npm i --no-save playwright（或 PW=別處的 playwright／playwright-core 路徑）。
-// 瀏覽器：BROWSER=執行檔路徑；沒給就用 Playwright 自己下載的 Chromium。
+// 瀏覽器測試共用：無頭、靜音、假的麥克風。
+// 要 Playwright：npm i --no-save playwright，或 PW=playwright-core 的路徑。
+// BROWSER=執行檔路徑；沒給就用 Playwright 的 Chromium。
 import {createRequire} from 'node:module';
 import {createServer} from 'node:http';
 import {readFileSync} from 'node:fs';
@@ -16,7 +16,7 @@ const memoryUsed = () => {
   } catch { /* 量不到就不管 */ }
   return 0;
 };
-// ENGINE=webkit：接近 iPhone 的引擎（沒有假麥克風，錄音要略過）。
+// ENGINE=webkit：接近 iPhone，沒有假麥克風。
 export async function launch() {
   const browser = process.env.ENGINE === 'webkit' ? await pw.webkit.launch({headless: true}) : await pw.chromium.launch({executablePath: process.env.BROWSER, headless: true,
     args: ['--mute-audio', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required']});
@@ -25,8 +25,8 @@ export async function launch() {
   browser.close = async () => { clearInterval(dog); await close(); };
   return browser;
 }
-// 用 http://127.0.0.1 開（分頁鎖、麥克風都要安全環境），並記下每一個連線：只能有載入頁面，和用到效果器時的 fx/。down 設成 true 模擬效果器下載不到。
-// 網址要用 127.0.0.1：測試用的建置只准從本機的 fx/ 載入效果器。
+// 記下每一個連線，只能有頁面和 fx/。down：模擬效果器下載不到。
+// 測試用的建置只准從 127.0.0.1 載入效果器。
 export async function serve() {
   const root = resolve('web-studio/dist'), hits = [];
   const server = createServer(async (q, r) => { hits.push(`${q.method} ${q.url}`); 

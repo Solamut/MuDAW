@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// 改參數快速聽到：存檔點（前面沒改的工具不重算）與播放頭附近先預覽。最後結果一定和從頭整段算逐樣本相同。
+// 存檔點與預覽。最後結果一定和從頭算逐樣本相同。
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {voice} from '../../web/signal.mjs';
@@ -22,7 +22,7 @@ test('存檔點：改後面的工具只重算後面，結果和從頭算逐樣�
   const run = async keepAt => tr.render({serial: ++serial, rate: R, audio: x.map(v => v.slice()), slots, input, keepAt});
   let r = await run(-1);
   eq(r.audio, await fresh(x, slots), '第一次');
-  // 改第 7 款（glue）：第一次從頭算，順便存 glue 之前
+  // 第一次從頭算，順便存 glue 之前
   slots = slots.map((s, i) => i === 6 ? {...s, set: {...s.set, amount: 80}} : s);
   r = await run(6);
   assert.equal(r.start, 0); assert.equal(r.kept, 6);
@@ -33,24 +33,24 @@ test('存檔點：改後面的工具只重算後面，結果和從頭算逐樣�
   assert.equal(r.start, 6, '前 6 款沒重算');
   eq(r.audio, await fresh(x, slots), '接著算');
   for (const id of ['click', 'room', 'magnet']) assert.ok(r.meters[id].data.some(v => v > -100), `${id} 錶頭沿用存檔點的`);
-  // 改更後面的 push：存檔點仍可用（從 glue 開始算），改存 push 之前
+  // 改更後面的 push：存檔點仍可用，改存 push 之前
   slots = slots.map((s, i) => i === 8 ? {...s, set: {...s.set, drive: 6}} : s);
   r = await run(8);
   assert.equal(r.start, 6); assert.equal(r.kept, 8);
   eq(r.audio, await fresh(x, slots), '改更後面');
-  // 改更前面的 ride：不能用，從頭算
+  // 改更前面的 ride：從頭算
   slots = slots.map((s, i) => i === 3 ? {...s, set: {...s.set, range: 12}} : s);
   r = await run(3);
   assert.equal(r.start, 0);
   eq(r.audio, await fresh(x, slots), '改更前面');
-  // 乾聲換了（片段移動）：不能用
+  // 片段移動：存檔點不能用
   const y = voice(R, 1, 8).map(v => v.map(s => s * .5));
   r = await tr.render({serial: ++serial, rate: R, audio: y.map(v => v.slice()), slots, input: 'dry-2', keepAt: 3});
   assert.equal(r.start, 0);
   eq(r.audio, await fresh(y, slots), '乾聲換了');
 });
 
-// 預覽與正式結果有多像：波形（dB，越大越像）與 20 ms 音量包絡（dB 誤差）。
+// 預覽有多像：波形（dB，越大越像）與 20 ms 音量包絡（dB 誤差）。
 function likeness(patch, want) {
   let err = 0, sig = 0, env = 0, n = 0;
   const p = patch.data[0], w = want[0].subarray(patch.at, patch.at + p.length), hop = 960;
@@ -79,9 +79,9 @@ test('預覽：先送出播放頭附近一段（比整段快很多），整段�
     assert.ok(patchAt < total / 3, `預覽 ${patchAt.toFixed(0)} ms，整段 ${total.toFixed(0)} ms`);
     const k = likeness(patch, want);
     console.log(`  第 ${round} 次：預覽 ${patchAt.toFixed(0)} ms／整段 ${total.toFixed(0)} ms，波形相似 ${k.snr.toFixed(1)} dB，音量包絡平均差 ${k.envDb.toFixed(2)} dB`);
-    // 第 1 次預覽要從頭算九款（含 Pitch Magnet：它重新合成的相位跟整首的歷史有關，波形不會一樣，但音量與音高一樣）。
+    // Pitch Magnet 重新合成的相位跟整首的歷史有關，波形不會一樣，但音量與音高一樣。
     if (round === 1) assert.ok(k.envDb < 1, `音量包絡差 ${k.envDb} dB`);
-    // 第 2 次從存檔點（glue 之前）開始，後面三款的狀態很快就收斂，預覽幾乎就是正式結果。
+    // 從 glue 之前開始，後面三款很快收斂，幾乎就是正式結果。
     else assert.ok(k.snr > 60, `波形相似只有 ${k.snr} dB`);
   }
 });
@@ -110,7 +110,6 @@ test('引擎：正在編輯的軌改參數，先收到標示為預覽的片段�
   assert.equal(e.sink.tracks.get(v.id).patch, null, '正式結果到了，預覽作廢');
   const t = track(q, v.id), want = await renderChain({modules, rate: R, audio: assemble(t.clips, audio, q.sources, got[1].data[0].length, 1, R), slots: activeSlots(t)});
   eq(got[1].data, want.audio, '正式結果逐樣本相同');
-  // 再改一次同一款：從存檔點開始
   const q2 = structuredClone(q); track(q2, v.id).chain.find(s => s.id === 'glue').values.amount = 30;
   await e.sync(q2);
   const log = e.renderer.log.filter(l => l.track === v.id).at(-1);

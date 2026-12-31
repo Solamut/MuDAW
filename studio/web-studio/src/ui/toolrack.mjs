@@ -1,8 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// 工具鏈＋工具面板：獨立元件，給一份工具定義與狀態就能畫，動作全部用 onAction 丟出去。
-// 編號牌由左到右、開關小標，選中的牌子指向下面打開的面板
-// （圖示、名稱、一句話、大圖、少數大控制、「更多細節」）。桌機版和其他頁面可以原封不動拿去用。
-//
+// 工具鏈＋工具面板：獨立元件，動作全部用 onAction 丟出去。
 // createToolRack(root, {defs, text, art, graphs, onAction})
 //   defs：{工具: {name, params: [{id,min,max,def,step,unit,show,type}]}}（web/app/tools.mjs 的 TOOLS）
 //   text：{tools: {工具: {nick, role, params}}, eqTypes, roots, scales, ui: {...}}
@@ -114,7 +111,7 @@ export function createToolRack(root, {defs, text, art, graphs, onAction}) {
     if (tag) tag.textContent = gr.tag(ctx);
   }
 
-  // 圖上的點：拖拉直接改參數（連續拖拉只算一步復原）。
+  // 連續拖拉只算一步復原。
   const handleAt = e => {
     const s = slotOf(view.open) ?? view.chain[0], gr = graphs[s.id], r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
     const hs = gr.handles(r.width, r.height, graphCtx(lastLive));
@@ -169,7 +166,7 @@ export function createToolRack(root, {defs, text, art, graphs, onAction}) {
     else if (e.target.closest('[data-prange]')) onAction({type: 'commit'});
   });
 
-  // 貼紙：點一下打開、開關小標切換、拖拉或 Alt＋左右鍵換順序。
+  // 點一下打開、小標切換開關、拖拉或 Alt＋左右鍵換順序。
   strip.addEventListener('click', e => {
     if (sticker?.moved) return;
     if (e.target.closest('[data-add]')) return onAction({type: 'add'});
@@ -224,7 +221,7 @@ export function createToolRack(root, {defs, text, art, graphs, onAction}) {
   strip.addEventListener('pointerup', endSticker);
   strip.addEventListener('pointercancel', endSticker);
 
-  // 拖拉中用：只換數值、重畫圖，不重建 DOM（重建會打斷正在拖的滑桿或圖上的點）。
+  // 拖拉中用：不重建 DOM，不然會打斷拖拉。
   function update(v) {
     view = v;
     const s = slotOf(v.open) ?? v.chain[0];
@@ -238,8 +235,8 @@ export function createToolRack(root, {defs, text, art, graphs, onAction}) {
     if (s.id === 'eq') wrap.querySelectorAll('[data-band]').forEach(b => b.classList.toggle('lit', !!s.values['on' + b.dataset.band]));
     draw();
   }
-  // 重剪進度：就地更新圖上的小標。
-  // text 由外面給（重剪中、排隊中、預覽中…），preview 時換顏色，提醒聽到的不是最終版。
+  // 就地更新重剪進度。
+  // preview：換顏色，提醒聽到的不是最終版。
   function status({busy, progress, text, preview}) {
     const box = wrap.querySelector('.eq-viz-box');
     if (!box) return;

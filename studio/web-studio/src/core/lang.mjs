@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// 介面只有繁體中文和英文。順序：網址的 ?lang=、上次在設定選的、瀏覽器偏好（照順序找第一個有支援的），都沒有就用英文。
+// 順序：網址的 ?lang=、上次選的、瀏覽器偏好，都沒有就用英文。
 export const LANG_ORDER = ['zh-TW', 'en'];
 export function matchLang(want) {
   const s = String(want ?? '').trim().toLowerCase().replace(/_/g, '-');

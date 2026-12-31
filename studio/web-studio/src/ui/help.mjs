@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// 說明模式的文字，和工具的功能名稱。按「？」之後，滑鼠移過去或鍵盤移到才會出現；平常畫面上沒有提示。
-// 每則：[一句話, 快速鍵, 標題]。標題沒寫就用控制項自己的名稱；一句話可以留空。
+// 說明模式的文字和工具的功能名稱。按「？」之後才會出現。
+// 每則：[一句話, 快速鍵, 標題]。沒寫標題就用控制項自己的名稱。
 const mac = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform ?? '');
 const UNDO = mac ? '⌘ Z' : 'Ctrl Z', REDO = mac ? '⇧ ⌘ Z' : 'Ctrl Y';
 export const HELP = {
@@ -11,7 +11,7 @@ export const HELP = {
     save: ['自動存在這個瀏覽器。點開可以下載備份。'], export: ['在你的電腦混成一個 WAV，不會上傳。'], master: ['所有音軌混在一起的音量，太滿會破音。', '', '主輸出'],
     addBacking: ['會換掉原本的伴奏。'], addVocal: ['最多 4 條，可以疊和聲。'], cut: ['從播放線剪成兩段。', 'S'], undo: ['', UNDO], redo: ['', REDO], snap: ['拖拉時貼齊拍點。'], zoomOut: ['', '−'], zoomIn: ['', '＋'], latency: ['錄好的聲音慢半拍時，在這裡校正。'],
     track: ['點一下選取，點兩下名稱可以改名。', '', '音軌'], mute: ['這軌不出聲。'], solo: ['只聽這軌。'], arm: ['錄音會錄到這軌。'], vol: ['', '', '音量'], pan: ['聲音擺在左邊或右邊。', '', '左右'], fx: ['打開這軌的調聲台。'], removeTrack: ['可以復原。'],
-    ruler: ['點一下，從這裡開始播。', '', '時間尺'], clip: ['拖中間移動，拖兩邊修剪。', 'Delete 刪除', '片段'], lane: ['音檔可以直接拖進來。', '', '時間軸'],
+    ruler: ['點一下，從這裡開始播。', '', '時間尺'], clip: ['拖中間移動，拖兩邊修剪。方向鍵換片段。', 'Delete 刪除', '片段'], clipGain: ['進效果器之前的音量。上下拖或滾輪，按 Shift 微調，點兩下歸零。', '↑ ↓'], clipMute: ['這段不出聲。'], clipSolo: ['整首只聽這段，可以選好幾段。'], lane: ['音檔可以直接拖進來。', '', '時間軸'],
     rack: ['', 'E'], bypass: ['暫時聽原音，比較前後差別。'], toolPower: ['關掉就跳過這個工具。', '', '開關'], addTool: ['聲音由左到右依序處理。'], reset: ['這個工具全部回到預設值。'], removeTool: ['可以復原。'], more: ['顯示進階參數。'], graph: ['拖動圓點直接調整。', '', '即時圖'], band: ['選一個頻段再調整。', '', '頻段'], move: '拖動可以換順序。'
   },
   en: {
@@ -21,12 +21,12 @@ export const HELP = {
     save: ['Saved in this browser automatically. Open to download a backup.'], export: ['Mixes one WAV on your computer. Nothing is uploaded.'], master: ['The level of everything together. Too full will clip.', '', 'Master'],
     addBacking: ['Replaces the current backing.'], addVocal: ['Up to 4, for harmonies and doubles.'], cut: ['Splits in two at the playhead.', 'S'], undo: ['', UNDO], redo: ['', REDO], snap: ['Dragging sticks to the beat.'], zoomOut: ['', '−'], zoomIn: ['', '+'], latency: ['Fix takes that land late.'],
     track: ['Click to select. Double-click the name to rename.', '', 'Track'], mute: ['Silences this track.'], solo: ['Hear only this track.'], arm: ['Recording goes to this track.'], vol: ['', '', 'Volume'], pan: ['Places the sound left or right.', '', 'Pan'], fx: ['Opens the effects for this track.'], removeTrack: ['Can be undone.'],
-    ruler: ['Click to play from here.', '', 'Ruler'], clip: ['Drag to move, drag the edges to trim.', 'Delete', 'Clip'], lane: ['Drop audio files here.', '', 'Timeline'],
+    ruler: ['Click to play from here.', '', 'Ruler'], clip: ['Drag to move, drag the edges to trim. Arrow keys switch clips.', 'Delete', 'Clip'], clipGain: ['Level going into the effects. Drag up or down, or scroll. Shift for fine steps, double-click for zero.', '↑ ↓'], clipMute: ['Silences this clip.'], clipSolo: ['Hear only this clip in the whole song. You can pick several.'], lane: ['Drop audio files here.', '', 'Timeline'],
     rack: ['', 'E'], bypass: ['Hear the untreated voice to compare.'], toolPower: ['Off skips this tool.', '', 'On / off'], addTool: ['Sound runs from left to right.'], reset: ['Returns this tool to its defaults.'], removeTool: ['Can be undone.'], more: ['Shows advanced settings.'], graph: ['Drag the dots to adjust.', '', 'Live graph'], band: ['Pick a band, then adjust it.', '', 'Band'], move: 'Drag to reorder.'
   }
 };
 const p = (d, more = '') => `<path d="${d}"/>${more}`;
-// 圖示：24 格、線寬 1.8、圓頭，全部自己畫，跟著文字顏色。
+// 圖示：24 格、線寬 1.8、圓頭，全部自己畫。
 const SHAPES = {
   rewind: '<path d="M6 5v14"/><path class="f" d="M18.5 6v12L9 12z"/>', play: '<path class="f" d="M8 5.5v13l10.5-6.5z"/>', pause: '<path class="f" d="M7 5.5h3.4v13H7zM13.6 5.5H17v13h-3.4z"/>', stop: '<rect class="f" x="7" y="7" width="10" height="10" rx="1.5"/>', rec: '<circle class="f" cx="12" cy="12" r="6.5"/>',
   loop: p('M4 11V9.5A3.5 3.5 0 0 1 7.5 6H19m-3-3 3 3-3 3M20 13v1.5a3.5 3.5 0 0 1-3.5 3.5H5m3 3-3-3 3-3'), metro: p('M9 3.5h6l3.5 17h-13zM7 15h10M12 15l5.5-9'),
@@ -44,7 +44,7 @@ const SHAPES = {
 };
 export const icon = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${SHAPES[n]}</svg>`;
 
-// 說明泡泡。find(元素) 回傳 {title, sub, desc, key} 或 null。用 popover 才會蓋過對話框，也不會被捲動區裁掉。
+// find(元素) 回傳 {title, sub, desc, key} 或 null。用 popover 才會蓋過對話框。
 export function createHelp({find, onMode}) {
   const tip = document.createElement('div');
   tip.className = 'tip'; tip.id = 'helpTip'; tip.setAttribute('role', 'tooltip'); tip.popover = 'manual';
@@ -76,7 +76,7 @@ export function createHelp({find, onMode}) {
   document.addEventListener('focusout', () => { if (on) hide(); });
   document.addEventListener('keydown', e => { if (on && e.key === 'Escape' && !e.target.closest?.('input,select,dialog[open]')) set(false); });
   addEventListener('scroll', () => { if (on) hide(); }, true);
-  // 畫面重畫會換掉元素：原本指的那個不見了就收起來。
+  // 重畫後原本指的元素不見了就收起來。
   new MutationObserver(() => { if (target && !target.isConnected) hide(); }).observe(document.body, {childList: true, subtree: true});
   function set(v) { on = v; hide(); document.body.classList.toggle('helping', on); onMode(on); }
   return {set, hide, get on() { return on; }};

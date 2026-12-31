@@ -63,7 +63,9 @@
         <div class="water" id="water" aria-hidden="true"></div>
         <div class="ruler" id="ruler" data-help="ruler"><div class="ruler-ticks" id="rulerTicks"></div></div>
         <div class="lanes-wrap scroller" id="lanesWrap">
-          <div id="lanesInner"><div id="lanes"></div><div class="playhead" id="playhead"></div></div>
+          <div id="lanesInner"><div id="lanes"></div>
+            <div class="clip-bar" id="clipBar" role="group" hidden><div class="knob" id="clipGain" role="slider" tabindex="0" aria-valuemin="-60" aria-valuemax="24" data-help="clipGain"><i></i></div><output id="clipDb"></output><button type="button" class="trk-btn mute" id="clipMute" data-icon="mute" data-help="clipMute"></button><button type="button" class="trk-btn solo" id="clipSolo" data-icon="solo" data-help="clipSolo"></button></div>
+            <div class="playhead" id="playhead"></div></div>
         </div>
       </section>
     </main>
@@ -104,11 +106,13 @@
 
 <dialog id="exportDlg" class="ss-dialog">
   <h2 class="dlg-title" data-t="exportTitle"></h2>
+  <fieldset class="set-row"><legend data-t="expKind"></legend><div class="seg"><label><input type="radio" name="expKind" value="mix" checked><span data-t="expMix"></span></label><label><input type="radio" name="expKind" value="stems"><span data-t="expStems"></span></label></div></fieldset>
+  <fieldset class="taps" id="expTaps" hidden><legend class="sr-only" data-t="expTap"></legend></fieldset>
   <p class="dlg-meta" id="exportMeta"></p>
   <ul class="dlg-list" id="exportList"></ul>
   <div class="seal-row"><div class="seal" id="seal" aria-hidden="true" data-t="sealName" hidden></div><p class="dlg-note strong" id="exportStatus" role="status"></p></div>
-  <label class="dlg-check"><input type="checkbox" id="limiterOn"> <span data-t="limiter"></span></label>
-  <div class="dlg-acts"><button type="button" class="t-btn" id="exportClose" data-t="exportNo"></button><button type="button" class="t-btn primary" id="exportGo" data-t="exportGo" data-help="say:exportNote"></button></div>
+  <label class="dlg-check" id="limiterRow"><input type="checkbox" id="limiterOn"> <span data-t="limiter"></span></label>
+  <div class="dlg-acts"><button type="button" class="t-btn" id="exportClose" data-t="exportNo"></button><button type="button" class="t-btn primary" id="exportGo" data-help="say:exportNote"></button></div>
 </dialog>
 
 <dialog id="latDlg" class="ss-dialog">

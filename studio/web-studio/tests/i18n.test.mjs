@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// 只有繁體中文和英文：欄位齊全、大括號一致、沒有混到別的文字，以及語言偵測的先後。
+// 兩種語言：欄位齊全、大括號一致、沒有混到別的文字，以及偵測順序。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {LANGS} from '../../web/app/lang.mjs';
@@ -16,10 +16,10 @@ const CJK = /[\u3000-\u30ff\u3400-\u9fff\uac00-\ud7af\uff01-\uff60]/, OTHER = /[
 for (const [name, table] of Object.entries({LANGS, STUDIO, TOOLTEXT, MOBILE, HELP})) test(`${name} 兩語齊全`, () => {
   assert.deepEqual(Object.keys(table).sort(), [...LANG_ORDER].sort());
   const zh = new Map(flat(table['zh-TW'])), en = new Map(flat(table.en));
-  // 工具參數可以只改其中一語，沒改的用 LANGS 的名稱，所以分開檢查
+  // 工具參數可以只改其中一語，所以分開檢查
   const keys = m => [...m.keys()].filter(k => !k.includes('.params.') || name === 'LANGS').sort();
   assert.deepEqual(keys(en), keys(zh));
-  // sealName 是官印的圖案，兩語都蓋同一個
+  // sealName 是圖案，兩語相同
   for (const [k, v] of en) { assert.equal(holes(v), holes(zh.get(k) ?? ''), `${k} 大括號`); if (k !== '.sealName') assert.doesNotMatch(v, k.startsWith('.zoom') ? /[\u3400-\u9fff]/ : CJK, `en${k}`); }
   for (const [k, v] of zh) { assert.doesNotMatch(v, OTHER, `zh-TW${k}`); if (name !== 'HELP') assert.ok(v.trim() && (en.get(k) ?? 'x').trim(), `${k} 是空的`); }
 });

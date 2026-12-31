@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// 第 1 階段：音訊引擎。在 studio/ 執行：node --test web-studio/tests/engine.test.mjs（全程不出聲，不用麥克風）
+// 音訊引擎。在 studio/ 執行：node --test web-studio/tests/engine.test.mjs
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {voice} from '../../web/signal.mjs';
@@ -22,11 +22,11 @@ test('片段逐樣本擺在正確位置，剪過的邊才有 2 ms 淡入淡出�
   const n = 20000, src = Float32Array.from({length: n}, (_, i) => (i + 1) / 1e5), meta = {a: {frames: n, channels: 1}, b: {frames: 100, channels: 1}};
   const other = Float32Array.from({length: 100}, (_, i) => -(i + 1) / 1e5);
   const fade = fadeFrames(RATE);
-  // 1. 沒剪過的整段：一個樣本都不差，前後都是 0
+  // 1. 沒剪過的整段
   let [y] = assemble([{source: 'a', at: 1001, offset: 0, length: n}], {a: [src]}, meta, 30000, 1, RATE);
   assert.equal(y[1000], 0); assert.equal(y[1001 + n], 0);
   for (let i = 0; i < n; ++i) assert.equal(y[1001 + i], src[i]);
-  // 2. 剪過的片段：從音檔第 333 個樣本開始、長 4000，頭尾各 96 個樣本淡入淡出，中間逐樣本相同
+  // 2. 剪過的片段：頭尾各 96 個樣本淡入淡出
   [y] = assemble([{source: 'a', at: 7, offset: 333, length: 4000}], {a: [src]}, meta, 5000, 1, RATE);
   assert.equal(fade, 96);
   for (let k = 0; k < 4000; ++k) {
@@ -34,15 +34,15 @@ test('片段逐樣本擺在正確位置，剪過的邊才有 2 ms 淡入淡出�
     assert.equal(y[7 + k], want, `第 ${k} 個樣本`);
   }
   assert.equal(y[6], 0); assert.equal(y[4007], 0);
-  // 3. 重疊：後面那段蓋過前面
+  // 3. 重疊
   [y] = assemble([{source: 'a', at: 0, offset: 0, length: n}, {source: 'b', at: 500, offset: 0, length: 100}], {a: [src], b: [other]}, meta, n, 1, RATE);
   assert.equal(y[499], src[499]); assert.equal(y[500], other[0]); assert.equal(y[599], other[99]); assert.equal(y[600], src[600]);
-  // 4. 單聲道放進立體聲軌：兩邊一樣
+  // 4. 單聲道放進立體聲軌
   const [l, r] = assemble([{source: 'a', at: 3, offset: 0, length: n}], {a: [src]}, meta, n + 3, 2, RATE);
   assert.equal(same(l, r), '');
 });
 
-// 和 /try/ 背景執行緒同樣的做法（engine.mjs 的 Chain，已和原生版逐樣本比過），再除回增益。
+// 和 /try/ 同樣的做法，再除回增益。
 async function reference(x, slots) {
   const rate = RATE, ref = x.map(v => v.slice());
   for (const v of ref) tidy(v);
@@ -70,7 +70,7 @@ test('每軌套鏈的結果和現有引擎逐樣本相同（不放寬標準）�
   }
 });
 
-// 假的 AudioWorklet 環境：真的載入 mixer.worklet.mjs，一次餵 128 個樣本。
+// 假的 AudioWorklet 環境，一次餵 128 個樣本。
 async function worklet() {
   let Processor;
   globalThis.sampleRate = RATE; globalThis.currentFrame = 0;
@@ -106,7 +106,7 @@ function song() {
   addClip(p, vocals[1].id, 'v2', 96001);
   addClip(p, vocals[2].id, 'v3', 50000);
   vocals[0].chain = presetChain('muffled');
-  vocals[1].chain = presetChain('cloud'); // 有 Space Inflater，變成立體聲
+  vocals[1].chain = presetChain('cloud'); // 有殘響，變成立體聲
   Object.assign(vocals[1], {vol: -3, pan: -.4});
   Object.assign(vocals[2], {vol: 2, pan: .7, mute: true});
   Object.assign(p.tracks[0], {vol: -2, pan: .2});
@@ -130,14 +130,13 @@ test('播放（AudioWorklet 每次 128 樣本）和匯出逐樣本相同；靜�
   const q = structuredClone(p); q.tracks = q.tracks.filter(t => t.id !== vocals[2].id);
   const ex2 = await e.exportMix(q);
   assert.equal(same(ex2.L, ex.L), ''); assert.equal(same(ex2.R, ex.R), '');
-  // 獨奏
   vocals[0].solo = true;
   const s1 = await e.exportMix(p), s2 = await stream(e, p, s1.frames);
   assert.equal(same(s2.L, s1.L), '');
   const only = e.result(vocals[0].id).audio[0], [gL] = gains(vocals[0].vol, vocals[0].pan, 1);
   for (let i = 0; i < only.length; i += 997) assert.equal(s1.L[i], Math.fround(only[i] * gL), '獨奏時只剩這一軌');
   vocals[0].solo = false;
-  // 推太大聲：限幅器要動、要回報，播放與匯出仍然相同，而且不超過 -0.3 dBFS
+  // 推太大聲：限幅器要動、要回報，播放與匯出仍然相同
   for (const t of p.tracks) t.vol = 12;
   const loud = await e.exportMix(p), lp = await stream(e, p, loud.frames);
   assert.ok(loud.limiter.acted > 0 && loud.limiter.maxReductionDb < 0);
@@ -161,7 +160,7 @@ test('延遲量測：合成的回送訊號（衰減、雜訊、直流、喇叭�
     const soft = heard.map((v, i) => .5 * v + .5 * (heard[i - 1] ?? 0));
     assert.ok(Math.abs(detect(play, soft, RATE).frames - D) <= 1, '喇叭低通後差不到 1 個樣本');
   }
-  // 完整流程：預備拍一小節後從時間軸 2 秒開始錄，歌手照伴奏唱（這裡直接用伴奏當歌聲），喇叭到麥克風 2371 個樣本。
+  // 完整流程：預備拍後從 2 秒開始錄，用伴奏當歌聲，延遲 2371 個樣本。
   const D = 2371, backing = voice(RATE, 1, 8)[0], bpm = 120, countIn = 4 * RATE * 60 / bpm, from = 2 * RATE, start = from - countIn;
   const ctx0 = 123456, first = ctx0 + 384, frames = 4 * RATE;
   const mic = Float32Array.from({length: frames}, (_, k) => backing[start + (first + k - ctx0) - D] ?? 0);
@@ -203,7 +202,7 @@ test('復原不會弄丟聲音：刪掉片段、清掉沒用的音檔、再復�
   assert.ok(e.sources.has('v1'), '復原還用得到，不能丟');
   await e.sync(doc.project);
   doc.undo(); doc.undo();
-  e.cache.clear(); // 不靠快取，從音檔重剪一次
+  e.cache.clear(); // 不靠快取，重剪一次
   await e.sync(doc.project);
   assert.equal(same(e.result(id).audio[0], original), '');
   doc.redo(); doc.redo();

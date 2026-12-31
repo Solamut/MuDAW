@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// 專案文件＋復原／重做。每一步存一份完整的專案 JSON（只有數字與編號，音檔另外放），
-// 所以復原永遠拿得回原本的片段；音檔只有在「目前、復原、重做」都沒人用時才會被丟掉。
+// 專案文件＋復原／重做。每一步存一份完整的專案 JSON，音檔另外放，
+// 等「目前、復原、重做」都沒人用才丟掉。
 import {check, usedSources} from './project.mjs';
 
 export class Doc {
@@ -9,7 +9,7 @@ export class Doc {
     this.undoList = []; this.redoList = [];
     this.limit = limit; this.onChange = onChange;
   }
-  // fn 直接改一份複本；檢查不過就整個不算數，原本的專案不會變。merge：連續拖拉同一個東西只記一步。
+  // fn 改的是複本，檢查不過就不算數。merge：同一個 key 連續改只記一步。
   change(label, fn, merge = null) {
     const next = structuredClone(this.project);
     const out = fn(next);
@@ -25,7 +25,15 @@ export class Doc {
     this.onChange(this.project, label);
     return true;
   }
-  // 不進復原紀錄的設定（例如目前打開哪個工具、哪一段 EQ），一樣會存進草稿。
+  // 取消手勢：退回之前，不留紀錄。
+  revert(merge) {
+    const last = this.undoList[this.undoList.length - 1];
+    if (!merge || last?.merge !== merge) return false;
+    this.undoList.pop(); this.project = JSON.parse(last.json);
+    this.onChange(this.project, last.label);
+    return true;
+  }
+  // 不進復原紀錄，但會存進草稿（例如打開哪個工具）。
   quiet(fn) { const next = structuredClone(this.project); fn(next); check(next); this.project = next; this.onChange(this.project, null); }
   get canUndo() { return this.undoList.length > 0; }
   get canRedo() { return this.redoList.length > 0; }
@@ -39,7 +47,6 @@ export class Doc {
     this.onChange(this.project, e.label);
     return true;
   }
-  // 目前與所有復原、重做步驟用到的音檔。
   referenced() {
     const keep = usedSources(this.project);
     for (const e of [...this.undoList, ...this.redoList]) for (const id of usedSources(JSON.parse(e.json))) keep.add(id);

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// 錄音室的文字。參數名稱、音階等沿用 web/app/lang.mjs，TOOLTEXT 蓋掉工具名稱、說明與情境。{a}、{b} 會被換成數字或名稱。
-// 營運者資料會顯示在隱私說明。operator 與 contact 沒填時 build.mjs --release 會擋下來。
+// 參數名稱、音階沿用 web/app/lang.mjs，TOOLTEXT 蓋掉工具名稱、說明與情境。{a}、{b} 會被換掉。
+// 顯示在隱私說明。沒填時 build.mjs --release 會擋下來。
 export const SITE = {operator: '朔沐工作室', contact: 'solamut.studio@gmail.com', updated: '2026-12-31', source: 'https://github.com/Solamut/MuDAW'};
 export const STUDIO = {
   'zh-TW': {
@@ -14,6 +14,7 @@ export const STUDIO = {
     bypassAll: '聽原音', bypassedAll: '正在聽原音', presets: '一鍵調聲', addTool: '加工具', pickerTitle: '加入工具', pickerAll: '所有工具都已經在這軌上了。', close: '關閉', noToolYet: '按＋加入工具，或選一個一鍵調聲',
     reset: '回預設', remove: '移除', more: '更多細節', less: '收起細節', on: '開', off: '關', band: '第 {a} 段', moved: '{a} 移到第 {b} 道',
     sung: '唱到', pulled: '吸到', reduction: '壓了多少', input: '進來', output: '出去', target: '目標', ceiling: '上限', threshold: '門檻', decay: '殘響長度', predelay: '前置延遲',
+    expKind: '輸出', expMix: '立體聲混音', expStems: '分軌（Stems）', expTap: '從哪裡取聲音', 'tap-pre-fx': 'Pre-FX', 'tap-pre-fader': 'Pre-Fader', 'tap-post-fader': 'Post-Fader', 'tapNote-pre-fx': '片段增益之後、效果器之前。給混音師重新處理。', 'tapNote-pre-fader': '效果器之後、音量與左右之前。', 'tapNote-post-fader': '含音量與左右。全部疊起來就是限幅前的混音。', stemMeta: '32-bit 浮點 WAV・{a} Hz・每軌一個檔，等長・約 {b}', stemGo: '封印並下載 ZIP', stemMaking: '分軌中 {a}%', stemDone: '{a} 軌都封好了，去下載資料夾找 ZIP。', stemNote: '分軌不經過主輸出限幅。', stemNone: '每一軌都靜音或被排除了，沒有分軌可以匯出。', 'skip-mute': '不匯出：已靜音', 'skip-solo': '不匯出：別軌正在獨奏', 'skip-clips': '不匯出：片段都沒有出聲', clipsSilent: '片段都沒有出聲', clipBar: '片段：{a}', clipGainOf: '片段增益', clipMuteTip: '片段靜音', clipSoloTip: '片段獨奏', clipHidden: '這軌被靜音，或別軌正在獨奏，所以還是聽不到這段。', soloOff: '已經退出片段獨奏。',
     noData: '還沒有聲音經過這個工具', offTool: '這個工具關著', amount: '強度', exportTitle: '封存這首歌', exportMeta: '24-bit WAV・{a} Hz・立體聲・{b}',
     exportNote: '混音在你的裝置上完成，再下載到你的電腦，不會傳給我們。', exportNo: '關閉', exportGo: '封印並下載 WAV', exporting: '混音中 {a}%', exported: '封好了，去下載資料夾找它。', muted: '已靜音',
     limiterActed: '安全限幅器作用了：最多壓 {a} dB（混音超過 -0.3 dBFS 的地方）。想保留完整動態，把推子拉低一點再匯出。', limiterNone: '沒有超過 -0.3 dBFS，安全限幅器沒有動。', limiterOff: '安全限幅器已關閉，超過 0 dBFS 的地方會破音。',
@@ -62,6 +63,7 @@ export const STUDIO = {
     noToolYet: 'Press + to add a tool, or pick a one-tap sound', reset: 'Reset', remove: 'Remove', more: 'More details', less: 'Fewer details', on: 'ON',
     off: 'OFF', band: 'Band {a}', moved: '{a} moved to slot {b}', sung: 'Sung',
     pulled: 'Pulled to', reduction: 'Reduction', input: 'In', output: 'Out', target: 'Target', ceiling: 'Ceiling', threshold: 'Threshold', decay: 'Decay', predelay: 'Pre-delay',
+    expKind: 'Output', expMix: 'Stereo mix', expStems: 'Stems', expTap: 'Where to take the sound', 'tap-pre-fx': 'Pre-FX', 'tap-pre-fader': 'Pre-Fader', 'tap-post-fader': 'Post-Fader', 'tapNote-pre-fx': 'After clip gain, before effects. For a mix engineer to start from.', 'tapNote-pre-fader': 'After effects, before volume and pan.', 'tapNote-post-fader': 'With volume and pan. Together they add up to the mix before the limiter.', stemMeta: '32-bit float WAV · {a} Hz · one file per track, equal length · about {b}', stemGo: 'Seal and download ZIP', stemMaking: 'Making stems {a}%', stemDone: '{a} stem(s) sealed. Look for the ZIP in your downloads folder.', stemNote: 'Stems skip the master limiter.', stemNone: 'Every track is muted or excluded, so there are no stems to export.', 'skip-mute': 'Not exported: muted', 'skip-solo': 'Not exported: another track is soloed', 'skip-clips': 'Not exported: no clip is audible', clipsSilent: 'No clip is audible', clipBar: 'Clip: {a}', clipGainOf: 'Clip gain', clipMuteTip: 'Mute clip', clipSoloTip: 'Solo clip', clipHidden: 'This track is muted, or another track is soloed, so you still cannot hear this clip.', soloOff: 'Clip solo is off now.',
     noData: 'No audio has passed through this tool yet', offTool: 'This tool is off', amount: 'Amount',
     exportTitle: 'Seal this song', exportMeta: '24-bit WAV · {a} Hz · stereo · {b}', exportNote: 'Mixed on your device, then downloaded to your computer. It is not sent to us.',
     exportNo: 'Close', exportGo: 'Seal and download WAV', exporting: 'Mixing {a}%', exported: 'Sealed. Check your downloads folder.', muted: 'Muted',

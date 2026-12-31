@@ -1,6 +1,5 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
-/* 手機版（mobile.mjs）：直式、一欄、按鈕至少 44px。字級 20／17／15／13，輸入框 16 以上才不會被 iOS 自動放大。
-   桌機版不會套到這裡。 */
+/* 手機版。按鈕至少 44px；輸入框字級 16 以上，iOS 才不會自動放大。 */
 html.m-on,html.m-on body{height:auto;min-height:100%;overflow:visible;background:var(--porcelain)}
 html.m-on{overflow-x:clip;-webkit-text-size-adjust:100%;text-size-adjust:100%;scroll-padding:64px 0 150px}
 html.m-on body{overscroll-behavior-y:contain}
@@ -135,3 +134,11 @@ html.m-on body{overscroll-behavior-y:contain}
 @media (max-height:480px){.m-top{position:static}}
 @media (prefers-contrast:more){.m-track,.m-btn{border-color:var(--ink)}}
 @media (forced-colors:active){.m-app [aria-pressed="true"]{border:2px solid Highlight}.m-level i,.m-prog i,.m-ph{background:Highlight}}
+
+.m-on .taps label{min-height:52px;padding:8px 10px}
+.m-on .taps small{font-size:13px}
+.m-odd{display:flex;align-items:center;gap:10px}
+.m-odd span{flex:1}
+.m-one{display:flex;align-items:center;gap:10px;margin:8px 0}
+.m-one .set-pick{min-width:0}
+#mBig:empty{display:none}

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// 截圖：各工具面板（真的引擎資料、播放頭停在 3 秒）。在 studio/ 執行：node web-studio/tests/shots.mjs
+// 各工具面板的截圖。在 studio/ 執行：node web-studio/tests/shots.mjs
 import {resolve} from 'node:path';
 import {mkdirSync} from 'node:fs';
 import {launch, serve} from './browser-lib.mjs';

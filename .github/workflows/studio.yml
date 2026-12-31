@@ -1,4 +1,4 @@
-# 雲間留聲閣：每次改動都編譯並測試。只有手動執行並勾選 deploy 才會發布到 Cloudflare Workers。
+# 每次改動都編譯並測試；手動執行並勾選 deploy 才會發布。
 name: studio
 on:
   push:

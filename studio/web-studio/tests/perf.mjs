@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// 效能與記憶體：4 分鐘的歌、1 條立體聲伴奏＋4 條人聲，每條人聲九款全開。在 studio/ 執行：
+// 效能與記憶體：4 分鐘、1 條伴奏＋4 條人聲，每條九款全開。在 studio/ 執行：
 //   node web-studio/tests/perf.mjs
-// 記錄：全部重剪要多久、改一軌只重剪一軌要多久、匯出要多久、頁面與背景執行緒的記憶體、整個瀏覽器的記憶體。
 import {writeFileSync} from 'node:fs';
 import {execSync} from 'node:child_process';
 import {resolve} from 'node:path';
@@ -10,14 +9,14 @@ import {launch} from './browser-lib.mjs';
 
 const SECONDS = Number(process.env.SECONDS ?? 240);
 const mb = n => Math.round(n / 1048576);
-function edgeMemory() { // 本機所有 msedge 行程的工作集（包含使用者自己開的 Edge，只看增量）
+function edgeMemory() { // 包含使用者自己開的 Edge，只看增量
   try { return Number(execSync('powershell -NoProfile -c "(Get-Process msedge -ErrorAction SilentlyContinue | Measure-Object WorkingSet64 -Sum).Sum"').toString().trim()) || 0; } catch { return 0; }
 }
 function systemUsed() {
   try { return Number(execSync('powershell -NoProfile -c "$o=Get-CimInstance Win32_OperatingSystem; [math]::Round(100-($o.FreePhysicalMemory/$o.TotalVisibleMemorySize*100),1)"').toString().trim()); } catch { return NaN; }
 }
 const report = {seconds: SECONDS, startedAt: new Date().toISOString(), systemBefore: systemUsed()};
-// 規矩：系統記憶體不能超過 75%。開始前要留夠空間（預設 66% 以下才跑），跑的時候每秒量一次，到 74% 立刻關掉瀏覽器中止。
+// 系統記憶體不能超過 75%：66% 以下才跑，到 74% 立刻中止。
 const START_MAX = Number(process.env.START_MAX ?? 66), STOP_AT = Number(process.env.STOP_AT ?? 74);
 if (report.systemBefore > START_MAX) { console.log(`記憶體已用 ${report.systemBefore}%，高於 ${START_MAX}%，不跑`); process.exit(2); }
 const base = edgeMemory();
@@ -36,7 +35,7 @@ try {
   await page.goto(`${pathToFileURL(resolve('web-studio/dist/index.html')).href}?mute&nostorage&lang=zh-TW`);
   await page.waitForFunction(() => window.__studio);
   report.idle = {edgeMB: mb(edgeMemory() - base)};
-  // 在頁面裡合成聲音（不經過檔案）：伴奏是和弦加雜訊，人聲是會變音高的泛音列加齒音。
+  // 合成聲音：伴奏是和弦加雜訊，人聲是泛音列加齒音。
   const setup = await page.evaluate(SECONDS => {
     const s = window.__studio, R = 48000, n = SECONDS * R;
     let seed = 7;
@@ -79,7 +78,7 @@ try {
   await sample('afterRender');
   report.chains = await page.evaluate(() => window.__studio.project.tracks.map(t => `${t.kind}:${t.chain.filter(s => s.on).length}`).join(' '));
   report.renderTimes = await page.evaluate(() => window.__studio.project.tracks.map(t => { const r = window.__studio.engine.result(t.id); return {track: t.id, tools: r?.tools?.map(x => `${x.id}:${Math.round(x.ms)}`).join(' '), ms: Math.round(r?.ms ?? 0)}; }));
-  // 正在編輯的那軌轉一個旋鈕：多久聽得到（預覽），多久整段完成。第一次、同一款第二次、改很前面的 Room Shaver。
+  // 轉一個旋鈕：多久聽得到預覽，多久整段完成。
   report.knob = [];
   for (const [label, tool, key, value] of [['glue 第一次', 'glue', 'amount', 70], ['glue 第二次', 'glue', 'amount', 30], ['glue 第三次', 'glue', 'ratio', 5], ['room（很前面）', 'room', 'amount', 50]]) {
     report.knob.push({label, ...await page.evaluate(async ([tool, key, value]) => {
@@ -107,7 +106,7 @@ try {
   });
   report.singleTrackSec = (Date.now() - t1) / 1000;
   report.singleTrackChanged = single;
-  // 播放 3 秒，看 AudioWorklet 有沒有跟上（量播放位置前進的速度）
+  // 看播放位置前進的速度，AudioWorklet 有沒有跟上
   const play = await page.evaluate(async () => {
     const s = window.__studio;
     await s.ensureAudio();
@@ -122,8 +121,8 @@ try {
   report.playbackSpeed = play.speed;
   await sample('afterPlay');
   const t2 = Date.now();
-  // 照畫面的做法匯出（一段一段寫成 WAV、真的下載）
-  await page.evaluate(() => { document.getElementById('btnExport').disabled = false; }); // 片段是程式塞的，畫面沒刷新，按鈕還沒解鎖
+  // 照畫面的做法匯出
+  await page.evaluate(() => { document.getElementById('btnExport').disabled = false; }); // 片段是程式塞的，按鈕還沒解鎖
   await page.click('#btnExport');
   const [dl] = await Promise.all([page.waitForEvent('download', {timeout: 120000}), page.click('#exportGo')]);
   report.export = {file: dl.suggestedFilename(), status: await page.textContent('#exportStatus')};

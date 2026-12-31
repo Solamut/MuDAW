@@ -12,6 +12,8 @@ Mujiu's recording studio in the browser. Record a song, fix the sound, export it
 
 - **Recording:** one backing track and up to four vocal tracks. A take can be recovered after a crash.
 - **Fixing the sound:** ten tools per track, including noise reduction, plus one-tap presets. Tools download when you first use them.
+- **Clip controls:** hover over a clip to set its level before the effects, mute it or solo it.
+- **Export:** a stereo WAV, or stems with one file per track (Pre-FX, Pre-Fader or Post-Fader).
 - **Phones:** a separate layout for recording, importing, presets, timing and export. Use a computer for multitrack editing.
 - **Devices:** choose your microphone and playback device in Settings. Safari and Firefox cannot choose a playback device and use the system default.
 - **Languages:** Traditional Chinese and English, detected automatically and changeable in Settings.
@@ -136,6 +138,22 @@ Pop-Location
 The plug-ins end up in `*_artefacts/Release/VST3` inside each build folder. The app is `studio/daw/target/release/cover-daw.exe`. MP3 export needs the `lame.exe` from the release ZIP next to it.
 
 </details>
+
+## Open-source code used here
+
+This project is not a modified Audacity, but **the de-click tool (Click Zapper) is adapted from Audacity**. Everything adapted from other projects:
+
+| Where | Source | Licence |
+|---|---|---|
+| De-click (Click Zapper) | `ClickRemovalBase.cpp` from [Audacity 3.7.9](https://github.com/audacity/audacity/blob/Audacity-3.7.9/libraries/lib-builtin-effects/ClickRemovalBase.cpp), Craig DeForest | GPL-2.0-or-later, used under GPLv3 |
+| EQ (Tone Barber) | [ZLEqualizer 1.4.2](https://github.com/ZL-Audio/ZLEqualizer), zsliu98 | AGPLv3 |
+| De-reverb (Room Shaver) | [NARA-WPE 0.0.11](https://github.com/fgnt/nara_wpe), Paderborn University | MIT |
+| Reverb (Space Inflater) | [CloudSeedCore](https://github.com/GhostNoteAudio/CloudSeedCore), Ghost Note Audio | MIT |
+| Limiter (Loudness Bouncer) | [libebur128 1.2.6](https://github.com/jiixyj/libebur128), Jan Kokemüller | MIT |
+| Timeline and mixing in the Cover Cooker desktop app | [Xirius 1.1.0-beta.52](https://github.com/tekalu1/xirius) | MIT |
+| Pitch tools in Pitch Rescuer | [OpenTune 1.7.7](https://github.com/YuFeng926/OpenTune), [WORLD](https://github.com/mmorise/World) | AGPLv3, BSD |
+
+The first five are used by both the web studio and the plug-ins. The clip volume knob, mute and solo are inspired by REAPER, though the details differ; no REAPER code is used. What was changed in each is listed in the [credits](studio/release/Credits.md) and the [web studio notice](studio/web-studio/NOTICE.txt).
 
 ## Licence
 

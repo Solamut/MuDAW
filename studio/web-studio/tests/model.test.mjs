@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// 第 2 階段：剪輯模型、復原、草稿（重新載入、空間不足、寫到一半中斷、資料壞掉）。
+// 剪輯模型、復原、草稿。
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {emptyProject, check, migrate, track, projectFrames, presetChain, FORMAT, VERSION} from '../src/core/project.mjs';
@@ -112,16 +112,15 @@ test('草稿：存了再用新的 DraftStore 讀（等於重新整理頁面）�
   E.applyPreset(p, v, 'pitchy');
   await new DraftStore(kv).save(p, id => audio.get(id));
   const got = await new DraftStore(kv).load();
-  const want = structuredClone(p); delete want.sources.b; // b 沒有片段在用，不存
+  const want = structuredClone(p); delete want.sources.b; // b 沒有片段在用
   assert.equal(JSON.stringify(got.project), JSON.stringify(want));
   for (const id of ['bk', 'a']) { const a = audio.get(id); for (let c = 0; c < a.length; ++c) assert.deepEqual(got.audio.get(id)[c], a[c]); }
   assert.equal((await kv.keys()).filter(k => k.startsWith('src:')).length, 2);
-  // 沒讀過草稿的 store 不認識 a，不能刪別人的
+  // 沒讀過草稿的 store 不能刪別人的
   const stranger = structuredClone(p); track(stranger, v).clips = [];
   await new DraftStore(kv).save(stranger, id => audio.get(id));
   assert.ok((await kv.keys()).includes('src:a'), '來路不明的錄音留著');
   await new DraftStore(kv).save(p, id => audio.get(id));
-  // 再刪掉 a 的片段 → 只剩伴奏的音檔
   const q = structuredClone(p); track(q, v).clips = [];
   const again = new DraftStore(kv); await again.load(); await again.save(q, id => audio.get(id));
   assert.deepEqual((await kv.keys()).filter(k => k.startsWith('src:')), ['src:bk']);
@@ -134,14 +133,14 @@ test('草稿：空間不足或寫到一半中斷，丟出清楚的錯誤，上�
   const kv = new MemoryKV(), store = new DraftStore(kv);
   await store.save(p, id => audio.get(id));
   const good = JSON.stringify((await new DraftStore(kv).load()).project);
-  // 新錄一段很長的音檔，空間不夠
+  // 空間不夠
   kv.quota = kv.size() + 1000;
   const q = structuredClone(p), big = [new Float32Array(R * 10)];
   E.addSource(q, 'big', {frames: R * 10, channels: 1}); E.addClip(q, v, 'big', 0);
   const all = id => id === 'big' ? big : audio.get(id);
   await assert.rejects(store.save(q, all), e => e.code === 'quota');
   assert.equal(JSON.stringify((await new DraftStore(kv).load()).project), good);
-  // 換專案那一步失敗（第 2 次寫入），舊的還在
+  // 換專案那一步失敗，舊的還在
   kv.quota = Infinity; kv.failNext = 2;
   await assert.rejects(store.save(q, all), e => e.code === 'write');
   assert.equal(JSON.stringify((await new DraftStore(kv).load()).project), good);
@@ -172,12 +171,12 @@ test('草稿：內容壞掉（截斷、校驗不符）不硬開，壞檔另外�
 
 test('草稿：連續改動時兩次存檔重疊，也不會刪掉對方要用的音檔', async () => {
   const {p, v, audio} = base(), kv = new MemoryKV(), store = new DraftStore(kv);
-  // 讓寫入變慢，製造重疊
+  // 寫入變慢，製造重疊
   const put = kv.put.bind(kv); kv.put = async (k, x) => { await new Promise(r => setTimeout(r, k === 'project' ? 20 : 1)); return put(k, x); };
   const a = structuredClone(p); E.addSource(a, 'x', {frames: 100, channels: 1}); E.addClip(a, v, 'x', 0);
-  const b = structuredClone(p); // 沒有 x
+  const b = structuredClone(p);
   const all = id => id === 'x' ? [new Float32Array(100)] : audio.get(id);
-  await store.save(b, all); // 先存過一次（實際使用時一定是這樣）
+  await store.save(b, all); // 先存過一次
   await Promise.all([store.save(b, all), store.save(a, all)]);
   const r = await new DraftStore(kv).load();
   assert.ok(r.project, JSON.stringify(r));

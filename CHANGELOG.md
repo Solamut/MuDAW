@@ -9,6 +9,9 @@
 - 設定裡可以選麥克風、播放裝置和語言，下次打開會沿用。
 - 效果器用到才下載，有進度條，失敗會自動重試。
 - 臨時改用別的麥克風時，不會改到專案的延遲補償。
+- 滑過聲音片段，左上角會出現增益旋鈕（進效果器之前的音量）、片段靜音和片段獨奏。
+- 可以匯出分軌：Pre-FX、Pre-Fader 或 Post-Fader，每軌一個 32-bit 浮點 WAV，包成 ZIP。
+- README 補上用到的開源程式，包括去口水音改寫自 Audacity。
 - 這個 repo 的語言只留繁體中文和英文。
 
 Mujiu's web studio, versioned separately from ScissorSound below.
@@ -17,6 +20,9 @@ Mujiu's web studio, versioned separately from ScissorSound below.
 - New phone layout for recording, importing, presets, timing and export.
 - Choose your microphone, playback device and language in Settings. The studio remembers them.
 - Effects download when first used, with a progress bar and automatic retries.
+- Hover over a clip for a gain knob (level before effects), clip mute and clip solo.
+- Export stems as Pre-FX, Pre-Fader or Post-Fader: one 32-bit float WAV per track, in a ZIP.
+- The README now lists the open-source code used here, including the mouth-click remover adapted from Audacity.
 - Using a different microphone for one take no longer changes the project's latency setting.
 - This repo now keeps only Traditional Chinese and English.
 

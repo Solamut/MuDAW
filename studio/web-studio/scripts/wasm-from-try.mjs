@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// 沒有 Emscripten 時的替代：從已發布的 try/index.html 取出九款 -simd.wasm（同一份 studio/core 編出），
-// 放進 build-web/，之後一定要跑 web/chain-test.mjs 和原生版逐樣本比對才算數。
+// 沒有 Emscripten 時的替代：從 try/index.html 取出九款 -simd.wasm 放進 build-web/。
+// 之後一定要跑 web/chain-test.mjs，和原生版逐樣本比對。
 // 用法（在 studio/ 執行）：node web-studio/scripts/wasm-from-try.mjs ../try/index.html build-web
 import {readFileSync, writeFileSync, mkdirSync} from 'node:fs';
 import {createHash} from 'node:crypto';

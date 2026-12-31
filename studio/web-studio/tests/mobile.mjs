@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// 手機版在真的瀏覽器裡從頭用一遍（無頭、靜音、假麥克風）。改自上游 ScissorSound 的 tests/mobile.mjs。
-// 在 studio/ 執行，先 build 到 web-studio/dist：node web-studio/tests/mobile.mjs（ENGINE=webkit 接近 iPhone，不測錄音）
+// 手機版從頭用一遍。改自上游 ScissorSound 的 tests/mobile.mjs。
+// 在 studio/ 先 build 再執行：node web-studio/tests/mobile.mjs（ENGINE=webkit 不測錄音）
 import {resolve} from 'node:path';
 import {mkdirSync, readFileSync} from 'node:fs';
 import {launch, serve} from './browser-lib.mjs';
@@ -14,7 +14,7 @@ let ran = 0, bad = 0;
 const check = (ok, what, detail = '') => { ++ran; if (!ok) ++bad; console.log(`${ok ? '✔' : '✖'} ${what}${detail ? ` — ${detail}` : ''}`); };
 const wav = (ch, s, k = 1) => Buffer.from(wav24(voice(48000, ch, s).map(x => x.map(v => v * k)), 48000).bytes), bk = wav(2, 8, .5), dryV = wav(1, 6);
 const site = await serve(), browser = await launch(), errors = [], pages = new Set();
-// 失敗時印出當下的狀態，偶發的問題才查得到
+// 印出當下的狀態，偶發的問題才查得到
 const scene = async () => { for (const p of pages) console.log('  狀態', await p.evaluate(() => { const s = window.__studio; return JSON.stringify({clicks: window.__clicks, sel: s.ui.sel, tracks: s.project.tracks.map(t => [t.id, t.preset, t.clips.length, t.chain.map(x => x.id).join()]), busy: s.ui.busy, exporting: !!s.ui.exporting, main: document.querySelector('.m-main').innerText.slice(0, 160)}); }).catch(e => e.message)); };
 async function open(lang, w = 390, h = 844, {init, ua, query = '', locale} = {}) {
   const ctx = await browser.newContext({viewport: {width: w, height: h}, deviceScaleFactor: 2, isMobile: true, hasTouch: true, acceptDownloads: true, ...(locale ? {locale} : {}), ...(ua ? {userAgent: ua} : {})});
@@ -29,7 +29,7 @@ async function open(lang, w = 390, h = 844, {init, ua, query = '', locale} = {})
   await page.waitForTimeout(200);
   return page;
 }
-// 版面：不橫向捲、按鈕不重疊、夠大、字沒被切掉、語言沒混到。
+// 版面：不橫向捲、不重疊、夠大、沒被切掉、語言沒混到。
 const audit = (page, lang) => page.evaluate(lang => {
   const out = [], root = document.querySelector('#mapp'), dlg = document.querySelector('dialog[open]'), scope = dlg ?? root, de = document.documentElement;
   if (de.scrollWidth > de.clientWidth) out.push(`橫向溢出 ${de.scrollWidth}>${de.clientWidth}`);
@@ -92,7 +92,7 @@ async function flow() {
     // 匯出中取消
     await page.tap('[data-act="export"]'); await page.evaluate(() => document.querySelector('.m-dlg').close()); await page.waitForTimeout(500);
     check(!await st(() => window.__studio.ui.exporting) && await page.locator('[data-act="export"]').isEnabled(), '匯出中取消：可以再按一次');
-    // 取消的同一瞬間剛好匯出完成：完成的紙條不能再彈出來
+    // 取消的同時剛好完成：不能再彈出來
     const shut = await page.evaluate(async () => { const e = window.__studio.engine, old = e.exportMix, d = document.querySelector('.m-dlg'); let hit = false; e.exportMix = async (...a) => { const r = await old.apply(e, a); hit = d.open; d.close(); return r; }; document.querySelector('[data-act="export"]').click(); for (let k = 0; k < 100 && (!hit || window.__studio.ui.exporting); ++k) await new Promise(x => setTimeout(x, 50)); await new Promise(x => setTimeout(x, 200)); e.exportMix = old; const ok = [hit, !d.open]; if (d.open) d.close(); return ok; });
     check(shut.every(Boolean), '取消和完成同時發生：不會又彈出來', shut.join());
   }
@@ -101,7 +101,7 @@ async function flow() {
   // 處理進度一直在變時，按鈕不能被換掉
   const same = await page.evaluate(async () => { const s = window.__studio, b = document.querySelector('[data-act="export"]'), id = s.project.tracks[1].id; for (let k = 0; k < 8; ++k) { s.ui.busy[id] = {busy: true, progress: k / 8}; s.mob.paint(); await new Promise(r => setTimeout(r, 40)); } const ok = b.isConnected && /%/.test(document.querySelector('.m-track:nth-of-type(2) small').textContent); s.ui.busy[id] = {}; s.mob.paint(); return ok; });
   check(same, '處理中只更新進度的字，不重建按鈕');
-  // 按下到放開之間要求重畫：按鈕不能被換掉，不然這一下沒反應
+  // 按下到放開之間要求重畫：按鈕不能被換掉
   const held = await page.evaluate(async () => { const s = window.__studio, b = document.querySelector('.m-chain [data-id="glue"]'), was = b.getAttribute('aria-pressed'); b.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true})); s.doc.change('k', p => { p.tracks[1].chain.find(x => x.id === 'glue').on = was !== 'true'; }); s.mob.paint(); await new Promise(r => setTimeout(r, 120)); const kept = b.isConnected; b.dispatchEvent(new PointerEvent('pointerup', {bubbles: true})); await new Promise(r => setTimeout(r, 700)); const now = document.querySelector('.m-chain [data-id="glue"]').getAttribute('aria-pressed'); return kept && now !== was; });
   check(held, '手指按著時不重畫，放開後才更新');
   if (!kit) {
@@ -123,7 +123,7 @@ async function flow() {
     await page.evaluate(() => { Object.defineProperty(document, 'hidden', {value: true, configurable: true}); document.dispatchEvent(new Event('visibilitychange')); });
     await page.waitForFunction(k => !window.__studio.ui.rec && Object.keys(window.__studio.project.sources).length > k, n, {timeout: 8000}).then(() => check(true, '錄到一半鎖螢幕：停下來並保留錄音'), () => check(false, '錄到一半鎖螢幕：停下來並保留錄音'));
     check(/離開畫面/.test(await page.textContent('.m-toast')), '說明是因為離開畫面才停', await page.textContent('.m-toast')); await page.evaluate(() => { delete document.hidden; });
-    // 還在等授權就切走：不能在背景開始錄
+    // 等授權時切走：不能在背景開始錄
     const bg = await page.evaluate(async () => { const s = window.__studio, md = navigator.mediaDevices, g = md.getUserMedia.bind(md); let got; md.getUserMedia = async q => { await new Promise(r => setTimeout(r, 400)); return got = await g(q); }; const p = s.record(); await new Promise(r => setTimeout(r, 100)); Object.defineProperty(document, 'hidden', {value: true, configurable: true}); document.dispatchEvent(new Event('visibilitychange')); await p; const early = !got; await new Promise(r => setTimeout(r, 600)); delete document.hidden; md.getUserMedia = g; return [early, !s.ui.rec, !s.ui.arming, got.getTracks().every(t => t.readyState === 'ended')]; });
     check(bg.every(Boolean), '等授權時切走：取消，麥克風也關掉', bg.join());
   }
@@ -153,7 +153,7 @@ async function mic() {
   const second = await p2.context().newPage(); await second.goto(site.url()); await second.waitForSelector('#notice:not([hidden])');
   check(await second.evaluate(() => document.documentElement.scrollWidth <= innerWidth) && !await second.isVisible('#mapp'), '手機上第二個分頁也會擋下來'); await p2.context().close({runBeforeUnload: false});
 }
-// 臨時改用別支麥克風：延遲只用在這一次，不能寫進專案，對拍也只移這一段
+// 臨時改用別支麥克風：延遲不寫進專案
 async function spare() {
   if (kit) return;
   const page = await open('zh-TW', 390, 844), take = async (want, ms = 100) => page.evaluate(async ([want, ms]) => {

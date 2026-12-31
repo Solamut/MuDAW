@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// 錄音延遲：喇叭放出去到麥克風收回來要多久。量測時放四聲短雜訊，錄回來做互相關找最像的位移。
-// 也負責把錄好的聲音擺回時間軸正確的位置。
+// 錄音延遲：從喇叭放出到麥克風收回的時間。放四聲短雜訊，用互相關找位移。
+// 也負責把錄音擺回時間軸。
 
-// 固定種子的雜訊，每次一樣，測試可以重現。
+// 固定種子，測試可以重現。
 export function probe(rate) {
   const len = Math.round(rate * .04), gap = Math.round(rate * .5), out = new Float32Array(gap * 4 + rate);
   let s = 12345;
   const noise = () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return (s >>> 0) / 2147483648 - 1; };
-  // 四聲各不相同，互相關才不會在相隔半秒的地方冒出假的峰。
+  // 四聲各不相同，才不會在相隔半秒處冒出假的峰。
   for (let k = 0; k < 4; ++k) out.set(Float32Array.from({length: len}, (_, i) => .5 * noise() * Math.sin(Math.PI * i / len)), gap * (k + .5) | 0);
   return out;
 }
@@ -33,7 +33,7 @@ function fft(re, im, inverse) {
   }
 }
 
-// played：放出去的聲音；heard：同一時刻開始錄到的聲音。回傳延遲樣本數與把握度（最高峰比第二高峰，越大越確定）。
+// 回傳延遲樣本數與把握度（最高峰比第二高峰）。
 export function detect(played, heard, rate, maxMs = 800) {
   let n = 1;
   while (n < played.length + heard.length) n <<= 1;
@@ -55,8 +55,8 @@ export function detect(played, heard, rate, maxMs = 800) {
   return {frames: at, ms: at / rate * 1000, confidence: second ? best / second : Infinity};
 }
 
-// 錄音擺回時間軸：播放從時間軸 start 開始，對應聲卡時鐘 ctx0；第一個錄到的樣本在聲卡時鐘 first。
-// 喇叭到麥克風要 latency 個樣本，所以真正唱的位置要往前挪。只留 from（按下錄音的位置）之後的部分。
+// 播放從時間軸 start 開始，對應聲卡時鐘 ctx0；第一個錄到的樣本在 first。
+// 往前挪 latency 個樣本，只留 from（按下錄音的位置）之後的部分。
 export function placeTake({start, ctx0, first, latency, from, frames}) {
   const at = start + (first - ctx0) - latency;
   const skip = Math.max(0, from - at);

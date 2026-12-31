@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// 手機版不需要瀏覽器的部分：對拍微調、認出 App 內建瀏覽器。
+// 對拍微調、認出 App 內建瀏覽器。
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {emptyProject, check, track} from '../src/core/project.mjs';
