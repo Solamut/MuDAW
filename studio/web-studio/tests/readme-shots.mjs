@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// README 的截圖，存到 docs/images/mujiu/。在 studio/ 執行：node web-studio/tests/readme-shots.mjs
+// README screenshots, written to docs/images/mujiu/. Run from studio/: node web-studio/tests/readme-shots.mjs
 import {mkdirSync} from 'node:fs';
 import {launch, serve} from './browser-lib.mjs';
 import {voice} from '../../web/signal.mjs';

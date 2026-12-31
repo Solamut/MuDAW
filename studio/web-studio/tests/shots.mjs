@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// 各工具面板的截圖。在 studio/ 執行：node web-studio/tests/shots.mjs
+// Screenshots of each tool panel. Run from studio/: node web-studio/tests/shots.mjs
 import {resolve} from 'node:path';
 import {mkdirSync} from 'node:fs';
 import {launch, serve} from './browser-lib.mjs';

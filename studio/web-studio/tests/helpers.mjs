@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// 測試共用。WASM 來自 build-web/（bash web/build.sh 或 scripts/wasm-from-try.mjs）。
+// Shared test helpers. WASM comes from build-web/ (bash web/build.sh).
 import {readFileSync} from 'node:fs';
 import {ORDER} from '../src/core/tools.mjs';
 import {TrackRenderer} from '../src/core/render.mjs';
@@ -8,8 +8,8 @@ import {Mixer} from '../src/core/mix.mjs';
 export const modules = Object.fromEntries(await Promise.all(ORDER.map(async id => [id, await WebAssembly.compile(readFileSync(`build-web/${id}-simd.wasm`))])));
 export const limit = JSON.parse(readFileSync(new URL('../../web/tolerance.json', import.meta.url)));
 
-// 和瀏覽器背景執行緒同一個介面。log 記下每輪的結局。
-// 一軌一個，存檔點留在裡面。
+// Same interface as the browser worker. log records how each render ended.
+// One per track, holding its checkpoints.
 export function nodeRenderer(log = []) {
   const per = new Map();
   let serial = 0;
@@ -29,7 +29,7 @@ export function nodeRenderer(log = []) {
   };
   return r;
 }
-// 假的混音器，記下每次送進來的內容。
+// A fake mixer that records everything it receives.
 export function sink() {
   const m = new Mixer(48000);
   m.received = [];
@@ -40,7 +40,7 @@ export function sink() {
   return m;
 }
 export function same(a, b) {
-  if (a.length !== b.length) return `長度 ${a.length} ≠ ${b.length}`;
-  for (let i = 0; i < a.length; ++i) if (a[i] !== b[i] && !(a[i] !== a[i] && b[i] !== b[i])) return `第 ${i} 個樣本 ${a[i]} ≠ ${b[i]}`;
+  if (a.length !== b.length) return `length ${a.length} ≠ ${b.length}`;
+  for (let i = 0; i < a.length; ++i) if (a[i] !== b[i] && !(a[i] !== a[i] && b[i] !== b[i])) return `sample ${i}: ${a[i]} ≠ ${b[i]}`;
   return '';
 }

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// 效能與記憶體：4 分鐘、1 條伴奏＋4 條人聲，每條九款全開。在 studio/ 執行：
+// Performance and memory: four minutes, one backing and four vocals with nine tools each. Run from studio/:
 //   node web-studio/tests/perf.mjs
 import {writeFileSync} from 'node:fs';
 import {execSync} from 'node:child_process';
@@ -9,16 +9,16 @@ import {launch} from './browser-lib.mjs';
 
 const SECONDS = Number(process.env.SECONDS ?? 240);
 const mb = n => Math.round(n / 1048576);
-function edgeMemory() { // 包含使用者自己開的 Edge，只看增量
+function edgeMemory() { // Includes any Edge the user has open, so only the increase matters.
   try { return Number(execSync('powershell -NoProfile -c "(Get-Process msedge -ErrorAction SilentlyContinue | Measure-Object WorkingSet64 -Sum).Sum"').toString().trim()) || 0; } catch { return 0; }
 }
 function systemUsed() {
   try { return Number(execSync('powershell -NoProfile -c "$o=Get-CimInstance Win32_OperatingSystem; [math]::Round(100-($o.FreePhysicalMemory/$o.TotalVisibleMemorySize*100),1)"').toString().trim()); } catch { return NaN; }
 }
 const report = {seconds: SECONDS, startedAt: new Date().toISOString(), systemBefore: systemUsed()};
-// 系統記憶體不能超過 75%：66% 以下才跑，到 74% 立刻中止。
+// System memory must stay below 75%: start only under 66% and abort at 74%.
 const START_MAX = Number(process.env.START_MAX ?? 66), STOP_AT = Number(process.env.STOP_AT ?? 74);
-if (report.systemBefore > START_MAX) { console.log(`記憶體已用 ${report.systemBefore}%，高於 ${START_MAX}%，不跑`); process.exit(2); }
+if (report.systemBefore > START_MAX) { console.log(`memory in use ${report.systemBefore}% is above ${START_MAX}%, not running`); process.exit(2); }
 const base = edgeMemory();
 const browser = await launch();
 const peak = {edgeMB: 0, systemPct: 0};
@@ -26,7 +26,7 @@ let aborted = null;
 const sampler = setInterval(() => {
   const e = mb(edgeMemory() - base), sys = systemUsed();
   peak.edgeMB = Math.max(peak.edgeMB, e); peak.systemPct = Math.max(peak.systemPct, sys);
-  if (sys >= STOP_AT && !aborted) { aborted = `系統記憶體到 ${sys}%，中止`; console.log(aborted); browser.close().catch(() => {}); }
+  if (sys >= STOP_AT && !aborted) { aborted = `System memory reached ${sys}%, aborting`; console.log(aborted); browser.close().catch(() => {}); }
 }, 1000);
 try {
   const page = await browser.newPage({viewport: {width: 1440, height: 900}});
@@ -35,7 +35,7 @@ try {
   await page.goto(`${pathToFileURL(resolve('web-studio/dist/index.html')).href}?mute&nostorage&lang=zh-TW`);
   await page.waitForFunction(() => window.__studio);
   report.idle = {edgeMB: mb(edgeMemory() - base)};
-  // 合成聲音：伴奏是和弦加雜訊，人聲是泛音列加齒音。
+  // Synthetic audio: chords plus noise for the backing, harmonics plus sibilance for the vocals.
   const setup = await page.evaluate(SECONDS => {
     const s = window.__studio, R = 48000, n = SECONDS * R;
     let seed = 7;
@@ -74,13 +74,13 @@ try {
     report[label] = {jsHeapMB: mb(m.JSHeapUsedSize), edgeMB: mb(edgeMemory() - base), systemPct: systemUsed()};
     if (aborted) throw new Error(aborted);
   };
-  await page.waitForTimeout(6000); // 背景執行緒閒置 5 秒後會收掉
+  await page.waitForTimeout(6000); // Idle workers are released after 5 seconds.
   await sample('afterRender');
   report.chains = await page.evaluate(() => window.__studio.project.tracks.map(t => `${t.kind}:${t.chain.filter(s => s.on).length}`).join(' '));
   report.renderTimes = await page.evaluate(() => window.__studio.project.tracks.map(t => { const r = window.__studio.engine.result(t.id); return {track: t.id, tools: r?.tools?.map(x => `${x.id}:${Math.round(x.ms)}`).join(' '), ms: Math.round(r?.ms ?? 0)}; }));
-  // 轉一個旋鈕：多久聽得到預覽，多久整段完成。
+  // Turn one control: time until the preview is audible and until the full render completes.
   report.knob = [];
-  for (const [label, tool, key, value] of [['glue 第一次', 'glue', 'amount', 70], ['glue 第二次', 'glue', 'amount', 30], ['glue 第三次', 'glue', 'ratio', 5], ['room（很前面）', 'room', 'amount', 50]]) {
+  for (const [label, tool, key, value] of [['glue, first', 'glue', 'amount', 70], ['glue, second', 'glue', 'amount', 30], ['glue, third', 'glue', 'ratio', 5], ['room (early in the chain)', 'room', 'amount', 50]]) {
     report.knob.push({label, ...await page.evaluate(async ([tool, key, value]) => {
       const s = window.__studio, id = s.project.tracks[1].id;
       s.ui.sel = id; s.ui.pos = 48000 * 60;
@@ -96,7 +96,7 @@ try {
     }, [tool, key, value])});
   }
   await sample('afterKnobs');
-  // 只改一軌：其他軌不能重剪
+  // Only one track changed, so the others must not re-render.
   const t1 = Date.now();
   const single = await page.evaluate(async () => {
     const s = window.__studio, v = s.project.tracks[2], before = new Map(s.project.tracks.map(t => [t.id, s.engine.result(t.id)]));
@@ -106,7 +106,7 @@ try {
   });
   report.singleTrackSec = (Date.now() - t1) / 1000;
   report.singleTrackChanged = single;
-  // 看播放位置前進的速度，AudioWorklet 有沒有跟上
+  // Check from the playhead speed that the AudioWorklet keeps up.
   const play = await page.evaluate(async () => {
     const s = window.__studio;
     await s.ensureAudio();
@@ -121,8 +121,8 @@ try {
   report.playbackSpeed = play.speed;
   await sample('afterPlay');
   const t2 = Date.now();
-  // 照畫面的做法匯出
-  await page.evaluate(() => { document.getElementById('btnExport').disabled = false; }); // 片段是程式塞的，按鈕還沒解鎖
+  // Export the same way the interface does.
+  await page.evaluate(() => { document.getElementById('btnExport').disabled = false; }); // Clips were added by script, so the button is still disabled.
   await page.click('#btnExport');
   const [dl] = await Promise.all([page.waitForEvent('download', {timeout: 120000}), page.click('#exportGo')]);
   report.export = {file: dl.suggestedFilename(), status: await page.textContent('#exportStatus')};

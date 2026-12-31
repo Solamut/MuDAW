@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// 音訊引擎。在 studio/ 執行：node --test web-studio/tests/engine.test.mjs
+// Audio engine. Run from studio/: node --test web-studio/tests/engine.test.mjs
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {voice} from '../../web/signal.mjs';
@@ -18,31 +18,31 @@ import {probe, detect, placeTake} from '../src/core/latency.mjs';
 
 const RATE = 48000;
 
-test('片段逐樣本擺在正確位置，剪過的邊才有 2 ms 淡入淡出，重疊時後面的蓋前面', () => {
+test('clips are placed sample-accurately, only cut edges get 2 ms fades, and later clips cover earlier ones', () => {
   const n = 20000, src = Float32Array.from({length: n}, (_, i) => (i + 1) / 1e5), meta = {a: {frames: n, channels: 1}, b: {frames: 100, channels: 1}};
   const other = Float32Array.from({length: 100}, (_, i) => -(i + 1) / 1e5);
   const fade = fadeFrames(RATE);
-  // 1. 沒剪過的整段
+  // 1. An uncut clip.
   let [y] = assemble([{source: 'a', at: 1001, offset: 0, length: n}], {a: [src]}, meta, 30000, 1, RATE);
   assert.equal(y[1000], 0); assert.equal(y[1001 + n], 0);
   for (let i = 0; i < n; ++i) assert.equal(y[1001 + i], src[i]);
-  // 2. 剪過的片段：頭尾各 96 個樣本淡入淡出
+  // 2. A cut clip: 96-sample fades at both ends.
   [y] = assemble([{source: 'a', at: 7, offset: 333, length: 4000}], {a: [src]}, meta, 5000, 1, RATE);
   assert.equal(fade, 96);
   for (let k = 0; k < 4000; ++k) {
     const want = k < fade ? Math.fround(src[333 + k] * ((k + .5) / fade)) : k >= 4000 - fade ? Math.fround(src[333 + k] * ((4000 - k - .5) / fade)) : src[333 + k];
-    assert.equal(y[7 + k], want, `第 ${k} 個樣本`);
+    assert.equal(y[7 + k], want, `parameter change ${k} samples`);
   }
   assert.equal(y[6], 0); assert.equal(y[4007], 0);
-  // 3. 重疊
+  // 3. Overlap.
   [y] = assemble([{source: 'a', at: 0, offset: 0, length: n}, {source: 'b', at: 500, offset: 0, length: 100}], {a: [src], b: [other]}, meta, n, 1, RATE);
   assert.equal(y[499], src[499]); assert.equal(y[500], other[0]); assert.equal(y[599], other[99]); assert.equal(y[600], src[600]);
-  // 4. 單聲道放進立體聲軌
+  // 4. A mono source on a stereo track.
   const [l, r] = assemble([{source: 'a', at: 3, offset: 0, length: n}], {a: [src]}, meta, n + 3, 2, RATE);
   assert.equal(same(l, r), '');
 });
 
-// 和 /try/ 同樣的做法，再除回增益。
+// Same approach as web/app/engine.mjs, then divide the gain back out.
 async function reference(x, slots) {
   const rate = RATE, ref = x.map(v => v.slice());
   for (const v of ref) tidy(v);
@@ -56,21 +56,21 @@ async function reference(x, slots) {
   return work.map(y => { const z = y.slice(lat); for (let i = 0; i < z.length; ++i) z[i] *= 1 / gain; return z; });
 }
 
-test('每軌套鏈的結果和現有引擎逐樣本相同（不放寬標準），錶頭有讀到真的數字', async () => {
+test('each track chain matches the reference engine sample for sample, with real meter readings', async () => {
   const custom = ['push', 'space', 'magnet', 'eq', 'click', 'glue', 'room', 'ess', 'ride', 'hush'].map(id => ({id, set: defaults(id)}));
-  for (const [label, channels, slots] of [['calm 單聲道', 1, activeSlots({chain: presetChain('calm')})], ['十款亂序 立體聲', 2, custom], ['pitchy 單聲道', 1, activeSlots({chain: presetChain('pitchy')})]]) {
+  for (const [label, channels, slots] of [['calm, mono', 1, activeSlots({chain: presetChain('calm')})], ['ten tools shuffled, stereo', 2, custom], ['pitchy, mono', 1, activeSlots({chain: presetChain('pitchy')})]]) {
     const x = voice(RATE, channels, 6), want = await reference(x, slots);
     const got = await renderChain({modules, rate: RATE, audio: x.map(v => v.slice()), slots});
     for (let c = 0; c < channels; ++c) assert.equal(same(got.audio[c], want[c]), '', label);
     for (const s of slots) {
       const m = got.meters[s.id];
-      assert.ok(m && m.data.every(Number.isFinite), `${label} ${s.id} 錶頭`);
-      assert.ok(m.data.some(v => v !== m.data[0]), `${label} ${s.id} 錶頭沒在動`);
+      assert.ok(m && m.data.every(Number.isFinite), `${label} ${s.id} meters`);
+      assert.ok(m.data.some(v => v !== m.data[0]), `${label} ${s.id} meters did not move`);
     }
   }
 });
 
-// 假的 AudioWorklet 環境，一次餵 128 個樣本。
+// A fake AudioWorklet environment fed 128 samples at a time.
 async function worklet() {
   let Processor;
   globalThis.sampleRate = RATE; globalThis.currentFrame = 0;
@@ -84,7 +84,7 @@ async function stream(engine, project, frames) {
   const {p, send} = await worklet();
   for (const t of project.tracks) { const r = engine.result(t.id); if (r) send({type: 'audio', id: t.id, data: r.audio}); }
   send({type: 'params', tracks: project.tracks, limiter: project.limiter, metro: {on: false}});
-  globalThis.currentFrame = 4096 * 7; // 聲卡時鐘不是從 0 開始
+  globalThis.currentFrame = 4096 * 7; // The audio clock does not start at 0.
   send({type: 'play', start: 0});
   const L = new Float32Array(frames), R = new Float32Array(frames);
   for (let i = 0; i < frames; i += 128) {
@@ -106,7 +106,7 @@ function song() {
   addClip(p, vocals[1].id, 'v2', 96001);
   addClip(p, vocals[2].id, 'v3', 50000);
   vocals[0].chain = presetChain('muffled');
-  vocals[1].chain = presetChain('cloud'); // 有殘響，變成立體聲
+  vocals[1].chain = presetChain('cloud'); // Reverb makes the track stereo.
   Object.assign(vocals[1], {vol: -3, pan: -.4});
   Object.assign(vocals[2], {vol: 2, pan: .7, mute: true});
   Object.assign(p.tracks[0], {vol: -2, pan: .2});
@@ -118,15 +118,15 @@ function engineFor(sources, log) {
   return e;
 }
 
-test('播放（AudioWorklet 每次 128 樣本）和匯出逐樣本相同；靜音、獨奏、限幅都一樣', async () => {
+test('AudioWorklet playback (128-sample blocks) equals export sample for sample, including mute, solo and limiting', async () => {
   const {p, sources, vocals} = song(), e = engineFor(sources);
   await e.sync(p);
   const ex = await e.exportMix(p);
-  assert.equal(e.result(vocals[1].id).audio.length, 2, '有殘響的人聲軌是立體聲');
+  assert.equal(e.result(vocals[1].id).audio.length, 2, 'a vocal track with reverb is stereo');
   const pb = await stream(e, p, ex.frames);
   assert.equal(same(pb.L, ex.L), ''); assert.equal(same(pb.R, ex.R), '');
-  assert.equal(ex.limiter.acted, 0, '正常音量時限幅器不能動');
-  // 靜音的軌等於不存在
+  assert.equal(ex.limiter.acted, 0, 'the limiter must not engage at normal levels');
+  // A muted track is equivalent to no track.
   const q = structuredClone(p); q.tracks = q.tracks.filter(t => t.id !== vocals[2].id);
   const ex2 = await e.exportMix(q);
   assert.equal(same(ex2.L, ex.L), ''); assert.equal(same(ex2.R, ex.R), '');
@@ -134,20 +134,20 @@ test('播放（AudioWorklet 每次 128 樣本）和匯出逐樣本相同；靜�
   const s1 = await e.exportMix(p), s2 = await stream(e, p, s1.frames);
   assert.equal(same(s2.L, s1.L), '');
   const only = e.result(vocals[0].id).audio[0], [gL] = gains(vocals[0].vol, vocals[0].pan, 1);
-  for (let i = 0; i < only.length; i += 997) assert.equal(s1.L[i], Math.fround(only[i] * gL), '獨奏時只剩這一軌');
+  for (let i = 0; i < only.length; i += 997) assert.equal(s1.L[i], Math.fround(only[i] * gL), 'solo leaves only this track');
   vocals[0].solo = false;
-  // 推太大聲：限幅器要動、要回報，播放與匯出仍然相同
+  // Too loud: the limiter must engage and report it, and playback must still equal export.
   for (const t of p.tracks) t.vol = 12;
   const loud = await e.exportMix(p), lp = await stream(e, p, loud.frames);
   assert.ok(loud.limiter.acted > 0 && loud.limiter.maxReductionDb < 0);
   assert.equal(same(lp.L, loud.L), ''); assert.equal(same(lp.R, loud.R), '');
   let top = 0;
   for (let i = 0; i < loud.frames; ++i) top = Math.max(top, Math.abs(loud.L[i]), Math.abs(loud.R[i]));
-  assert.ok(top <= Math.fround(10 ** (-.3 / 20)) + 1e-7, `最大 ${top}`);
-  assert.ok(lp.posted.some(m => m.type === 'meter' && m.acted > 0), '播放時也回報限幅');
+  assert.ok(top <= Math.fround(10 ** (-.3 / 20)) + 1e-7, `peak ${top}`);
+  assert.ok(lp.posted.some(m => m.type === 'meter' && m.acted > 0), 'limiting is also reported during playback');
 });
 
-test('延遲量測：合成的回送訊號（衰減、雜訊、直流、喇叭低通）量得準，錄音擺回時間軸逐樣本對齊', () => {
+test('latency measurement is accurate on a synthetic loopback (attenuation, noise, DC, speaker roll-off) and places the take to the exact sample', () => {
   const play = probe(RATE);
   for (const D of [0, 1, 913, 2371, 14400]) {
     let s = 99;
@@ -156,53 +156,53 @@ test('延遲量測：合成的回送訊號（衰減、雜訊、直流、喇叭�
     for (let i = 0; i < play.length; ++i) heard[i + D] = .3 * play[i];
     for (let i = 0; i < heard.length; ++i) heard[i] += .002 * noise() + .01;
     const r = detect(play, heard, RATE);
-    assert.equal(r.frames, D); assert.ok(r.confidence > 3, `把握度 ${r.confidence}`);
+    assert.equal(r.frames, D); assert.ok(r.confidence > 3, `confidence ${r.confidence}`);
     const soft = heard.map((v, i) => .5 * v + .5 * (heard[i - 1] ?? 0));
-    assert.ok(Math.abs(detect(play, soft, RATE).frames - D) <= 1, '喇叭低通後差不到 1 個樣本');
+    assert.ok(Math.abs(detect(play, soft, RATE).frames - D) <= 1, 'within one sample after speaker roll-off');
   }
-  // 完整流程：預備拍後從 2 秒開始錄，用伴奏當歌聲，延遲 2371 個樣本。
+  // Full flow: record from 2 s after a count-in, using the backing as the vocal, with a 2371-sample delay.
   const D = 2371, backing = voice(RATE, 1, 8)[0], bpm = 120, countIn = 4 * RATE * 60 / bpm, from = 2 * RATE, start = from - countIn;
   const ctx0 = 123456, first = ctx0 + 384, frames = 4 * RATE;
   const mic = Float32Array.from({length: frames}, (_, k) => backing[start + (first + k - ctx0) - D] ?? 0);
   const take = placeTake({start, ctx0, first, latency: D, from, frames});
   assert.equal(take.at, from);
-  for (let j = 0; j < take.length; ++j) if (mic[take.offset + j] !== backing[take.at + j]) assert.fail(`第 ${j} 個樣本沒對齊`);
+  for (let j = 0; j < take.length; ++j) if (mic[take.offset + j] !== backing[take.at + j]) assert.fail(`sample ${j} is misaligned`);
   const off = placeTake({start, ctx0, first, latency: D - 1, from, frames});
-  assert.notEqual(mic[off.offset + 1000], backing[off.at + 1000], '差 1 個樣本測試要抓得到');
+  assert.notEqual(mic[off.offset + 1000], backing[off.at + 1000], 'the test must detect a one-sample error');
 });
 
-test('同一軌改設定：舊的那輪中途作廢，舊結果不會送進混音器', async () => {
+test('changing a track\'s settings aborts the previous render, and its result never reaches the mixer', async () => {
   const {p, sources, vocals} = song(), log = [], e = engineFor(sources, log);
   await e.sync(p);
   const id = vocals[0].id, before = e.sink.received.length;
   const p1 = structuredClone(p); track(p1, id).chain.find(s => s.id === 'glue').values.amount = 80;
   const p2 = structuredClone(p); track(p2, id).chain.find(s => s.id === 'glue').values.amount = 20;
   const first = e.sync(p1);
-  await new Promise(r => setTimeout(r, 5)); // 第一輪已經開始算
+  await new Promise(r => setTimeout(r, 5)); // The first render has already started.
   const second = e.sync(p2);
   await Promise.all([first, second]);
   const mine = log.filter(l => l.track === id).slice(-2);
   assert.deepEqual(mine.map(l => l.outcome), ['cancelled', 'done']);
   const got = e.sink.received.slice(before).filter(r => r.id === id);
-  assert.equal(got.length, 1, '只送一次，而且是新的');
+  assert.equal(got.length, 1, 'delivered once, with the latest settings');
   const want = await renderChain({modules, rate: RATE, audio: assemble(track(p2, id).clips, sources, p2.sources, got[0].data[0].length, 1, RATE), slots: activeSlots(track(p2, id))});
   assert.equal(same(got[0].data[0], want.audio[0]), '');
   assert.equal(e.status(id).busy, false);
 });
 
-test('復原不會弄丟聲音：刪掉片段、清掉沒用的音檔、再復原，聲音逐樣本回來', async () => {
+test('undo never loses audio: delete a clip, purge unused audio, undo, and every sample returns', async () => {
   const {p, sources, vocals} = song(), e = engineFor(sources), id = vocals[0].id;
   const doc = new Doc(p);
   await e.sync(doc.project);
   const original = e.result(id).audio[0].slice();
   const clip = track(doc.project, id).clips[0].id;
-  doc.change('刪除', q => deleteClip(q, clip));
-  doc.change('換情境', q => { track(q, id).chain = presetChain('rain'); });
+  doc.change('delete', q => deleteClip(q, clip));
+  doc.change('preset', q => { track(q, id).chain = presetChain('rain'); });
   e.dropUnused(doc.referenced());
-  assert.ok(e.sources.has('v1'), '復原還用得到，不能丟');
+  assert.ok(e.sources.has('v1'), 'audio still reachable through undo must not be purged');
   await e.sync(doc.project);
   doc.undo(); doc.undo();
-  e.cache.clear(); // 不靠快取，重剪一次
+  e.cache.clear(); // Render again without the cache.
   await e.sync(doc.project);
   assert.equal(same(e.result(id).audio[0], original), '');
   doc.redo(); doc.redo();
@@ -210,5 +210,5 @@ test('復原不會弄丟聲音：刪掉片段、清掉沒用的音檔、再復�
   small.change('a', q => setTrack(q, id, {vol: -1}));
   small.change('b', q => setTrack(q, id, {vol: -2}));
   e.dropUnused(small.referenced());
-  assert.ok(!e.sources.has('v1'), '真的沒人用了才丟');
+  assert.ok(!e.sources.has('v1'), 'audio is purged only when nothing refers to it');
 });

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// 剪輯模型、復原、草稿。
+// Editing model, undo and drafts.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {emptyProject, check, migrate, track, projectFrames, presetChain, FORMAT, VERSION} from '../src/core/project.mjs';
@@ -20,23 +20,23 @@ function base() {
   return {p, v, c, audio};
 }
 
-test('剪開、修邊、移動、刪除、跨軌移動，數字都對，而且不碰音檔本身', () => {
+test('split, trim, move, delete and move across tracks produce correct values and never touch the audio', () => {
   const {p, v, c} = base();
   const right = E.splitClip(p, c.id, R + 1000);
   const [l, r] = track(p, v).clips;
   assert.deepEqual([l.at, l.offset, l.length], [R, 0, 1000]);
   assert.deepEqual([r.at, r.offset, r.length, r.id], [R + 1000, 1000, R - 1000, right.id]);
-  assert.equal(E.splitClip(p, c.id, R + 10), false, '太靠邊不剪');
+  assert.equal(E.splitClip(p, c.id, R + 10), false, 'a cut too close to an edge is ignored');
   E.trimClip(p, r.id, 'start', R + 5000);
   assert.deepEqual([r.at, r.offset, r.length], [R + 5000, 5000, R - 5000]);
-  E.trimClip(p, r.id, 'start', 0); // 拉回去最多到音檔開頭
+  E.trimClip(p, r.id, 'start', 0); // Extending is limited to the start of the source.
   assert.deepEqual([r.at, r.offset, r.length], [R, 0, R]);
   E.trimClip(p, r.id, 'end', R * 10);
-  assert.equal(r.length, R, '不能拉超過音檔');
+  assert.equal(r.length, R, 'cannot extend past the source');
   E.trimClip(p, r.id, 'end', R + 100);
   assert.equal(r.length, 100);
   E.moveClip(p, l.id, -500);
-  assert.equal(l.at, 0, '不能放到 0 前面');
+  assert.equal(l.at, 0, 'cannot be placed before 0');
   const v2 = E.addVocal(p).id;
   E.moveClip(p, l.id, 777, v2);
   assert.equal(track(p, v2).clips[0].id, l.id); assert.equal(track(p, v).clips.length, 1);
@@ -45,7 +45,7 @@ test('剪開、修邊、移動、刪除、跨軌移動，數字都對，而且�
   check(p);
 });
 
-test('重錄蓋過舊的：被蓋住的部分剪掉，兩邊留下的接得剛好', () => {
+test('recording over older clips trims the covered part and leaves both remainders contiguous', () => {
   const {p, v, c} = base();
   E.addSource(p, 'take', {frames: 1000, channels: 1});
   const take = {id: 'take1', source: 'take', at: R + 2000, offset: 0, length: 1000};
@@ -55,7 +55,7 @@ test('重錄蓋過舊的：被蓋住的部分剪掉，兩邊留下的接得剛�
   check(p);
 });
 
-test('人聲軌最多 4 條；工具鏈開關、排序、移除、情境', () => {
+test('at most four vocal tracks; the tool chain supports toggle, reorder, remove and presets', () => {
   const p = emptyProject();
   for (let i = 0; i < 5; ++i) E.addVocal(p);
   assert.equal(p.tracks.filter(t => t.kind === 'vocal').length, 4);
@@ -65,34 +65,34 @@ test('人聲軌最多 4 條；工具鏈開關、排序、移除、情境', () =>
   assert.equal(track(p, v).open, 'eq');
   E.moveTool(p, v, 0, 5);
   assert.deepEqual(track(p, v).chain.map(s => s.id), ['ride', 'eq', 'ess', 'glue', 'push', 'click']);
-  assert.equal(track(p, v).preset, null, '改過就不再是情境');
+  assert.equal(track(p, v).preset, null, 'an edited chain is no longer a preset');
   E.toggleTool(p, v, 'eq'); assert.equal(track(p, v).chain[1].on, false);
   E.setParam(p, v, 'glue', 'amount', 80); assert.equal(track(p, v).chain[3].values.amount, 80);
   E.resetTool(p, v, 'glue'); assert.equal(track(p, v).chain[3].values.amount, 45);
-  assert.equal(E.addTool(p, v, 'glue'), false, '同一款不能放兩次');
+  assert.equal(E.addTool(p, v, 'glue'), false, 'the same tool cannot be added twice');
   E.addTool(p, v, 'space', 0); assert.equal(track(p, v).chain[0].id, 'space');
   E.removeTool(p, v, 'space'); assert.equal(track(p, v).chain.length, 6);
   check(p);
 });
 
-test('復原／重做：每步都回得去，拖拉合併成一步，檢查不過的動作整個不算數', () => {
+test('undo and redo: every step is reversible, drags coalesce, and invalid edits are rejected as a whole', () => {
   const {p, v, c} = base();
   const doc = new Doc(p), snaps = [JSON.stringify(doc.project)];
-  doc.change('剪開', q => E.splitClip(q, c.id, R + 4000)); snaps.push(JSON.stringify(doc.project));
-  for (let x = 0; x < 30; ++x) doc.change('移動', q => E.moveClip(q, c.id, R + x * 100), 'drag:' + c.id);
+  doc.change('split', q => E.splitClip(q, c.id, R + 4000)); snaps.push(JSON.stringify(doc.project));
+  for (let x = 0; x < 30; ++x) doc.change('move', q => E.moveClip(q, c.id, R + x * 100), 'drag:' + c.id);
   snaps.push(JSON.stringify(doc.project));
-  doc.change('情境', q => E.applyPreset(q, v, 'cloud')); snaps.push(JSON.stringify(doc.project));
-  assert.equal(doc.undoList.length, 3, '拖 30 下只算一步');
-  assert.throws(() => doc.change('壞掉', q => { track(q, v).vol = NaN; }));
-  assert.equal(JSON.stringify(doc.project), snaps[3], '失敗的動作沒有改到專案');
+  doc.change('preset', q => E.applyPreset(q, v, 'cloud')); snaps.push(JSON.stringify(doc.project));
+  assert.equal(doc.undoList.length, 3, 'thirty drag updates count as one step');
+  assert.throws(() => doc.change('broken', q => { track(q, v).vol = NaN; }));
+  assert.equal(JSON.stringify(doc.project), snaps[3], 'a rejected edit leaves the project unchanged');
   for (let k = 2; k >= 0; --k) { doc.undo(); assert.equal(JSON.stringify(doc.project), snaps[k]); }
   assert.equal(doc.undo(), false);
   for (let k = 1; k <= 3; ++k) { doc.redo(); assert.equal(JSON.stringify(doc.project), snaps[k]); }
-  doc.undo(); doc.change('新動作', q => E.setTrack(q, v, {vol: -3}));
-  assert.equal(doc.canRedo, false, '做了新動作就不能重做');
+  doc.undo(); doc.change('new edit', q => E.setTrack(q, v, {vol: -3}));
+  assert.equal(doc.canRedo, false, 'a new edit clears the redo history');
 });
 
-test('專案格式檢查：壞的數字、指錯的音檔、未來的版本都擋下來', () => {
+test('project validation rejects bad numbers, dangling sources and future versions', () => {
   const {p, v} = base();
   check(p);
   const bad = [
@@ -107,19 +107,19 @@ test('專案格式檢查：壞的數字、指錯的音檔、未來的版本都�
   assert.equal(snap(R * .26, 120, R, true), R * .5); assert.equal(snap(R * .24, 120, R, true), 0); assert.equal(snap(1234.4, 120, R, false), 1234);
 });
 
-test('草稿：存了再用新的 DraftStore 讀（等於重新整理頁面），專案和聲音逐樣本相同；沒用的音檔會清掉', async () => {
+test('draft: saving and reading with a new DraftStore (a page reload) preserves the project and every sample; unused audio is removed', async () => {
   const {p, v, audio} = base(), kv = new MemoryKV();
   E.applyPreset(p, v, 'pitchy');
   await new DraftStore(kv).save(p, id => audio.get(id));
   const got = await new DraftStore(kv).load();
-  const want = structuredClone(p); delete want.sources.b; // b 沒有片段在用
+  const want = structuredClone(p); delete want.sources.b; // No clip uses b.
   assert.equal(JSON.stringify(got.project), JSON.stringify(want));
   for (const id of ['bk', 'a']) { const a = audio.get(id); for (let c = 0; c < a.length; ++c) assert.deepEqual(got.audio.get(id)[c], a[c]); }
   assert.equal((await kv.keys()).filter(k => k.startsWith('src:')).length, 2);
-  // 沒讀過草稿的 store 不能刪別人的
+  // A store that has not loaded a draft must not delete data it does not own.
   const stranger = structuredClone(p); track(stranger, v).clips = [];
   await new DraftStore(kv).save(stranger, id => audio.get(id));
-  assert.ok((await kv.keys()).includes('src:a'), '來路不明的錄音留著');
+  assert.ok((await kv.keys()).includes('src:a'), 'recordings of unknown origin are kept');
   await new DraftStore(kv).save(p, id => audio.get(id));
   const q = structuredClone(p); track(q, v).clips = [];
   const again = new DraftStore(kv); await again.load(); await again.save(q, id => audio.get(id));
@@ -128,19 +128,19 @@ test('草稿：存了再用新的 DraftStore 讀（等於重新整理頁面）�
   assert.deepEqual(await new DraftStore(new MemoryKV()).load(), {empty: true});
 });
 
-test('草稿：空間不足或寫到一半中斷，丟出清楚的錯誤，上一份草稿仍然完整可讀', async () => {
+test('draft: a full disk or interrupted write reports a clear error and the previous draft stays readable', async () => {
   const {p, v, audio} = base();
   const kv = new MemoryKV(), store = new DraftStore(kv);
   await store.save(p, id => audio.get(id));
   const good = JSON.stringify((await new DraftStore(kv).load()).project);
-  // 空間不夠
+  // Not enough space.
   kv.quota = kv.size() + 1000;
   const q = structuredClone(p), big = [new Float32Array(R * 10)];
   E.addSource(q, 'big', {frames: R * 10, channels: 1}); E.addClip(q, v, 'big', 0);
   const all = id => id === 'big' ? big : audio.get(id);
   await assert.rejects(store.save(q, all), e => e.code === 'quota');
   assert.equal(JSON.stringify((await new DraftStore(kv).load()).project), good);
-  // 換專案那一步失敗，舊的還在
+  // The project swap fails; the previous one remains.
   kv.quota = Infinity; kv.failNext = 2;
   await assert.rejects(store.save(q, all), e => e.code === 'write');
   assert.equal(JSON.stringify((await new DraftStore(kv).load()).project), good);
@@ -148,12 +148,12 @@ test('草稿：空間不足或寫到一半中斷，丟出清楚的錯誤，上�
   assert.equal((await new DraftStore(kv).load()).project.sources.big.frames, R * 10);
 });
 
-test('草稿：內容壞掉（截斷、校驗不符）不硬開，壞檔另外留著', async () => {
+test('draft: damaged content (truncated or bad checksum) is not opened and is kept aside', async () => {
   const {p, audio} = base();
   const cases = {
-    截斷: kv => kv.map.set(KEY, kv.map.get(KEY).slice(0, 200)),
-    校驗不符: kv => { const w = JSON.parse(kv.map.get(KEY)); w.json = w.json.replace('"bpm":120', '"bpm":121'); kv.map.set(KEY, JSON.stringify(w)); },
-    不是JSON: kv => kv.map.set(KEY, '\u0000\u0001garbage')
+    truncated: kv => kv.map.set(KEY, kv.map.get(KEY).slice(0, 200)),
+    badChecksum: kv => { const w = JSON.parse(kv.map.get(KEY)); w.json = w.json.replace('"bpm":120', '"bpm":121'); kv.map.set(KEY, JSON.stringify(w)); },
+    notJson: kv => kv.map.set(KEY, '\u0000\u0001garbage')
   };
   for (const [name, breakIt] of Object.entries(cases)) {
     const kv = new MemoryKV();
@@ -163,22 +163,22 @@ test('草稿：內容壞掉（截斷、校驗不符）不硬開，壞檔另外�
     const r = await new DraftStore(kv).load();
     assert.equal(r.error, 'corrupt', name);
     const broken = (await kv.keys()).filter(k => k.startsWith('broken:'));
-    assert.equal(broken.length, 1, `${name} 壞檔要留著`);
-    assert.deepEqual(await new DraftStore(kv).load(), {empty: true}, `${name} 之後可以重新開始`);
+    assert.equal(broken.length, 1, `${name} the damaged file must be kept`);
+    assert.deepEqual(await new DraftStore(kv).load(), {empty: true}, `${name} a new draft can be started afterwards`);
     assert.ok(before);
   }
 });
 
-test('草稿：連續改動時兩次存檔重疊，也不會刪掉對方要用的音檔', async () => {
+test('draft: overlapping saves during continuous edits never delete audio the other one needs', async () => {
   const {p, v, audio} = base(), kv = new MemoryKV(), store = new DraftStore(kv);
-  // 寫入變慢，製造重疊
+  // Slow down writes to force an overlap.
   const put = kv.put.bind(kv); kv.put = async (k, x) => { await new Promise(r => setTimeout(r, k === 'project' ? 20 : 1)); return put(k, x); };
   const a = structuredClone(p); E.addSource(a, 'x', {frames: 100, channels: 1}); E.addClip(a, v, 'x', 0);
   const b = structuredClone(p);
   const all = id => id === 'x' ? [new Float32Array(100)] : audio.get(id);
-  await store.save(b, all); // 先存過一次
+  await store.save(b, all); // Save once beforehand.
   await Promise.all([store.save(b, all), store.save(a, all)]);
   const r = await new DraftStore(kv).load();
   assert.ok(r.project, JSON.stringify(r));
-  assert.ok(r.project.sources.x && r.audio.get('x'), '最後一次存的是 a，x 要在');
+  assert.ok(r.project.sources.x && r.audio.get('x'), 'the last save was a, so x must exist');
 });
