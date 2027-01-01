@@ -117,7 +117,7 @@ export function browserPlatform({fx, code, test = {}, phone = false}) {
   }
   // 監聽：麥克風 → 效果器 → 和混音相加 → 耳機。錄音器自己另外接麥克風，這裡壞掉不影響錄音。
   // 開著時混音器改接進監聽，不留第二條直達的路，最後的保護才管得到全部。
-  let mon = null, monLoad = null, monSerial = 0, monWait = null, monQuit = null;
+  let mon = null, monLoad = null, monSerial = 0, monWait = null, monQuit = null, monTurn = 0;
   const unplug = () => { for (const s of [micSource, loop]) try { s?.disconnect(mon.node); } catch { /* 沒有接著 */ } };
   const unroute = () => { if (!mon) return; unplug(); mon.node.disconnect(); if (mon.routed) { mixer.disconnect(mon.node); mixer.connect(sink); mon.routed = false; } };
   const monitorNode = () => {
@@ -125,6 +125,7 @@ export function browserPlatform({fx, code, test = {}, phone = false}) {
     node.port.onmessage = ({data: m}) => {
       if (m.type.startsWith('probe')) return listeners.mixer.forEach(f => f(m));
       if (m.serial !== monSerial) return;
+      if (m.type === 'monitor-level') return listeners.mixer.forEach(f => f(m));
       if (monWait) monWait(m.type === 'monitor-ready'); else if (m.type === 'monitor-failed') monitor.close('failed');
     };
     // 整個處理器掛掉就不會再出聲，要馬上把伴奏接回去。還在開的話，由 open() 回報失敗。
@@ -155,6 +156,14 @@ export function browserPlatform({fx, code, test = {}, phone = false}) {
       if (measure) { if (loop) mon.node.connect(loop); } else { (micSource ?? loop)?.connect(mon.node, 0, 0); }
       monitor.on = !measure; monitor.serial = serial;
       if (!measure) listeners.monitor.forEach(f => f({on: true}));
+    },
+    // 監聽中改了效果器：不斷線直接換。
+    async update(plan, ids = []) {
+      if (!monitor.on) return;
+      const serial = monitor.serial, turn = ++monTurn, got = await limit(Promise.all(ids.map(k => renderer.core(k))), 10000).catch(() => null);
+      if (serial !== monitor.serial || turn !== monTurn) return;
+      if (!got || !mon) return monitor.close('failed');
+      mon.node.port.postMessage({type: 'plan', serial, slots: plan.slots, gain: plan.gain, back: plan.back, modules: Object.fromEntries(ids.map((k, i) => [k, got[i]]))});
     },
     probe(id, data) { mon?.node.port.postMessage({type: 'probe', id, data, serial: monitor.serial}); },
     level(v) { if (monitor.on) mon?.node.port.postMessage({type: 'level', level: v}); },

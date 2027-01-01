@@ -13,9 +13,11 @@ platform.audio
                                回傳 {label, gone, outOk}：gone 是選好的那支不在、改開了 label 這支，錄之前要先問使用者；outOk 是聲音有沒有送到選好的裝置（null 表示還沒換完，先不要錄；'kept' 是換不過去、還在原本那個）。
                                被 closeMic() 取消丟 cancelled，開好前就斷線丟 micCut，聲卡沒恢復丟 audioBusy
   monitor.open(plan, {ids, level, measure})
-                               錄音時聽自己：麥克風→效果器→和混音相加→保護→耳機，不經過錄音器。plan 是 core/monitor.mjs 的 monitorPlan；
+                               聽自己：麥克風→效果器→和混音相加→保護→耳機，不經過錄音器。plan 是 core/monitor.mjs 的 monitorPlan；
                                measure 只走測試音，不接麥克風。核心載不到丟 fx，開不起來丟 failed，途中被關掉丟 cancelled
   monitor.probe(id, data)      從麥克風的位置放測試音（回報走 onMixer 的 probe-start／probe-end）
+  monitor.update(plan, ids)    監聽中換效果器設定，不斷線；核心載不到就關掉監聽
+                               監聽中 onMixer 會一直收到 monitor-level {mic, voice, L, R}：麥克風、耳機裡的自己、耳機全部的峰值
   monitor.level(v) / close()   音量／馬上關掉；closeMic()、換裝置、拔裝置都會自動關
   monitor.onState(fn)          {on, why, was}；why 是 'moved'（裝置有變動，沒在監聽也會通知，耳機要重新確認）、'route' 或 'failed' 表示自動關掉的
   low / wantLow / setLow(on)   低延遲：現在這張聲卡是不是／下次要不要用最小緩衝，重新載入才生效

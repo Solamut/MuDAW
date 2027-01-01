@@ -56,7 +56,9 @@ img{display:block}
 .play-btn,.rec-btn{width:34px;height:34px;border-radius:50%}
 .rec-btn{color:#c23a33}
 .rec-btn[aria-pressed="true"],.rec-btn[aria-pressed="true"]:hover:not(:disabled){background:var(--red);color:#fff}
-.mon-btn.live{background:var(--red);color:#fff}
+.mon-btn[aria-pressed="true"]{width:42px;grid-template-columns:20px 6px;justify-content:center;gap:4px}
+.mon-btn[aria-pressed="true"]:not(.live){opacity:.6}
+.mon-btn.live::after{content:"";width:6px;height:20px;border-radius:3px;background:linear-gradient(to top,#fff var(--lvl,0%),#0d3c41 0);forced-color-adjust:none}
 .rec-txt{font-size:12px;color:var(--red);white-space:nowrap}
 .time-box{display:flex;flex-direction:column;min-width:70px;margin-left:8px;text-align:right;font-variant-numeric:tabular-nums;line-height:1.1}
 .time-cur{font-size:17px;font-weight:700}

@@ -4,7 +4,7 @@
 import {Monitor} from '../core/monitor.mjs';
 
 class MonitorProcessor extends AudioWorkletProcessor {
-  constructor() { super(); this.core = new Monitor(sampleRate); this.serial = 0; this.port.onmessage = ({data: m}) => this.handle(m); }
+  constructor() { super(); this.core = new Monitor(sampleRate); this.serial = 0; this.since = 0; this.port.onmessage = ({data: m}) => this.handle(m); }
   handle(m) {
     if (m.type === 'open') {
       const serial = this.serial = m.serial, core = new Monitor(sampleRate);
@@ -16,6 +16,7 @@ class MonitorProcessor extends AudioWorkletProcessor {
         this.port.postMessage({type: 'monitor-ready', serial});
       }, e => { if (serial === this.serial) this.fail(e); });
     }
+    else if (m.type === 'plan') { const core = this.core, n = this.plan = (this.plan ?? 0) + 1; if (m.serial === this.serial) core.update(m).catch(e => { if (n === this.plan && core === this.core && m.serial === this.serial) this.fail(e); }); }
     else if (m.type === 'level') this.core.level = m.level;
     else if (m.type === 'probe') { if (m.serial !== this.serial) return; // 等的時候已經關掉
       this.core.probe = {data: m.data, at: 0, id: m.id}; this.port.postMessage({type: 'probe-start', id: m.id, ctx0: currentFrame}); }
@@ -27,6 +28,7 @@ class MonitorProcessor extends AudioWorkletProcessor {
     try { this.core.process(inputs[0], inputs[1]?.length ? inputs[1] : null, L, R); }
     catch (e) { this.fail(e); this.core.process(null, inputs[1]?.length ? inputs[1] : null, L, R); }
     if (probe && probe.at >= probe.data.length) { this.core.probe = null; this.port.postMessage({type: 'probe-end', id: probe.id}); }
+    if ((this.since += L.length) >= 2048) { this.since = 0; const r = this.core.read(); if (this.core.want) this.port.postMessage({type: 'monitor-level', serial: this.serial, ...r}); }
     return true;
   }
 }

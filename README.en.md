@@ -79,7 +79,7 @@ There are also presets for common problems: muffled sound, uneven volume, harsh 
 - **Clip by clip:** hover over a clip to set its level before the effects, mute it or solo it.
 - **Crash recovery:** takes are saved while you record. If the tab closes halfway, you can recover the take next time.
 - **Resize the layout:** drag the edge of the track headers, the effects panel or a single track. Scroll over the track headers to make every track taller or shorter.
-- **Hear yourself:** press the headphone button next to Record to hear yourself while recording, with EQ, compressor and limiter. Recording setup can test whether the delay is low enough not to notice.
+- **Hear yourself:** press the headphone button next to Record to hear yourself right away, with a level bar, EQ, compressor and limiter. Recording setup can test whether the delay is low enough not to notice.
 - **Your devices:** choose the microphone and playback device in Settings.
 - **Two languages:** Traditional Chinese and English, detected automatically or set by you.
 

@@ -26,6 +26,10 @@ async function open(query = '', before = () => {}) {
 }
 const turnOn = async p => { if (await p.getAttribute('#btnMon', 'aria-pressed') === 'true') return; await p.click('#btnMon'); if (await p.isVisible('#askDlg')) await p.click('#askYes'); };
 const on = p => p.evaluate(() => window.__studio.platform.audio.monitor.on);
+const live1 = p => p.waitForFunction(() => window.__studio.platform.audio.monitor.on, null, {timeout: 8000});
+const bars = p => p.evaluate(() => { const v = e => parseFloat(e.style.getPropertyValue('--lvl')) || 0, s = window.__studio; return [v(document.getElementById('btnMon')), v(document.querySelector(`[data-meter="${s.project.tracks[1].id}"]`)), parseFloat(document.getElementById('mBarL').style.width) || 0]; });
+// The fake microphone beeps, so keep the highest reading over a while.
+const highest = async p => { let top = [0, 0, 0]; for (let i = 0; i < 30; ++i) { const b = await bars(p); top = top.map((v, k) => Math.max(v, b[k])); await p.waitForTimeout(50); } return top; };
 const clips = (p, n) => p.waitForFunction(k => window.__studio.project.tracks[1].clips.length === k, n, {timeout: 8000});
 
 async function measured(loop) {
@@ -45,6 +49,23 @@ async function live() {
   await p.click('#btnMon');
   check(await p.isVisible('#askDlg') && !await on(p), 'first use asks about headphones before anything is heard');
   await p.click('#askNo'); check(await p.getAttribute('#btnMon', 'aria-pressed') === 'false', 'declining keeps monitoring off');
+  // Without recording: one press is enough to hear yourself and see the level.
+  await p.evaluate(() => { const md = navigator.mediaDevices, g = md.getUserMedia.bind(md); window.__mics = []; md.getUserMedia = async q => { const s = await g(q); window.__mics.push(...s.getTracks()); return s; }; });
+  const openMics = () => p.evaluate(() => window.__mics.filter(t => t.readyState === 'live').length);
+  await turnOn(p); await live1(p); const top = await highest(p), early = await p.evaluate(() => window.__heard());
+  check(early > .01 && !await p.evaluate(() => window.__studio.ui.rec), 'one press is enough to hear yourself, without recording', `${early}`);
+  check(top.every(v => v > 20), 'the button, the track and the master meter all move with the voice', top.map(v => v.toFixed(0)).join());
+  await p.waitForFunction(() => parseFloat(document.getElementById('btnMon').style.getPropertyValue('--lvl')) > 50, null, {polling: 20});
+  await p.screenshot({path: 'web-studio/dist/shots/monitor-on.png'});
+  // Changes are heard without reconnecting.
+  const serial = await p.evaluate(() => window.__studio.platform.audio.monitor.serial); await p.evaluate(() => window.__studio.doc.change('t', q => { q.tracks[1].input = -24; })); await p.waitForTimeout(1500);
+  const low = await p.evaluate(() => window.__heard()); await p.evaluate(() => { window.__studio.doc.undo(); window.__studio.addTool(window.__studio.project.tracks[1].id, 'eq'); }); await p.waitForTimeout(1800);
+  const back = await p.evaluate(() => window.__heard()); check(low < early / 5 && back > .01 && await p.evaluate(() => window.__studio.platform.audio.monitor.serial) === serial, 'changing the input gain or adding an effect is heard at once, without a reconnect', `${early} → ${low} → ${back}`);
+  // Silence is pointed out.
+  await p.evaluate(() => { window.__mics.forEach(t => { t.enabled = false; }); }); await p.waitForTimeout(4600);
+  check(/沒有收到聲音/.test(await p.textContent('#toast')) && Math.max(...await bars(p)) === 0, 'a silent microphone is reported and the meters stay still');
+  await p.click('#btnMon'); await p.waitForTimeout(900);
+  check(await p.evaluate(() => window.__heard()) === 0 && await openMics() === 0, 'switching off silences it and releases the microphone');
   await p.click('#btnRec'); await p.waitForFunction(() => window.__studio.ui.rec); await p.waitForTimeout(1500);
   const quiet = await p.evaluate(() => window.__heard()); check(quiet === 0, 'monitoring off: the microphone is not heard', `${quiet}`);
   await turnOn(p); await p.waitForFunction(() => window.__studio.platform.audio.monitor.on, null, {timeout: 8000}); await p.waitForTimeout(1500);
@@ -56,22 +77,31 @@ async function live() {
   check(!await on(p) && await p.evaluate(() => window.__heard()) === 0 && await p.evaluate(() => !!window.__studio.ui.rec), 'a device change silences the monitor at once and keeps recording', await p.textContent('#toast'));
   await p.click('#btnRec'); await clips(p, 1);
   // Between takes: headphones confirmed earlier no longer count once a device changes.
-  await turnOn(p); await p.evaluate(() => navigator.mediaDevices.dispatchEvent(new Event('devicechange')));
-  const idle = await p.getAttribute('#btnMon', 'aria-pressed'); await p.click('#btnMon'); const asked = await p.isVisible('#askDlg'); await p.evaluate(() => navigator.mediaDevices.dispatchEvent(new Event('devicechange'))); await p.click('#askYes');
+  await turnOn(p); await live1(p); await p.evaluate(() => navigator.mediaDevices.dispatchEvent(new Event('devicechange'))); await p.waitForTimeout(200);
+  const idle = await p.getAttribute('#btnMon', 'aria-pressed') === 'false' && await openMics() === 0 ? 'false' : 'true'; await p.click('#btnMon'); const asked = await p.isVisible('#askDlg'); await p.evaluate(() => navigator.mediaDevices.dispatchEvent(new Event('devicechange'))); await p.click('#askYes');
   check(idle === 'false' && asked && await p.getAttribute('#btnMon', 'aria-pressed') === 'false', 'a device change between takes, or while asking, needs the headphones confirmed again');
   // Recording again over the first take: the old voice would sound like an echo.
-  await turnOn(p); await p.evaluate(() => { const au = window.__studio.platform.audio, real = au.toMixer; window.__sent = []; au.toMixer = (m, t) => { if (m.type === 'params') window.__sent.push(m.tracks[1].mute); real(m, t); }; });
+  await turnOn(p); await live1(p); const held = await p.evaluate(() => window.__studio.platform.audio.monitor.serial); await p.evaluate(() => { const au = window.__studio.platform.audio, real = au.toMixer; window.__sent = []; au.toMixer = (m, t) => { if (m.type === 'params') window.__sent.push(m.tracks[1].mute); real(m, t); }; });
   await p.keyboard.press('Home'); await p.click('#btnRec'); await p.waitForFunction(() => window.__studio.ui.rec); await p.waitForTimeout(700);
   check(await on(p) && await p.evaluate(() => window.__sent.at(-1)) === true, 'monitoring starts with the take and the old take on that track is silent');
   await p.click('#btnRec'); await p.waitForFunction(() => !window.__studio.ui.rec); await p.waitForTimeout(300);
-  check(!await on(p) && await p.evaluate(() => window.__sent.at(-1)) === false && await p.evaluate(() => !window.__studio.project.tracks[1].mute), 'stopping turns the monitor off and brings the track back');
+  check(await p.evaluate(() => window.__studio.platform.audio.monitor.serial) === held && await on(p) && await p.evaluate(() => window.__sent.at(-1)) === false && await p.evaluate(() => !window.__studio.project.tracks[1].mute), 'monitoring runs through the take without a break, and stopping brings the track back');
+  // Pressed while the take is still being finished.
+  await p.click('#btnMon'); await p.keyboard.press('Home'); await p.click('#btnRec'); await p.waitForFunction(() => window.__studio.ui.rec); await p.waitForTimeout(400);
+  await p.evaluate(() => { window.__studio.stopRecording(); document.getElementById('btnMon').click(); }); await live1(p); check(await p.evaluate(() => !window.__studio.ui.rec), 'monitoring pressed while a take is stopping still turns on');
+  // No track armed: monitoring follows the selected one.
+  const other = await p.evaluate(async () => { const s = window.__studio; document.getElementById('btnAddVocal').click(); s.doc.change('t', q => q.tracks.forEach(t => { t.arm = false; })); const id = s.project.tracks[2].id; s.ui.sel = id; await new Promise(r => setTimeout(r, 400)); return s.ui.monTrack === id; });
+  check(other, 'with no track armed, monitoring follows the selected track');
+  await p.click('#latChip'); await p.click('#latMeasure'); await p.waitForTimeout(300);
+  check(!await on(p) && await p.getAttribute('#btnMon', 'aria-pressed') === 'false', 'a delay test turns monitoring off first, so headphones held to the mic cannot howl'); await p.click('#latClose');
   await p.context().close();
 }
 async function failing() {
   const p = await open('&nostorage');
   await p.evaluate(() => { const t = window.__studio.project.tracks[1].id; window.__studio.addTool(t, 'glue'); window.__studio.platform.renderer.core = () => Promise.reject(Object.assign(new Error('x'), {code: 'fx'})); });
-  await turnOn(p); await p.click('#btnRec'); await p.waitForFunction(() => window.__studio.ui.rec, null, {timeout: 15000}); await p.waitForTimeout(900);
-  check(!await on(p), 'an effect that cannot load leaves monitoring off and says so', await p.textContent('#toast'));
+  await turnOn(p); await p.waitForFunction(() => /監聽打不開/.test(document.getElementById('toast').textContent), null, {timeout: 9000});
+  check(!await on(p) && await p.getAttribute('#btnMon', 'aria-pressed') === 'false', 'an effect that cannot load leaves monitoring off and says so');
+  await p.click('#btnRec'); await p.waitForFunction(() => window.__studio.ui.rec, null, {timeout: 15000}); await p.waitForTimeout(900);
   await p.click('#btnRec'); await clips(p, 1); check(true, 'the take is still recorded');
   await p.context().close();
 }
@@ -97,20 +127,22 @@ async function dry() {
 const broken = () => { const add = AudioWorklet.prototype.addModule; let n = 0; window.__fixed = false; AudioWorklet.prototype.addModule = function (...a) { return ++n > 2 && !window.__fixed ? Promise.reject(new Error('blocked')) : add.apply(this, a); }; };
 async function isolated() {
   const p = await open('&nostorage', broken), rec = async () => { await p.click('#btnRec'); await p.waitForFunction(() => window.__studio.ui.rec?.ctx0 != null, null, {timeout: 15000}); await p.waitForTimeout(700); const live = await on(p), text = await p.textContent('#toast'); await p.click('#btnRec'); await p.waitForFunction(() => !window.__studio.ui.rec); return [live, text]; };
-  await turnOn(p); const [a, why] = await rec(); await clips(p, 1);
+  // arm: Record is pressed before monitoring has connected.
+  const arm = () => p.evaluate(() => { window.__studio.ui.mon = true; window.__studio.ui.monTold = true; }), off = () => p.evaluate(() => document.getElementById('btnMon').getAttribute('aria-pressed') === 'true' && document.getElementById('btnMon').click());
+  await arm(); const [a, why] = await rec(); await clips(p, 1);
   check(!a && await p.getAttribute('#btnMon', 'aria-pressed') === 'false' && /監聽打不開/.test(why), 'the monitor cannot load: the take is kept and the button shows it is off');
   // The processor dies before it is ready, then recovers on the next try.
   await p.evaluate(() => { window.__fixed = true; const Real = window.AudioWorkletNode; window.AudioWorkletNode = class extends Real { constructor(c, name, o) { super(c, name, o); if (name === 'ss-monitor' && !window.__died) { window.__died = true; this.port.postMessage = () => setTimeout(() => this.onprocessorerror?.(), 20); } } }; });
-  await p.keyboard.press('Home'); await turnOn(p); const [b, said] = await rec(); await p.keyboard.press('Home'); await turnOn(p); const [c] = await rec();
+  await p.keyboard.press('Home'); await arm(); const [b, said] = await rec(); await p.keyboard.press('Home'); await arm(); const [c] = await rec(); await off();
   check(!b && /監聽打不開/.test(said) && c, 'the monitor crashes while starting: it is reported, the take goes on, and the next take can monitor again', `${b}, ${c}`);
   // A device changes while monitoring is starting: the alignment may no longer fit.
-  await turnOn(p);
+  await arm();
   const f = await p.evaluate(async () => { const s = window.__studio, m = s.platform.audio.monitor, real = m.open; m.open = (...a) => { const r = real(...a); navigator.mediaDevices.dispatchEvent(new Event('devicechange')); return r; }; await s.record(); m.open = real; return [!s.ui.rec, document.getElementById('toast').textContent]; });
   check(f[0] && /還沒開始錄/.test(f[1]), 'a device change while monitoring starts: recording does not begin', f[1]);
   // The audio device stops while monitoring is starting: do not record nothing.
-  await p.keyboard.press('Home'); await turnOn(p);
+  await p.keyboard.press('Home'); await arm();
   const d = await p.evaluate(async () => { const s = window.__studio, m = s.platform.audio.monitor, real = m.open; m.open = async (...a) => { await window.__ac.suspend(); window.__ac.resume = () => Promise.reject(new Error('no')); return real(...a); }; await s.record(); m.open = real; delete window.__ac.resume; const r = !s.ui.rec; await window.__ac.resume(); return r; });
-  await turnOn(p);
+  await arm();
   const e = await p.evaluate(async () => { const s = window.__studio, m = s.platform.audio.monitor, real = m.open; m.open = async (...a) => { const r = real(...a); await window.__ac.suspend(); return r; }; await s.record(); m.open = real; const r = [!!s.ui.rec, m.on, s.ui.mon, document.getElementById('toast').textContent]; await new Promise(k => setTimeout(k, 500)); await s.stopRecording(); return r; });
   check(e[0] && !e[1] && !e[2] && /監聽打不開/.test(e[3]), 'the audio device stops and comes back: the take goes on and the missing monitor is reported', e.join());
   check(d, 'the audio device stops while monitoring starts: recording does not begin');

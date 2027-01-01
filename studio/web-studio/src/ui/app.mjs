@@ -72,7 +72,7 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
 
   const ui = {sel: null, clip: null, band: 6, more: false, zoom: 40, playing: false, rec: null, arming: false, exporting: null, pos: 0,
     rev: 0, savedRev: 0, backedRev: 0, dirtyAt: 0, saving: false, alert: '', fxView: 'all', auto: false, autoKey: new Map(), rackOpen: false, takes: new Set(), hear: null, swap: null, loop: false, busy: {}, storage: 'ok',
-    meters: {tracks: {}, L: 0, R: 0, acted: 0}, processing: false, mon: false, monDb: 0, monTold: false, monMoves: 0, focus: null, curve: null, curveKey: '', ab: new Map(), compare: null, range: null};
+    meters: {tracks: {}, L: 0, R: 0, acted: 0}, processing: false, mon: false, monDb: 0, monTold: false, monMoves: 0, monNow: null, monTrack: '', monHeard: 0, focus: null, curve: null, curveKey: '', ab: new Map(), compare: null, range: null};
   const sourcePeaks = new Map();
 
   // 聲卡要等使用者按一下才開，先留著，開了再一起送。
@@ -213,7 +213,7 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
   function changed() {
     if (ui.compare) { const t = track(P(), ui.compare); if (!t || inputKey(t, P()) !== ui.compareKey) compare(false); } // 片段動過，原音要重組
     // 即時在跑就不急著重算，聽到的已經是新的
-    fx?.update();
+    fx?.update(); followMon();
     clearTimeout(syncTimer); syncTimer = setTimeout(sync, fx?.active(ui.sel) ? 900 : 120);
     // 停手 0.7 秒就存，最多 5 秒存一次。
     if (ui.rev === ui.savedRev) ui.dirtyAt = Date.now();
@@ -343,7 +343,7 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
     $('devNote').textContent = r.used !== true ? outText(r.used, S.outFail) : `${S.devChanged}${r.saved ? '' : ` ${S.langUnsaved}`}`;
   };
   // 列裝置、錄音、量測共用麥克風，一次只能一個。
-  $('devAsk').onclick = async () => { if (busyRec() || ui.calib || ui.listing) return; const mine = ui.listing = {}; $('devAsk').disabled = true; try { await paintDevices(await platform.audio.askDevices()); $('devIn').focus(); } catch (e) { if (e.code !== 'cancelled') $('devNote').textContent = S[e.code] ?? S.nomic; } finally { if (ui.listing === mine) ui.listing = null; $('devAsk').disabled = false; } };
+  $('devAsk').onclick = async () => { if (busyRec() || ui.calib || ui.listing) return; const mine = ui.listing = {}; $('devAsk').disabled = true; try { await paintDevices(await platform.audio.askDevices()); $('devIn').focus(); } catch (e) { if (e.code !== 'cancelled') $('devNote').textContent = S[e.code] ?? S.nomic; } finally { if (ui.listing === mine) { ui.listing = null; idleMic(); } $('devAsk').disabled = false; } };
   // 關視窗的當下就取消。close 事件晚一步，那時視窗可能又打開了，只當備援。
   function onShut(id, close, busy) {
     const d = $(id), cancel = () => { if (busy()) releaseMic(); };
@@ -944,6 +944,7 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
   addEventListener('online', () => { if (verb.failed) { verb.after = 0; sendParams(); } });
   function sendParams() {
     if (!audioOn) return;
+    followMon();
     const p = P(), reverb = reverbUsed(p), reverbModule = reverb && verb.module && !verb.sent ? verb.module : undefined;
     if (reverb) wantVerb();
     if (reverbModule) verb.sent = true;
@@ -973,6 +974,7 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
       paintMeters();
     } else if (m.type === 'live-meter') liveMeter(m);
     else if (m.type.startsWith('live-')) fx.handle(m);
+    else if (m.type === 'monitor-level') { ui.monNow = m; if (m.mic > 0) ui.monHeard = performance.now(); }
     else if (m.type === 'reverb-failed') verbLost();
     else if (m.type === 'started') { if (ui.rec && m.id === 'rec') { ui.rec.ctx0 = m.ctx0; ui.rec.journal?.update({ctx0: m.ctx0}); } if (ui.calib && m.id === 'probe') ui.calib.ctx0 = m.ctx0; }
     else if (m.type === 'ended') { if (ui.rec) stopRecording(); else { ui.playing = false; paintTransport(); unhear(); } }
@@ -992,8 +994,11 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
   function paintMeters() {
     if (mob) return;
     const m = ui.meters, w = v => `${Math.max(0, Math.min(100, (20 * Math.log10(Math.max(v, 1e-6)) + 60) / 60 * 100))}%`;
-    $('mBarL').style.width = w(m.L ?? 0); $('mBarR').style.width = w(m.R ?? 0);
-    const pk = Math.max(m.L ?? 0, m.R ?? 0);
+    // 監聽中，耳機裡是伴奏加自己，電表要看相加之後的。
+    followMon(); // 沒有紅點時，點別軌就換成那一軌
+    const now = platform.audio.monitor.on ? ui.monNow : null, {L = 0, R = 0} = now ?? m, pk = Math.max(L, R);
+    $('mBarL').style.width = w(L); $('mBarR').style.width = w(R);
+    $('btnMon').style.setProperty('--lvl', w(now?.voice ?? 0));
     $('masterDb').textContent = pk > 1e-6 ? (20 * Math.log10(pk)).toFixed(1) : '–';
     for (const el of document.querySelectorAll('[data-meter]')) el.style.setProperty('--lvl', w(m.tracks?.[el.dataset.meter] ?? 0));
     // 水位＝主輸出音量；減少動態時不動。
@@ -1002,8 +1007,8 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
     lim.hidden = !acted; lim.textContent = S.limiterLive;
     if (acted) ui.limBase = m.acted;
     // 顯示麥克風收到多大聲。
-    const input = ui.rec?.level ?? 0;
-    if (ui.rec) document.querySelector(`[data-meter="${ui.rec.track}"]`)?.style.setProperty('--lvl', w(input));
+    const input = ui.rec?.level ?? now?.mic ?? 0, tid = ui.rec?.track ?? (now && ui.monTrack);
+    if (tid) document.querySelector(`[data-meter="${tid}"]`)?.style.setProperty('--lvl', w(input));
     if (acted || pk >= .999 || input >= .99) { ui.floodAt = performance.now(); $('flood').hidden = false; $('flood').textContent = input >= .99 ? S.floodMic : S.flood; }
     else if (ui.floodAt && performance.now() - ui.floodAt > 2500) { ui.floodAt = 0; $('flood').hidden = true; }
   }
@@ -1060,6 +1065,7 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
     if (ui.arming) ui.armCut ||= why || ' ';
     if (ui.calib) ui.calib.cut ||= why || ' ';
     ui.listing = null;
+    if (ui.mon) { ui.mon = false; paintTransport(); } // 麥克風關了就沒有監聽
     platform.audio.closeMic();
     if (ui.asking) reply(false);
     ui.calib?.got?.();
@@ -1074,7 +1080,7 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
     const t = armed();
     if (!t) return toast(S.noVocalArmed);
     // 等授權時再按一次會開出兩個錄音，從這裡擋住。
-    endTurn(); endSwipe(false); unhear(); ui.arming = true; ui.armCut = ''; paintTransport(); placeBar();
+    endTurn(); endSwipe(false); unhear(); ++monRun; ui.arming = true; ui.armCut = ''; paintTransport(); placeBar();
     // 瀏覽器一直沒回應時要說一聲，也要能取消；不自動取消，可能正在看詢問視窗。
     let slow, got;
     const waiting = () => { clearTimeout(slow); slow = setTimeout(() => mob ? mob.micSlow(true) : toast(S.micSlow, 9000), 10000); };
@@ -1101,7 +1107,8 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
       // 沒確定是選好的裝置就不開監聽，可能會從喇叭放出來。
       if (ui.mon && !phone) {
         const moves = ui.monMoves;
-        if (own) await openMonitor(t); else toast(S.monAway, 9000);
+        // 已經在監聽就接著用，不要斷一下。
+        if (!own) { ui.mon = false; platform.audio.monitor.close(); toast(S.monAway, 9000); } else if (!platform.audio.monitor.on) await openMonitor(t);
         // 開監聽要等一下，這段時間聲卡或麥克風可能停了。
         const late = ui.dead ? 'engineLost' : await platform.audio.micReady();
         if (late || ui.armCut) return toast(ui.armCut.trim() || S[late], 9000);
@@ -1127,8 +1134,10 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
       ui.playing = true;
       if (countIn) setTimeout(() => { if (ui.rec === rec) { rec.counting = false; paintTransport(); } }, countIn / RATE * 1000);
     } finally {
-      ui.arming = false; paintTransport();
-      if (!ui.rec) platform.audio.closeMic();
+      ui.arming = false;
+      if (!ui.rec) idleMic();
+      else if (ui.mon && ui.rec.own && !phone && !platform.audio.monitor.on) openMonitor(t); // 準備中途才按監聽
+      paintTransport();
     }
   }
   // 連續 3 秒完全是 0：多半是靜音或接錯，馬上提醒。
@@ -1138,17 +1147,19 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
     if (peak > 0) { rec.heard = performance.now(); if (ui.alert === 'noInput') setAlert(''); }
   }
   // 用計時器看，錄音器沒回應時也會提醒。
-  setInterval(() => { if (ui.rec && !ui.rec.stopping && !ui.alert && performance.now() - ui.rec.heard > 3000) setAlert('noInput'); }, 1000);
+  setInterval(() => { if (ui.rec && !ui.rec.stopping && !ui.alert && performance.now() - ui.rec.heard > 3000) setAlert('noInput');
+    if (platform.audio.monitor.on && !ui.rec && performance.now() - ui.monHeard > 3000) { ui.monHeard = Infinity; toast(S.noInput, 9000); } // 只說一次，有聲音後才重新算
+  }, 1000);
   async function stopRecording() {
     const rec = ui.rec;
     if (!rec || rec.stopping) return;
     rec.stopping = true;
-    platform.audio.monitor.close(); // 先關監聽，麥克風還要等尾巴錄完
     platform.audio.toMixer({type: 'stop'});
     const whole = await new Promise(r => { rec.done = () => r(true); platform.audio.toRecorder({type: 'stop'}); setTimeout(() => r(false), 1500); });
     rec.off();
-    platform.audio.closeMic();
-    ui.rec = null; ui.playing = false; ui.pos = rec.from;
+    ui.rec = null; // 監聽開著就繼續聽得到自己；收尾時才按監聽的，現在接通
+    if (ui.mon && !phone && !platform.audio.monitor.on) standby(); else idleMic();
+    ui.playing = false; ui.pos = rec.from;
     mob?.recEnded(false);
     if (['noInput', 'micMuted', 'journalFail'].includes(ui.alert)) setAlert('');
     document.querySelectorAll('.rec-live').forEach(x => x.remove());
@@ -1209,13 +1220,46 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
   $('btnRec').onclick = () => ui.arming ? undefined : ui.rec ? stopRecording() : record();
 
   // ===== 監聽 =====
+  // 一按就接通，不用等錄音，才知道真的有聲音。錄音前後接著用，不中斷。
   const monLevel = () => 10 ** (ui.monDb / 20);
+  let monRun = 0, monTimer = 0, monSent = '';
+  // 沒有人要用麥克風就關掉。
+  function idleMic() { if (busyRec() || ui.calib || ui.listing || platform.audio.monitor.on) return; ui.mon = false; platform.audio.closeMic(); paintTransport(); }
+  // 監聽中改了效果器、換了要錄的軌，馬上跟著變。
+  function followMon() {
+    if (!platform.audio.monitor.on || monTimer) return;
+    monTimer = setTimeout(() => {
+      monTimer = 0;
+      const t = ui.rec ? track(P(), ui.rec.track) : armed();
+      if (!t || !platform.audio.monitor.on) return;
+      const plan = monitorPlan(t, engine.inputGain(t) ?? 1), key = JSON.stringify(plan);
+      ui.monTrack = t.id;
+      if (key !== monSent) { monSent = key; platform.audio.monitor.update(plan, coresFor(plan)); }
+    }, 30);
+  }
+  async function standby() {
+    const run = ++monRun, late = () => run !== monRun || busyRec() || !!ui.calib;
+    const no = text => { if (late()) return; ui.mon = false; idleMic(); paintTransport(); if (text) toast(text, 9000); };
+    const t = armed();
+    if (!t) return no(S.noVocalArmed);
+    let got;
+    try {
+      if (!await ensureAudio()) return no('');
+      if (late() || !ui.mon) return;
+      got = await platform.audio.openMic({processing: ui.processing});
+    } catch (e) { return no(e.code === 'cancelled' ? '' : S[e.code] ?? S.nomic); }
+    if (late() || !ui.mon) return;
+    if (got.gone || got.outOk !== true) return no(S.monAway); // 可能會從喇叭放出來
+    await openMonitor(t);
+    if (late()) return;
+    if (platform.audio.monitor.on) toast(S.monOn, 7000); else idleMic();
+  }
   async function openMonitor(t) {
     const no = text => { ui.mon = false; paintTransport(); toast(text, 9000); };
     if (!platform.audio.onChosen()) return no(S.monAway);
     if (ui.processing) return no(S.monProcessing); // 瀏覽器的降噪和回音消除會多等，也會把監聽當回音吃掉
     const plan = monitorPlan(t, engine.inputGain(t) ?? 1);
-    try { await platform.audio.monitor.open(plan, {ids: coresFor(plan), level: monLevel()}); }
+    try { await platform.audio.monitor.open(plan, {ids: coresFor(plan), level: monLevel()}); monSent = JSON.stringify(plan); ui.monTrack = t.id; ui.monNow = null; ui.monHeard = performance.now(); followMon(); }
     catch (e) { if (e.code !== 'cancelled') no(S.monFail); }
   }
   async function setMonitor(on) {
@@ -1226,15 +1270,16 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
       ui.monTold = true;
     }
     ui.mon = on; paintTransport();
-    if (!on) return platform.audio.monitor.close();
+    if (!on) { ++monRun; platform.audio.monitor.close(); return idleMic(); }
     for (const id of ['eq', 'glue']) platform.renderer.core(id).catch(() => {}); // 先下載，按錄音時才不用等
-    if (!ui.rec || ui.rec.stopping) return;
-    if (ui.rec.own) await openMonitor(track(P(), ui.rec.track)); else toast(S.monAway, 9000);
+    if (!ui.rec) return ui.arming ? undefined : standby();
+    if (ui.rec.stopping) return;
+    if (ui.rec.own) await openMonitor(track(P(), ui.rec.track)); else { ui.mon = false; paintTransport(); toast(S.monAway, 9000); }
   }
   $('btnMon').onclick = () => setMonitor(!ui.mon);
   platform.audio.monitor.onState(e => {
     if (e.why === 'moved') { ++ui.monMoves; ui.monTold = false; }
-    if (e.why && (e.was || ui.mon)) { ui.mon = false; toast(e.why === 'failed' ? S.monFail : S.monDevice, 12000); }
+    if (e.why && (e.was || ui.mon)) { ui.mon = false; toast(e.why === 'failed' ? S.monFail : S.monDevice, 12000); setTimeout(idleMic); } // 換裝置的流程跑完再關
     sendParams(); paintTransport();
   });
 
@@ -1263,6 +1308,8 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
     if (busyRec() || ui.calib || ui.listing || ui.exporting) return;
     // 一開始就占住：量測和錄音共用同一個錄音器。
     ui.calib = {id: newId('p'), ctx0: null};
+    // 量測時耳機貼著麥克風，監聽開著會嘯叫。量完也不自動打開。
+    ++monRun; ui.mon = false; platform.audio.monitor.close(); paintTransport();
     const lock = on => { $('latMeasure').disabled = $('monMeasure').disabled = on; };
     lock(true);
     const quit = t => { const why = ui.calib.cut?.trim() ?? t; platform.audio.closeMic(); ui.calib = null; lock(false); out.textContent = why; };

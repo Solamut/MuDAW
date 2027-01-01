@@ -151,6 +151,32 @@ test('with all three effects on, the measured delay equals the device delay and 
   assert.equal(verdict((await loop(full, 200)).ms), 'good'); assert.equal(verdict((await loop(full, 200, 264)).ms), 'fair', 'the 5.5 ms look-ahead limiter would be caught');
 });
 
+test('changing effects while monitoring: new settings apply without a gap, and the latest change wins', async () => {
+  const plan = (...c) => monitorPlan(track(...c)), m = await opened(plan(slot('eq', LOUD_EQ), slot('push', {ceiling: -6}))), steps = m.steps;
+  const mic = Float32Array.from({length: 48000}, (_, i) => .9 * Math.sin(i * .3)); play(m, mic);
+  await m.update({...plan(slot('eq', LOUD_EQ), slot('push', {ceiling: -20})), modules});
+  assert.equal(m.steps, steps, 'only values changed: nothing is rebuilt'); assert.ok(peak(play(m, mic)[0]) <= 10 ** (-20 / 20) + 1e-6);
+  // Two quick changes: the slower first one must not overwrite the second.
+  const one = m.update({...plan(slot('eq'), slot('glue'), slot('push')), modules}), two = m.update({...plan(), modules}); await Promise.all([one, two]);
+  assert.equal(m.steps.length, 0); assert.ok(apart(play(m, mic)[0].subarray(4800), mic.subarray(4800)) < 1e-6, 'all effects removed: the voice is untouched');
+  m.close();
+});
+
+test('adding or removing an effect while monitoring does not click', async () => {
+  const mic = Float32Array.from({length: 9600}, (_, i) => .5 * Math.sin(i * .02)), step = x => x.reduce((d, v, i) => i ? Math.max(d, Math.abs(v - x[i - 1])) : 0, 0);
+  const some = monitorPlan(track(slot('push', {drive: 12, ceiling: -12}))), m = await opened(monitorPlan(track())), heard = [];
+  for (const plan of [monitorPlan(track()), some, monitorPlan(track()), {...some, gain: .5}]) { await m.update({...plan, modules}); heard.push(...play(m, mic.subarray(heard.length % 9600, heard.length % 9600 + 2304))[0]); }
+  assert.ok(step(heard) < .02, `largest jump ${step(heard)}`); assert.equal(m.prev, null, 'the old chain is released');
+  m.close();
+});
+
+test('the level meter shows what is really heard', async () => {
+  const mic = Float32Array.from({length: 4800}, (_, i) => .5 * Math.sin(i * .3)), back = new Float32Array(4800).fill(.2), m = await opened(monitorPlan(track()));
+  m.level = .5; play(m, mic, [back, back]); const r = m.read();
+  assert.ok(Math.abs(r.mic - .5) < .01 && Math.abs(r.voice - .25) < .01 && Math.abs(r.L - .45) < .01 && r.L === r.R, JSON.stringify(r));
+  assert.equal(m.read().voice, 0, 'reading clears it'); play(m, null, [back, back]); const q = m.read(); assert.equal(q.mic, 0); assert.equal(q.voice, 0); assert.ok(q.L > .19);
+});
+
 test('a measurement that did not really hear the tone never yields a number', () => {
   const p = probe(RATE), size = p.length + RATE;
   const heard = (...parts) => { const h = new Float32Array(size); for (const [gain, delay, from = 0, to = p.length] of parts) for (let i = from; i < to; ++i) h[i + delay] += gain * p[i]; return h; };
