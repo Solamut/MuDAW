@@ -25,6 +25,8 @@ export class Doc {
     this.onChange(this.project, label);
     return true;
   }
+  // 手勢結束：下一次同樣的修改另外算一步。
+  settle() { const last = this.undoList.at(-1); if (last) last.merge = null; }
   // 取消手勢：退回之前，不留紀錄。
   revert(merge) {
     const last = this.undoList[this.undoList.length - 1];

@@ -328,7 +328,7 @@ export function browserPlatform({fx, code, test = {}, phone = false}) {
     core, // EQ 曲線在主畫面量
     onLoading(f) { batch.tell.add(f); }, // total 是 0 表示沒有在下載
     onOnline(f) { window.addEventListener('online', f); },
-    async render({track, rate, audio: input, slots, input: inputId, gain, ref, limit, keepAt, preview, onPreview, stale, progress}) {
+    async render({track, rate, audio: input, slots, input: inputId, gain, fixed, ref, limit, keepAt, preview, onPreview, stale, progress}) {
       if (!slots.length) { renderer.forget(track); return {audio: input, meters: {}, latency: 0, gain: 1, tools: [], ms: 0}; }
       const need = [...new Set(slots.map(s => s.id))], got = await Promise.all(need.map(core));
       if (stale()) throw {cancelled: true};
@@ -337,7 +337,7 @@ export function browserPlatform({fx, code, test = {}, phone = false}) {
       if (fresh.length) { w.worker.postMessage({type: 'wasm', modules: Object.fromEntries(fresh)}); for (const [k] of fresh) w.has.add(k); }
       return new Promise((resolve, reject) => {
         w.jobs.set(id, {resolve, reject, progress: v => { if (!stale()) progress(v); }, preview: p => { if (!stale()) onPreview?.(p); }});
-        w.worker.postMessage({type: 'render', serial: id, rate, audio: input, slots, input: inputId, gain, ref, limit, keepAt, preview}, [...new Set([...input, ...ref ?? []].map(x => x.buffer))]);
+        w.worker.postMessage({type: 'render', serial: id, rate, audio: input, slots, input: inputId, gain, fixed, ref, limit, keepAt, preview}, [...new Set([...input, ...ref ?? []].map(x => x.buffer))]);
         w.beat();
       });
     },

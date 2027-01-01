@@ -14,7 +14,8 @@ export async function load(bytes) {
   return wasm;
 }
 
-const text = new TextDecoder();
+// AudioWorklet 沒有 TextDecoder；參數名稱都是 ASCII。
+const ascii = bytes => { let s = ''; for (const b of bytes) s += String.fromCharCode(b); return s; };
 export class Tool {
   constructor(wasm, id) {
     this.wasm = wasm;
@@ -28,7 +29,7 @@ export class Tool {
       const p = at + i * 32, name = view.getUint32(p, true);
       const bytes = new Uint8Array(wasm.memory.buffer);
       const f = k => view.getFloat32(p + k, true);
-      return [text.decode(bytes.slice(name, bytes.indexOf(0, name))), f(12), f(16), f(20), f(24), view.getInt32(p + 28, true)];
+      return [ascii(bytes.subarray(name, bytes.indexOf(0, name))), f(12), f(16), f(20), f(24), view.getInt32(p + 28, true)];
     });
   }
   index(id) {

@@ -21,6 +21,7 @@ struct Base {
     int ch=0,delay=0;
     float original[2]{};
     bool dry=false;
+    void configure(const std::atomic<float>*){} // prepare 時先看參數，用來決定延遲
     void prime(const double*){}
     void post(const float*){}
 };
@@ -46,7 +47,7 @@ template<class D,int N> struct Instance {
         d.sr=rate; d.ch=channels;
         smooth=coef(rate,8);
         fade=int(std::ceil(rate*.005));
-        try{ d.init(); ready=true; reset(); }catch(...){ ready=false; }
+        try{ d.configure(values); d.init(); ready=true; reset(); }catch(...){ ready=false; }
         return ready;
     }
     void set(int i,float v){

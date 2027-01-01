@@ -10,9 +10,9 @@ namespace {
 using namespace barber;
 #define BAND(i, f)                                                                                           \
     {"on" #i, "啟用 " #i, "", 0, 1, 0, 1, 0}, {"freq" #i, "頻率 " #i, "Hz", 20, 20000, f, 0.1f, 0},          \
-        {"gain" #i, "增益 " #i, "dB", -18, 18, 0, .1f, 0}, {"q" #i, "寬度 Q " #i, "", .25f, 12, 1, .01f, 0}, \
+        {"gain" #i, "增益 " #i, "dB", -24, 24, 0, .1f, 0}, {"q" #i, "寬度 Q " #i, "", .1f, 30, 1, .01f, 0}, \
         {"range" #i, "動態量 " #i, "dB", -18, 18, 0, .1f, 1},                                                \
-        {"threshold" #i, "門檻 " #i, "dB", -72, 0, -24, .1f, 1}, {"type" #i, "形狀 " #i, "", 0, 4, 0, 1, 1}
+        {"threshold" #i, "門檻 " #i, "dB", -72, 0, -24, .1f, 1}, {"type" #i, "形狀 " #i, "", 0, 6, 0, 1, 1}
 constexpr ct_param table[] = {BAND(1, 80),
                               BAND(2, 150),
                               BAND(3, 300),
@@ -22,6 +22,7 @@ constexpr ct_param table[] = {BAND(1, 80),
                               BAND(7, 5000),
                               BAND(8, 10000),
                               {"solo", "獨聽頻段", "", 0, Bands, 0, 1, 1},
+                              {"output", "輸出增益", "dB", -24, 24, 0, .1f, 1},
                               {"bypass", "旁通", "", 0, 1, 0, 1, -1}};
 static_assert(std::size(table) == Bypass + 1);
 static_assert(std::atomic<float>::is_always_lock_free);
@@ -43,7 +44,7 @@ struct Engine {
     double rate = 0, smooth = 0, attack = 0, release = 0;
     int channels = 0;
     bool first = true, started = false;
-    double effectMix = 1;
+    double effectMix = 1, trim = 1;
     Engine() {
         for (int i = 0; i <= Bypass; ++i)
             params[i] = table[i].default_value;
@@ -64,6 +65,9 @@ struct Engine {
             p[j] = params[j].load(std::memory_order_relaxed);
         const bool bypass = p[Bypass] > .5f;
         const int solo = int(p[Solo]);
+        const double level = std::pow(10., p[Output] / 20);
+        if (first)
+            trim = level;
         double peak = 0, out = 0, reduction = 0;
         for (int i = 0; i < n; ++i) {
             double dry[2]{}, x[2]{}, audition[2]{}, soloMix = 0;
@@ -115,14 +119,14 @@ struct Engine {
                     glide(a.q, t[Q], smooth);
                     a.bp = Design::get2BandPass(a.freq / rate, a.q);
                 }
-                double level = 0;
+                double seen = 0;
                 for (int j = 0; j < channels; ++j) {
                     double y = a.det[j].tick(dry[j], a.bp);
-                    level = std::max(level, std::abs(y));
+                    seen = std::max(seen, std::abs(y));
                     audition[j] += y * a.listen;
                 }
                 soloMix += a.listen;
-                glide(a.env, level, level > a.env ? attack : release);
+                glide(a.env, seen, seen > a.env ? attack : release);
                 const double target = a.shape < 3 && t[Range] != 0
                                           ? t[Range] * std::clamp((db(a.env) - t[Threshold]) / 12., 0., 1.)
                                           : 0.;
@@ -138,8 +142,9 @@ struct Engine {
                     x[j] += a.mix * (y - x[j]);
                 }
             }
+            glide(trim, level, smooth);
             for (int j = 0; j < channels; ++j) {
-                const double y = x[j] * (1 - std::min(1., soloMix)) + audition[j];
+                const double y = trim * (x[j] * (1 - std::min(1., soloMix)) + audition[j]);
                 if (effectMix > 0) {
                     const double processed = std::clamp(y, -64., 64.);
                     audio[j][i] = float(effectMix == 1 ? processed : (1 - effectMix) * dry[j] + effectMix * processed);

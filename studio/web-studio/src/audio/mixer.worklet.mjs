@@ -2,6 +2,7 @@
 // 播放用的 AudioWorklet，和匯出用同一份 Mixer；節拍器和量測聲只在監聽時加。
 // 聲卡時鐘 currentFrame 和錄音共用，錄音擺位置靠它。
 import {Mixer, metronome} from '../core/mix.mjs';
+import {LiveChain} from '../core/live.mjs';
 
 class MixerProcessor extends AudioWorkletProcessor {
   constructor(options) {
@@ -11,6 +12,7 @@ class MixerProcessor extends AudioWorkletProcessor {
     this.metro = {on: false, bpm: 120, perBar: 4, level: .25};
     this.hold = {}; this.peakL = 0; this.peakR = 0; this.since = 0;
     this.versions = new Map(); // 音軌 → [{key, data}]，主畫面不留第二份
+    this.live = null; this.liveSerial = 0; this.scope = [new Float32Array(2048), new Float32Array(2048)]; this.scopeAt = [0, 0];
     this.now = new Map();      // 音軌 → 目前這版的 key
     this.port.onmessage = ({data: m}) => this.handle(m);
     // 離線算圖時用，保證第一格之前就到。
@@ -43,11 +45,40 @@ class MixerProcessor extends AudioWorkletProcessor {
       if (m.last) this.ex = null;
     }
     else if (m.type === 'export-end') { if (this.exSerial === m.serial) this.ex = null; }
+    else if (m.type === 'raw-gain') this.mixer.rawGain(m.id, m.gain);
+    else if (m.type === 'raw') this.mixer.setRaw(m.id, m.raw);
+    // 即時效果鏈：一次只有正在編輯的那一軌。
+    else if (m.type === 'live-open') {
+      const serial = this.liveSerial = m.serial, chain = new LiveChain(sampleRate);
+      chain.open(m).then(() => {
+        if (serial !== this.liveSerial) return chain.close();
+        const feed = this.live?.id === m.id && this.live.key === m.feedKey ? this.live.chain.feed : null;
+        this.live?.chain.close();
+        chain.tap = m.tap; this.live = {id: m.id, key: m.feedKey, chain};
+        for (const [id, values] of this.lateSets ?? []) chain.set(id, values);
+        this.lateSets = null;
+        if (feed) chain.setFeed(feed);
+        this.mixer.setLive(m.id, chain, (view, side) => this.capture(view, side));
+        this.port.postMessage({type: 'live-ready', serial, needFeed: !feed});
+      }, e => { this.port.postMessage({type: 'live-failed', serial, message: String(e?.message ?? e)}); });
+      this.lateSets = [];
+    }
+    else if (m.type === 'live-feed') { if (this.live?.id === m.id) { this.live.key = m.key; this.live.chain.setFeed(m.feed); } }
+    else if (m.type === 'live-set') { this.lateSets?.push([m.tool, m.values]); this.live?.chain.set(m.tool, m.values); }
+    else if (m.type === 'live-tap') { if (this.live) this.live.chain.tap = m.tap; }
+    else if (m.type === 'live-close') { ++this.liveSerial; this.lateSets = null; this.mixer.setLive(null, null); this.live?.chain.close(); this.live = null; }
     else if (m.type === 'patch') this.mixer.setPatch(m.id, m.patch);
     else if (m.type === 'params') { this.mixer.setParams(m.tracks, m.limiter); if (m.metro) this.metro = m.metro; }
     else if (m.type === 'play') { this.pending = m; }
     else if (m.type === 'stop') { this.playing = false; this.pending = null; this.probe = null; this.port.postMessage({type: 'stopped', pos: this.pos ?? 0}); }
     else if (m.type === 'probe') { this.probe = {data: m.data, id: m.id, at: null}; }
+  }
+  // 頻譜用：打開的那款進、出的聲音，左右相加。
+  capture(view, side) {
+    const b = this.scope[side], n = view[0].length, two = view.length > 1;
+    let at = this.scopeAt[side];
+    for (let i = 0; i < n; ++i) { b[at] = two ? (view[0][i] + view[1][i]) * .5 : view[0][i]; at = (at + 1) % b.length; }
+    this.scopeAt[side] = at;
   }
   process(inputs, outputs) {
     const out = outputs[0], L = out[0], R = out[1] ?? out[0], n = L.length;
@@ -81,6 +112,12 @@ class MixerProcessor extends AudioWorkletProcessor {
       this.since = 0;
       this.port.postMessage({type: 'meter', pos: this.playing ? this.pos : null, tracks: this.hold, L: this.peakL, R: this.peakR, acted: this.mixer.acted, overs: this.mixer.overs});
       this.hold = {}; this.peakL = this.peakR = 0;
+      const v = this.live, on = this.playing && v && this.mixer.tracks.get(v.id)?.fresh;
+      if (on) {
+        const flat = k => { const o = new Float32Array(2048), at = this.scopeAt[k]; o.set(this.scope[k].subarray(at)); o.set(this.scope[k].subarray(0, at), 2048 - at); return o; };
+        this.port.postMessage({type: 'live-meter', id: v.id, pos: this.pos, tap: v.chain.tap, scope: [flat(0), flat(1)], tools: Object.fromEntries(v.chain.tools.map(t => [t.id, t.meters.slice()]))});
+        v.chain.fresh = true;
+      }
     }
     return true;
   }

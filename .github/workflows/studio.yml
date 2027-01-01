@@ -46,8 +46,8 @@ jobs:
         run: source ~/emsdk/emsdk_env.sh && bash web/build.sh
       - name: 單元測試
         run: node --test web-studio/tests/*.test.mjs
-      - name: 降噪的網頁版與原生版一致
-        run: node web/compare.mjs hush-simd
+      - name: 網頁版與原生版一致
+        run: node web/compare.mjs hush-simd eq-simd glue-simd ess-simd space-simd
       - name: 建置
         run: node web-studio/build.mjs build-web web-studio/dist
       - name: 真的瀏覽器測試
@@ -58,6 +58,7 @@ jobs:
           node web-studio/tests/browser.mjs
           node web-studio/tests/browser-safety.mjs
           node web-studio/tests/ui.mjs
+          node web-studio/tests/fx.mjs
           node web-studio/tests/mobile.mjs
       - name: 建置正式版（營運者與聯絡方式沒填會停在這裡）
         if: github.event_name == 'workflow_dispatch' && inputs.deploy

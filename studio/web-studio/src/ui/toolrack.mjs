@@ -8,22 +8,13 @@
 //   view：{chain: [{id,on,values}], open, bypassAll, band, more, busy, progress, curve, focus}
 //   live：{frame, rate, series(toolId, k)}
 import {icon} from './help.mjs';
+import {PANELS, NO_GAIN, formatValue, parseValue, toPos, fromPos} from './fx-layout.mjs';
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
 const fill = (s, a, b) => String(s).replace('{a}', a).replace('{b}', b);
 
-export function formatParam(p, v, text) {
-  const t = text.ui;
-  if (p.type === 'toggle') return v ? t.on : t.off;
-  if (p.type === 'select') return (p.id === 'root' ? text.roots : p.id === 'scale' ? text.scales : text.eqTypes)[v] ?? v;
-  if (p.unit === 'Hz' && v >= 1000) return `${(v / 1000).toFixed(v >= 10000 ? 1 : 2)} kHz`;
-  const dec = p.step >= 1 ? 0 : p.step >= .1 ? 1 : 2;
-  const sign = v > 0 && /^(gain|pitch|formant|range|bias)/.test(p.id) ? '+' : '';
-  const unit = p.unit === 'st' ? ' st' : p.unit ? (p.unit === ':1' ? ':1' : ' ' + p.unit) : '';
-  return `${sign}${Number(v).toFixed(dec)}${unit}`;
-}
-const toSlider = (p, v) => p.type === 'log' ? Math.round(1000 * Math.log(v / p.min) / Math.log(p.max / p.min)) : v;
-const fromSlider = (p, x) => p.type === 'log' ? Math.round(p.min * (p.max / p.min) ** (x / 1000) * 10) / 10 : Number(x);
+export const formatParam = formatValue;
 const syncRange = i => { i.style.setProperty('--attr-min', i.min || 0); i.style.setProperty('--attr-max', i.max || 100); i.style.setProperty('--control-value', i.value); };
+const NOTE = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 
 export function createToolRack(root, {defs, text, art, graphs, onAction}) {
   root.classList.add('ss-toolrack');
@@ -35,6 +26,7 @@ export function createToolRack(root, {defs, text, art, graphs, onAction}) {
   const label = (toolId, pid) => text.tools[toolId]?.params?.[pid.replace(/\d+$/, '')] ?? pid;
 
   function render(v) {
+    const was = view?.open, left = strip.scrollLeft;
     view = v;
     const chips = [];
     v.chain.forEach((s, i) => {
@@ -47,49 +39,82 @@ export function createToolRack(root, {defs, text, art, graphs, onAction}) {
     });
     chips.push(`<button type="button" class="add-tool-btn" data-add data-help="addTool" aria-label="${esc(T.addTool)}">${icon('plus')}</button>`);
     strip.innerHTML = chips.join('');
+    strip.scrollLeft = left;
+    // 換了一款就把它捲進畫面。
+    const act = strip.querySelector('.active');
+    if (act && was !== v.open && strip.scrollWidth > strip.clientWidth) strip.scrollLeft = act.offsetLeft - strip.offsetLeft - (strip.clientWidth - act.offsetWidth) / 2;
     if (v.focus) strip.querySelector(`[data-tool="${v.focus}"]`)?.focus();
     renderPanel();
   }
 
+  const paramOf = (tool, pid) => defs[tool].params.find(p => p.id === pid);
+  // 一列一個參數：名稱、滑桿、可以直接打字的數字。
+  function control(s, pid, vertical = false) {
+    const p = paramOf(s.id, pid), v = s.values[pid], name = esc(label(s.id, pid));
+    if (p.type === 'toggle') return `<div class="fx-row"><span class="fx-name">${name}</span><button type="button" class="ts-sw" data-ptoggle="${pid}" role="switch" aria-checked="${!!v}" aria-label="${name}">${v ? T.on : T.off}</button></div>`;
+    if (p.type === 'select') {
+      const list = p.id === 'root' ? text.roots : p.id === 'scale' ? text.scales : text.eqTypes;
+      return `<label class="fx-row"><span class="fx-name">${name}</span><select class="param-select" data-pselect="${pid}">${list.map((x, i) => i < p.min || i > p.max ? '' : `<option value="${i}"${i === v ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select></label>`;
+    }
+    const idle = s.id === 'eq' && /^gain/.test(pid) && NO_GAIN.has(s.values['type' + view.band]);
+    return `<div class="${vertical ? 'fx-fader' : 'fx-row'}"><span class="fx-name">${name}</span><input type="range" class="ss-range" data-prange="${pid}" data-help="fxSlider" min="0" max="1000" step="1" value="${toPos(p, v)}" aria-label="${name}" aria-valuetext="${esc(formatValue(p, v))}"${vertical ? ' aria-orientation="vertical"' : ''}${idle ? ' disabled' : ''}><input type="text" class="fx-num" data-pnum="${pid}" data-help="fxNum" value="${esc(idle ? '—' : formatValue(p, v))}" aria-label="${name}" autocomplete="off" spellcheck="false" enterkeyhint="done"${idle ? ' disabled' : ''}></div>`;
+  }
+  const METER = {in: 'IN', gr: 'GR', out: 'OUT'};
+  const meter = k => `<div class="fx-meter ${k}" data-fxm="${k}" role="img" aria-label="${METER[k]}"><i><b></b></i><span>${METER[k]}</span><em>—</em></div>`;
+
   function renderPanel() {
-    const v = view, s = slotOf(v.open) ?? v.chain[0];
-    canvas = null;
+    const v = view, s = slotOf(v.open) ?? v.chain[0], keep = document.activeElement?.closest?.('.tool-card') && [document.activeElement.dataset.prange, document.activeElement.dataset.pnum, document.activeElement.dataset.band];
+    canvas = null; peaks = {};
     if (!s) { wrap.innerHTML = `<p class="tc-none">${esc(T.noToolYet)}</p>`; return; }
-    const def = defs[s.id], tt = text.tools[s.id], isEq = s.id === 'eq';
-    let params = def.params;
-    if (isEq) params = params.filter(p => p.id.replace(/\D+/, '') === String(v.band));
-    const main = params.filter(p => p.show === 'main'), more = params.filter(p => p.show === 'more');
-    const shown = v.more ? [...main, ...more] : main;
-    const control = p => {
-      const val = s.values[p.id], name = esc(label(s.id, p.id));
-      if (p.type === 'toggle') return `<div class="param-item"><div class="param-toggle-row"><span class="param-name">${name}</span><button type="button" class="ts-sw" data-ptoggle="${p.id}" role="switch" aria-checked="${!!val}">${val ? T.on : T.off}</button></div></div>`;
-      if (p.type === 'select') {
-        const list = p.id === 'root' ? text.roots : p.id === 'scale' ? text.scales : text.eqTypes;
-        return `<label class="param-item"><span class="param-top"><span class="param-name">${name}</span></span><select class="param-select" data-pselect="${p.id}">${list.map((x, i) => i < p.min || i > p.max ? '' : `<option value="${i}"${i === val ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select></label>`;
-      }
-      return `<label class="param-item"><span class="param-top"><span class="param-name">${name}</span><span class="param-val" data-out="${p.id}">${esc(formatParam(p, val, text))}</span></span>
-        <input type="range" class="ss-range" data-prange="${p.id}" min="${p.type === 'log' ? 0 : p.min}" max="${p.type === 'log' ? 1000 : p.max}" step="${p.type === 'log' ? 1 : p.step}" value="${toSlider(p, val)}" aria-label="${name}"></label>`;
-    };
-    const status = v.busy ? `<span class="viz-busy${v.preview ? ' preview' : ''}">${esc(v.busyText ?? fill(T.busy, Math.round((v.progress ?? 0) * 100)))}</span>` : !s.on || v.bypassAll ? `<span class="viz-busy off">${esc(T.offTool)}</span>` : '';
+    const tt = text.tools[s.id], L = PANELS[s.id], isEq = !!L.bands, b = v.band, m = L.meters ?? [];
+    const groups = isEq ? [['type' + b, 'freq' + b, 'gain' + b, 'q' + b], ['range' + b, 'threshold' + b]] : L.groups;
+    const status = v.busy && !v.live ? `<span class="viz-busy${v.preview ? ' preview' : ''}">${esc(v.busyText ?? fill(T.busy, Math.round((v.progress ?? 0) * 100)))}</span>` : !s.on || v.bypassAll ? `<span class="viz-busy off">${esc(T.offTool)}</span>` : '';
+    const mon = v.monitor?.id === s.id, listen = isEq ? 'solo' : L.listen;
     wrap.innerHTML = `<div class="tool-card" data-tool="${s.id}">
-      <div class="eq-viz-box"><canvas class="tool-graph" tabindex="0" data-help="graph" aria-label="${esc(tt.fn)}"></canvas><span class="eq-viz-tag"></span>${status}</div>
-      <div class="tc-side">
-        <div class="tc-bar">${isEq ? `<div class="band-chips" role="group" data-help="band">${[1, 2, 3, 4, 5, 6, 7, 8].map(i => `<button type="button" class="band-chip${s.values['on' + i] ? ' lit' : ''}" data-band="${i}" aria-pressed="${i === v.band}">${i}</button>`).join('')}</div>` : `<b class="tc-nick">${esc(tt.fn)}</b>`}<span class="tc-gap"></span>
-          ${more.length ? `<button type="button" class="ic-btn" data-more data-help="more" aria-expanded="${!!v.more}" aria-label="${esc(v.more ? T.less : T.more)}">${icon('more')}</button>` : ''}
-          <button type="button" class="ic-btn" data-reset data-help="reset" aria-label="${esc(T.reset)}">${icon('reset')}</button>
-          <button type="button" class="ic-btn danger" data-remove data-help="removeTool" aria-label="${esc(T.remove)}">${icon('trash')}</button></div>
-        <div class="tc-controls scroller"><div class="params-grid">${shown.map(control).join('')}</div></div>
+      <div class="tc-bar"><b class="tc-nick">${esc(tt.fn)}</b>
+        ${isEq ? `<div class="band-chips" role="group" data-help="band">${[1, 2, 3, 4, 5, 6, 7, 8].map(i => `<button type="button" class="band-chip${s.values['on' + i] ? ' lit' : ''}" data-band="${i}" aria-pressed="${i === b}">${i}</button>`).join('')}</div><button type="button" class="ts-sw" data-ptoggle="on${b}" role="switch" aria-checked="${!!s.values['on' + b]}" aria-label="${esc(fill(T.band, b))}">${s.values['on' + b] ? T.on : T.off}</button>` : ''}
+        ${listen ? `<button type="button" class="fx-btn" data-listen data-help="fxListen" aria-pressed="${mon}">${esc(isEq ? T.soloBand : T.listenOnly)}</button>` : ''}
+        <span class="tc-gap"></span><span class="fx-live" data-help="fxLive"${v.live ? '' : ' hidden'}>LIVE</span>
+        <button type="button" class="fx-btn" data-input data-help="fxInput">${esc(v.input ?? '')}</button>
+        <button type="button" class="fx-btn ab" data-ab data-help="fxAb" aria-label="A/B">${v.ab?.side === 'B' ? 'A<b>B</b>' : '<b>A</b>B'}</button>
+        <button type="button" class="ic-btn" data-reset data-help="reset" aria-label="${esc(T.reset)}">${icon('reset')}</button>
+        <button type="button" class="ic-btn danger" data-remove data-help="removeTool" aria-label="${esc(T.remove)}">${icon('trash')}</button></div>
+      <div class="tc-body">
+        <div class="eq-viz-box"><canvas class="tool-graph" tabindex="0" data-help="${isEq ? 'graphEq' : 'graph'}" aria-label="${esc(tt.fn)}"></canvas><span class="eq-viz-tag"></span>${status}</div>
+        ${L.left ? `<div class="fx-col">${m.includes('in') ? meter('in') : ''}${control(s, L.left, true)}</div>` : m.includes('in') ? `<div class="fx-col">${meter('in')}</div>` : ''}
+        <div class="tc-controls scroller">${groups.map(g => `<div class="fx-group">${g.map(pid => control(s, pid)).join('')}</div>`).join('')}
+          ${L.keys ? `<div class="fx-keys" role="group" aria-label="${esc(label(s.id, 'key0'))}" data-help="fxKeys">${NOTE.map((n, i) => `<button type="button" class="fx-key${n[1] ? ' black' : ''}" data-ptoggle="key${i}" aria-pressed="${!!s.values['key' + i]}">${n}</button>`).join('')}</div>` : ''}</div>
+        ${m.includes('gr') || m.includes('out') || L.right ? `<div class="fx-col">${m.includes('gr') ? meter('gr') : ''}${m.includes('out') ? meter('out') : ''}${(L.right ?? []).map(pid => control(s, pid, true)).join('')}</div>` : ''}
       </div></div>`;
     wrap.querySelectorAll('input[type=range]').forEach(syncRange);
     canvas = wrap.querySelector('canvas');
+    if (keep) wrap.querySelector(keep[0] ? `[data-prange="${keep[0]}"]` : keep[1] ? `[data-pnum="${keep[1]}"]` : keep[2] ? `[data-band="${keep[2]}"]` : '[data-reset]')?.focus();
     draw();
+  }
+  // 電平錶：上升馬上到，下降每秒約 20 dB；數字是最高值，點一下歸零。
+  let peaks = {};
+  function paintMeters(live) {
+    const s = slotOf(view?.open) ?? view?.chain[0];
+    if (!s) return;
+    for (const el of wrap.querySelectorAll('[data-fxm]')) {
+      const k = el.dataset.fxm, f = live?.series?.(s.id, {in: 0, out: 1, gr: 2}[k]), v = live?.active || live?.playing ? f?.(live.frame) : null, p = peaks[k] ??= {now: k === 'gr' ? 0 : -60, top: null};
+      if (v !== null && v !== undefined && Number.isFinite(v)) {
+        const x = k === 'gr' ? Math.abs(v) : v;
+        p.now = k === 'gr' ? Math.max(x, p.now - .7) : Math.max(x, p.now - .7);
+        if (p.top === null || x > p.top) p.top = x;
+      } else p.now = k === 'gr' ? Math.max(0, p.now - 1) : Math.max(-60, p.now - 1.5);
+      el.style.setProperty('--v', k === 'gr' ? Math.min(1, p.now / 24) : Math.max(0, Math.min(1, (p.now + 60) / 60)));
+      el.classList.toggle('hot', k !== 'gr' && p.top !== null && p.top >= -.05);
+      const t = p.top === null ? '—' : k === 'gr' ? `-${p.top.toFixed(1)}` : p.top <= -60 ? '-inf' : p.top.toFixed(1), em = el.querySelector('em');
+      if (em.textContent !== t) em.textContent = t;
+    }
   }
 
   function graphCtx(live) {
     const s = slotOf(view.open) ?? view.chain[0], def = defs[s.id];
-    return {values: s.values, band: view.band, curve: view.curve, rate: live?.rate ?? 48000, frame: live?.frame ?? 0, on: s.on && !view.bypassAll,
+    return {values: s.values, band: view.band, curve: view.curve, rate: live?.rate ?? 48000, frame: live?.frame ?? 0, on: s.on && !view.bypassAll, scope: live?.scope?.tool === s.id && live.active ? live.scope : null,
       series: k => live?.series?.(s.id, k) ?? null, text: {...T, band: i => fill(T.band, i)},
-      fmtParam: id => formatParam(def.params.find(p => p.id === id), s.values[id], text)};
+      fmtParam: id => formatValue(def.params.find(p => p.id === id), s.values[id])};
   }
   function size() {
     if (!canvas) return null;
@@ -109,13 +134,14 @@ export function createToolRack(root, {defs, text, art, graphs, onAction}) {
     gr.draw(z.g, z.w, z.h, ctx);
     const tag = wrap.querySelector('.eq-viz-tag');
     if (tag) tag.textContent = gr.tag(ctx);
+    paintMeters(live);
   }
 
   // 連續拖拉只算一步復原。
   const handleAt = e => {
     const s = slotOf(view.open) ?? view.chain[0], gr = graphs[s.id], r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
     const hs = gr.handles(r.width, r.height, graphCtx(lastLive));
-    let best = null, d = 16;
+    let best = null, d = e.pointerType === 'touch' ? 30 : 16; // 手指比較粗
     for (const h of hs) { const k = Math.hypot(h.x - x, h.y - y); if (k < d) { d = k; best = h; } }
     return {best, x, y, s, hs};
   };
@@ -124,6 +150,7 @@ export function createToolRack(root, {defs, text, art, graphs, onAction}) {
     const {best, s} = handleAt(e);
     if (!best) return;
     if (best.band && best.band !== view.band) onAction({type: 'band', band: best.band});
+    canvas.focus({preventScroll: true});
     drag = {tool: s.id, handle: best, key: `graph:${s.id}:${Date.now()}`, index: (handleAt(e).hs).indexOf(best)};
     canvas.setPointerCapture(e.pointerId);
     e.preventDefault();
@@ -140,31 +167,102 @@ export function createToolRack(root, {defs, text, art, graphs, onAction}) {
   wrap.addEventListener('pointerup', endDrag);
   wrap.addEventListener('pointercancel', endDrag);
 
+  const now = () => slotOf(view.open) ?? view.chain[0];
+  let touch = false;
+  wrap.addEventListener('pointerdown', e => { touch = e.pointerType === 'touch'; }, true);
+  // 在圖上點兩下：空白處啟用一段，節點上停用那段。
+  wrap.addEventListener('dblclick', e => {
+    const s = now(), range = e.target.closest('[data-prange]') ?? (!e.target.closest('input,button,select') && e.target.closest('.fx-row,.fx-fader')?.querySelector('[data-prange]:not(:disabled)'));
+    if (range) { const p = paramOf(s.id, range.dataset.prange); return apply(s, p, view.defaults?.(s.id)[p.id] ?? p.def, true); }
+    if (e.target !== canvas || s.id !== 'eq') return;
+    const {best, x, y} = handleAt(e);
+    if (best && touch) return; // 手指常會連點，停用請按「開」
+    if (best && s.values['on' + best.band]) return onAction({type: 'params', id: 'eq', values: {['on' + best.band]: 0}});
+    const free = [2, 3, 4, 5, 6, 7, 8, 1].find(i => !s.values['on' + i]);
+    if (!free) return;
+    const r = canvas.getBoundingClientRect(), a = graphs.eq.axes(r.width, r.height);
+    onAction({type: 'band', band: free});
+    onAction({type: 'params', id: 'eq', values: {['on' + free]: 1, ['type' + free]: 0, ['q' + free]: 1, ['freq' + free]: Math.round(a.xf(x) * 10) / 10, ['gain' + free]: Math.max(-24, Math.min(24, Math.round(a.yd(y) * 10) / 10))}});
+  });
+  function apply(s, p, v, done, merge) {
+    const n = wrap.querySelector(`[data-pnum="${p.id}"]`), r = wrap.querySelector(`[data-prange="${p.id}"]`);
+    if (r) { r.value = toPos(p, v); r.setAttribute('aria-valuetext', formatValue(p, v)); syncRange(r); }
+    if (n && n !== document.activeElement) n.value = formatValue(p, v);
+    onAction({type: 'params', id: s.id, values: {[p.id]: v}, merge: merge ?? `slider:${s.id}:${p.id}`});
+    if (done) onAction({type: 'commit'});
+  }
   wrap.addEventListener('click', e => {
-    const s = slotOf(view.open) ?? view.chain[0];
-    if (!s) return;
+    const s = now(), hit = e.target.closest('[data-fxm]');
+    if (hit) { peaks[hit.dataset.fxm].top = null; return; }
     const b = e.target.closest('button');
-    if (!b) return;
-    if (b.matches('[data-more]')) onAction({type: 'more'});
-    else if (b.matches('[data-reset]')) onAction({type: 'reset', id: s.id});
+    if (!s || !b) return;
+    if (b.matches('[data-reset]')) onAction({type: 'reset', id: s.id});
     else if (b.matches('[data-remove]')) onAction({type: 'remove', id: s.id});
+    else if (b.matches('[data-listen]')) onAction({type: 'listen', id: s.id});
+    else if (b.matches('[data-input]')) onAction({type: 'input'});
+    else if (b.matches('[data-ab]')) onAction({type: 'ab', id: s.id});
     else if (b.dataset.band) onAction({type: 'band', band: Number(b.dataset.band)});
     else if (b.dataset.ptoggle) onAction({type: 'params', id: s.id, values: {[b.dataset.ptoggle]: s.values[b.dataset.ptoggle] ? 0 : 1}});
   });
   wrap.addEventListener('input', e => {
     const r = e.target.closest('[data-prange]');
     if (!r) return;
-    syncRange(r);
-    const s = slotOf(view.open) ?? view.chain[0], p = defs[s.id].params.find(x => x.id === r.dataset.prange), v = fromSlider(p, r.value);
-    const out = wrap.querySelector(`[data-out="${p.id}"]`);
-    if (out) out.textContent = formatParam(p, v, text);
-    onAction({type: 'params', id: s.id, values: {[p.id]: v}, merge: `slider:${s.id}:${p.id}`});
+    const s = now(), p = paramOf(s.id, r.dataset.prange);
+    apply(s, p, fromPos(p, Number(r.value)));
   });
   wrap.addEventListener('change', e => {
-    const sel = e.target.closest('[data-pselect]');
-    if (sel) { const s = slotOf(view.open) ?? view.chain[0]; onAction({type: 'params', id: s.id, values: {[sel.dataset.pselect]: Number(sel.value)}}); }
+    const sel = e.target.closest('[data-pselect]'), n = e.target.closest('[data-pnum]');
+    if (sel) onAction({type: 'params', id: now().id, values: {[sel.dataset.pselect]: Number(sel.value)}});
+    else if (n) { const s = now(), p = paramOf(s.id, n.dataset.pnum), v = parseValue(p, n.value); if (v !== null) apply(s, p, v, true); n.value = formatValue(p, v ?? s.values[p.id]); }
     else if (e.target.closest('[data-prange]')) onAction({type: 'commit'});
   });
+  // Shift 拖曳是微調：從按下的地方算，只動十分之一。
+  let fine = null, wheelEnd = 0;
+  wrap.addEventListener('pointerdown', e => {
+    // 手機的滑桿不直接接手指（mobile.css），改成橫著拖多少就變多少：捲頁時碰到不會改到數值。
+    const loose = !e.target.closest('input,button,select,canvas') && e.target.closest('.fx-row,.fx-fader')?.querySelector('[data-prange]');
+    if (loose && !loose.disabled && getComputedStyle(loose).pointerEvents === 'none') {
+      const p = paramOf(now().id, loose.dataset.prange);
+      fine = {r: loose, p, at: e.clientX, from: toPos(p, now().values[p.id]), size: loose.getBoundingClientRect().width, span: 1000, wait: true, merge: `drag:${p.id}:${e.timeStamp}`, pointer: e.pointerId};
+      return;
+    }
+    const r = e.target.closest('[data-prange]');
+    if (!r || !e.shiftKey || r.disabled) return;
+    e.preventDefault(); r.focus(); r.setPointerCapture(e.pointerId);
+    const box = r.getBoundingClientRect(), tall = r.getAttribute('aria-orientation') === 'vertical';
+    fine = {r, p: paramOf(now().id, r.dataset.prange), at: tall ? e.clientY : e.clientX, tall, from: toPos(paramOf(now().id, r.dataset.prange), now().values[r.dataset.prange]), size: tall ? -box.height : box.width, merge: `fine:${r.dataset.prange}:${e.timeStamp}`};
+  });
+  wrap.addEventListener('pointermove', e => {
+    if (!fine) return;
+    if (fine.wait) { if (Math.abs(e.clientX - fine.at) < 6) return; fine.wait = false; fine.at = e.clientX; wrap.setPointerCapture(fine.pointer); }
+    apply(now(), fine.p, fromPos(fine.p, fine.from + ((fine.tall ? e.clientY : e.clientX) - fine.at) / fine.size * (fine.span ?? 100)), false, fine.merge);
+  });
+  for (const t of ['pointerup', 'pointercancel']) wrap.addEventListener(t, () => { if (fine) { const moved = !fine.wait; fine = null; if (moved) onAction({type: 'commit'}); } });
+  // 滾輪只在點過的控制項上有效，捲面板時才不會誤改。圖上滾輪調選取那段的 Q。
+  wrap.addEventListener('wheel', e => {
+    const el = document.activeElement, s = now();
+    if (!s || !el || !(e.target === el || e.target === canvas && el === canvas) || !e.deltaY) return;
+    const pid = el.dataset.prange ?? el.dataset.pnum ?? (el === canvas && s.id === 'eq' ? 'q' + view.band : null);
+    if (!pid) return;
+    e.preventDefault();
+    const p = paramOf(s.id, pid);
+    if (el.dataset.pnum) el.blur();
+    apply(s, p, fromPos(p, toPos(p, s.values[pid]) - Math.sign(e.deltaY) * (e.shiftKey ? 2 : 12)), false, `wheel:${pid}`);
+    clearTimeout(wheelEnd); wheelEnd = setTimeout(() => onAction({type: 'commit'}), 600);
+  }, {passive: false});
+  wrap.addEventListener('keydown', e => {
+    const n = e.target.closest('[data-pnum]');
+    if (!n) return;
+    const s = now(), p = paramOf(s.id, n.dataset.pnum);
+    if (e.key === 'Enter') { e.preventDefault(); n.blur(); }
+    else if (e.key === 'Escape') { e.stopPropagation(); n.value = formatValue(p, s.values[p.id]); n.blur(); }
+    else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+      e.preventDefault();
+      const v = fromPos(p, toPos(p, parseValue(p, n.value) ?? s.values[p.id]) + (e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? 1 : 10));
+      apply(s, p, v); n.value = formatValue(p, v); n.select();
+    }
+  });
+  wrap.addEventListener('focusin', e => { if (e.target.matches('[data-pnum]')) e.target.select(); });
 
   // 點一下打開、小標切換開關、拖拉或 Alt＋左右鍵換順序。
   strip.addEventListener('click', e => {
@@ -227,10 +325,9 @@ export function createToolRack(root, {defs, text, art, graphs, onAction}) {
     const s = slotOf(v.open) ?? v.chain[0];
     if (!s) return;
     for (const r of wrap.querySelectorAll('[data-prange]')) {
-      const p = defs[s.id].params.find(x => x.id === r.dataset.prange);
-      if (r !== document.activeElement) { r.value = toSlider(p, s.values[p.id]); syncRange(r); }
-      const out = wrap.querySelector(`[data-out="${p.id}"]`);
-      if (out) out.textContent = formatParam(p, s.values[p.id], text);
+      const p = paramOf(s.id, r.dataset.prange), n = wrap.querySelector(`[data-pnum="${p.id}"]`);
+      if (r !== document.activeElement) { r.value = toPos(p, s.values[p.id]); syncRange(r); }
+      if (n && n !== document.activeElement && !n.disabled) n.value = formatValue(p, s.values[p.id]);
     }
     if (s.id === 'eq') wrap.querySelectorAll('[data-band]').forEach(b => b.classList.toggle('lit', !!s.values['on' + b.dataset.band]));
     draw();
@@ -238,6 +335,7 @@ export function createToolRack(root, {defs, text, art, graphs, onAction}) {
   // 就地更新重剪進度。
   // preview：換顏色，提醒聽到的不是最終版。
   function status({busy, progress, text, preview}) {
+    if (view?.live) busy = false; // 聽到的已經是新的
     const box = wrap.querySelector('.eq-viz-box');
     if (!box) return;
     let el = box.querySelector('.viz-busy:not(.off)');
@@ -247,5 +345,6 @@ export function createToolRack(root, {defs, text, art, graphs, onAction}) {
     el.textContent = text ?? fill(T.busy, Math.round((progress ?? 0) * 100));
   }
 
-  return {render, update, status, tick: draw, get view() { return view; }};
+  function live(on) { if (view) view.live = on; const el = wrap.querySelector('.fx-live'); if (el) el.hidden = !on; if (on) wrap.querySelector('.viz-busy:not(.off)')?.remove(); }
+  return {render, update, status, live, tick: draw, get view() { return view; }};
 }

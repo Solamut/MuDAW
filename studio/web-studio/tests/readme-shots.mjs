@@ -20,7 +20,7 @@ try {
     }, [audio, names]);
     { const n = page.locator(phone ? '#mName' : '#projName'); await n.fill(song); await n.press('Tab'); }
     const idle = () => page.waitForFunction(() => { const s = window.__studio; return s.project.tracks.every(t => !s.engine.jobs.has(t.id) && s.engine.result(t.id)); }, null, {timeout: 60000});
-    if (phone) { await page.locator('[data-act=preset]').first().tap(); await page.waitForTimeout(400); await idle(); await page.waitForTimeout(9000); await page.evaluate(() => scrollTo(0, 0)); await page.screenshot({path: `${out}/phone${end}.png`}); }
+    if (phone) { await page.locator('[data-act=preset]').first().tap(); await page.waitForTimeout(400); await idle(); await page.waitForTimeout(9000); await page.evaluate(() => { scrollTo(0, 0); window.__studio.ui.pos = 48000 * 4; window.__studio.mob.tick(); }); await page.waitForTimeout(300); await page.screenshot({path: `${out}/phone${end}.png`}); }
     else {
       await page.click('#btnRack'); await page.locator('[data-preset]').first().click(); await page.waitForTimeout(400); await idle();
       await page.evaluate(() => { window.__studio.ui.pos = 48000 * 3.9; }); await page.click('.tool-sticker[data-tool="eq"]'); await page.waitForTimeout(1500);

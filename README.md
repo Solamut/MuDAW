@@ -68,11 +68,12 @@
 <table>
 <tr>
 <td width="68%"><img src="docs/images/mujiu/stems.png" alt="匯出視窗，可以選立體聲混音或分軌"><br>匯出立體聲 WAV，或每軌一個檔的分軌。分軌可選 Pre-FX、Pre-Fader、Post-Fader，方便交給混音師。</td>
-<td width="32%"><img src="docs/images/mujiu/phone.png" alt="手機版畫面"><br>手機版：錄音、匯入、一鍵調聲、匯出。</td>
+<td width="32%"><img src="docs/images/mujiu/phone.png" alt="手機版畫面"><br>手機版：錄音、剪輯、混音、調效果器、匯出。</td>
 </tr>
 </table>
 
 - **同一段錄很多次**：每次都會留著。按音軌上的數字展開，在喜歡的那次上面橫著刷，成品就換成那一段；接點會自動交叉淡化。
+- **效果器真的能調**：每個參數都能輸入數字，播放時邊轉邊聽，有頻譜、輸入輸出和壓縮量的錶，也能和原音對照。
 - **一段一段調**：滑過聲音片段，左上角可以調進效果器之前的音量，也能只靜音或只聽這一段。
 - **當掉也不怕**：邊錄邊存，錄到一半分頁關掉，下次打開可以救回來。
 - **版面自己拉**：拖標頭右緣、調聲台上緣或每軌下緣調大小；在音軌標頭上滾動，所有軌一起變高變矮。
@@ -82,6 +83,7 @@
 ## 先講缺點
 
 - 最多 1 軌伴奏加 4 軌人聲，一首最長 15 分鐘。
+- 同一軌同一款效果器只能放一個，也沒有殘響 send 和自動化。
 - 真的麥克風、iPhone、Safari 和 Windows 還沒完整實測，請先錄一小段試試。
 - 每次錄音都收著，會佔記憶體和空間；用不到的可以在「本機資料」刪掉。手機不會收，重錄就是蓋掉。
 - Safari 和 Firefox 不能選播放裝置，會用系統預設的。Safari 約一週沒打開，可能會清掉草稿。
@@ -130,7 +132,7 @@ node web-studio/serve.mjs                              # 打開 http://localhost
 | 空間感 | [CloudSeedCore](https://github.com/GhostNoteAudio/CloudSeedCore)，Ghost Note Audio | MIT |
 | 限幅 | [libebur128 1.2.6](https://github.com/jiixyj/libebur128)，Jan Kokemüller | MIT |
 
-片段的音量旋鈕、靜音和獨奏，版面拖拉和多次錄音的挑選，參考了 REAPER 的操作方式（細節不完全相同），沒有使用 REAPER 的程式碼。
+片段的音量旋鈕、靜音和獨奏，版面拖拉、多次錄音的挑選和效果器面板，參考了 REAPER 的操作方式；手機版參考了 BandLab。細節不完全相同，也沒有使用它們的程式碼。
 
 每一項的來源、授權和改動，列在[來源與授權](THIRD_PARTY_NOTICES.md)。
 

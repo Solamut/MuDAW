@@ -5,7 +5,7 @@ namespace barber {
 using Design = zldsp::filter::IvantsovSVFCoeff;
 using Coeff = std::array<double, 5>;
 enum { On, Hz, Gain, Q, Range, Threshold, Type, Stride };
-constexpr int Bands = 8, Solo = Bands * Stride, Bypass = Solo + 1;
+constexpr int Bands = 8, Solo = Bands * Stride, Output = Solo + 1, Bypass = Solo + 2;
 inline Coeff design(int kind, double f, double db, double q) {
     switch (kind) {
     case 1:
@@ -16,6 +16,10 @@ inline Coeff design(int kind, double f, double db, double q) {
         return Design::get2HighPass(f, q);
     case 4:
         return Design::get2LowPass(f, q);
+    case 5:
+        return Design::get2Notch(f, q);
+    case 6:
+        return Design::get2BandPass(f, q);
     default:
         return Design::get2Peak(f, db, q);
     }

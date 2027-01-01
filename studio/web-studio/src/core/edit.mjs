@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // 剪輯動作，直接改 Doc.change 給的專案複本。
 import {newId, findClip, track, vocalTrack, slot, presetChain, MAX_VOCALS, MAX_END} from './project.mjs';
-import {defaults} from './tools.mjs';
+import {fresh} from './tools.mjs';
 import {joined} from './timeline.mjs';
 
 const MIN = 64; // 最短 64 個樣本，避免剪出點不到的碎片
@@ -177,17 +177,21 @@ export function setTrack(p, id, values) { Object.assign(track(p, id), values); }
 
 // 工具鏈
 const tool = (p, id, toolId) => track(p, id).chain.find(s => s.id === toolId);
-export function applyPreset(p, id, name) {
+// input：這軌錄音量到的輸入增益（dB），每次套用都重量。使用者自己定的（inputSet）不動；
+// 舊專案的自動增益也不動，聲音才不會變。
+export function applyPreset(p, id, name, input = null) {
   const t = track(p, id);
+  if (input !== null && !t.inputSet && (!t.chain.length || t.input !== undefined)) { t.input = input; t.inputAuto = true; } // inputAuto：量來的，換成新的錄音要重量
   t.chain = presetChain(name); t.preset = name; t.bypassAll = false;
   t.open = t.chain.some(s => s.id === 'eq') ? 'eq' : t.chain[0]?.id ?? null;
 }
 export function toggleTool(p, id, toolId) { const s = tool(p, id, toolId); s.on = !s.on; track(p, id).preset = null; }
 export function setParam(p, id, toolId, key, value) { tool(p, id, toolId).values[key] = value; track(p, id).preset = null; }
-export function resetTool(p, id, toolId) { tool(p, id, toolId).values = defaults(toolId); track(p, id).preset = null; }
+export function resetTool(p, id, toolId) { tool(p, id, toolId).values = fresh(toolId); track(p, id).preset = null; }
 export function addTool(p, id, toolId, at = null) {
   const t = track(p, id);
   if (t.chain.some(s => s.id === toolId)) return false;
+  if (!t.chain.length && t.input === undefined) t.input = 0; // 自己加效果器：門檻直接對應檔案的 dBFS
   t.chain.splice(at ?? t.chain.length, 0, slot(toolId));
   t.open = toolId; t.preset = null;
 }
@@ -195,6 +199,7 @@ export function removeTool(p, id, toolId) {
   const t = track(p, id), i = t.chain.findIndex(s => s.id === toolId);
   if (i < 0) return false;
   t.chain.splice(i, 1);
+  if (!t.chain.length && !t.inputSet) { delete t.input; delete t.inputAuto; }
   if (t.open === toolId) t.open = t.chain[Math.min(i, t.chain.length - 1)]?.id ?? null;
   t.preset = null;
 }

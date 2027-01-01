@@ -1,4 +1,4 @@
-# 專案檔格式 v1、v2（`scissorsound-studio-project`）
+# 專案檔格式 v1、v2、v3（`scissorsound-studio-project`）
 
 網頁版把它存在瀏覽器的 IndexedDB（草稿），桌機版之後可以直接存成檔案。格式由 `src/core/project.mjs` 的 `check()` 定義與檢查，任何讀進來的專案都先過這關。
 
@@ -20,7 +20,7 @@
 | 欄位 | 型別 | 說明 |
 |---|---|---|
 | `format` | `"scissorsound-studio-project"` | 固定 |
-| `version` | `1`／`2` | 有任何一軌帶 `takes` 就是 2，否則是 1。由 `stamp()` 決定 |
+| `version` | `1`／`2`／`3` | 有任何一軌用到效果器或 `input` 就是 3；沒有但帶 `takes` 是 2；否則是 1。由 `stamp()` 決定 |
 | `name` | 字串 | 專案名稱，可空 |
 | `rate` | `48000` | v1 固定 48 kHz，所有位置都以這個取樣率的樣本數表示 |
 | `bpm` | 30–300 | 速度 |
@@ -39,6 +39,7 @@
 `{id, kind: "backing"|"vocal", name, color, wave, vol(dB, -60–12), pan(-1–1), mute, solo, arm, bypassAll, preset, open, chain, clips}`
 
 - `chain`：`[{id: 工具, on, values: {參數: 數字}}]`，順序就是處理順序；同一款工具一條鏈只能一次。工具與參數範圍見 `src/core/tools.mjs`（也就是 `studio/core`）。
+- `input`（選填，dB，-40–60，v3）：進效果器前的固定增益，出來不除回，所以錶頭、門檻和上限都是真的 dBFS。沒有這個欄位就是自動：每次對齊到 -20 LUFS，出來再除回（v1、v2 的做法）。套一鍵調聲時量一次寫進來，整軌換成新的聲音時也會重量；自己加第一款效果器時寫 0；效果器全部移除就拿掉。`inputAuto: true` 表示是量來的，`inputSet: true` 表示使用者自己定的，不會被重量。
 - `preset`：目前套用的一鍵情境名稱，改過任何東西就變 `null`。`open`：面板目前打開哪個工具（不影響聲音）。
 - `nudge`（選填，毫秒，-10000–10000）：手機「對拍」累計移了多少，只用來顯示，片段位置已經移好了。
 - `recorded`（選填，布林）：這軌最近一次錄音用的是選好的那組裝置；是的話，對拍會一併調整專案的 `latencyMs`。
@@ -74,6 +75,16 @@
 ## 備份檔 `.mujiu`
 
 `"MUJIU\0\1\n"`、uint32 小端標頭長度、標頭 JSON、接著每個音檔的 Float32 樣本（逐聲道）。標頭是 `{sum, json, sources: [{id, channels, frames, sum}]}`，每個音檔有自己的校驗。拿不到任何一個音檔就不產檔；讀入時全部驗過才換掉目前的專案，編號全部換新。備份含有完整的原始錄音，包括剪掉的部分。
+
+## v3 的換算
+
+壓縮和殘響的參數意思改了，`modern()` 把舊值換成聲音相同的新值，要存滿精度，不能四捨五入：
+
+- 壓縮：門檻＝舊門檻＋(0.45－強度)×18，比例＝1＋強度×(舊比例－1)，混合換成 Wet／Dry 的 dB。`direct` 設為 1。
+- 殘響：遠近和混合換成 Wet／Dry 的 dB。`direct` 設為 1。
+- 差距約 1e-7。混合只有 0.1% 的那一邊會當成關掉，差不到 -60 dBFS。
+
+草稿第一次轉成 v3 前，有效果器的那份會另存在 `before-v3` 鍵（只存一次，介面上沒有取回的地方）。`tests/golden.json` 記著 v2 時核心的輸出，改核心時要全部一致。
 
 ## 版本規則
 

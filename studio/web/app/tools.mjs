@@ -4,8 +4,8 @@
 const P = (id, min, max, def, step, unit, show = 'main', type = 'range') => ({id, min, max, def, step, unit, show, type});
 const band = i => {
   const f = [80, 150, 300, 600, 1200, 2500, 5000, 10000][i - 1];
-  return [P('on' + i, 0, 1, 0, 1, '', 'main', 'toggle'), P('freq' + i, 20, 20000, f, .1, 'Hz', 'main', 'log'), P('gain' + i, -18, 18, 0, .1, 'dB'),
-    P('q' + i, .25, 12, 1, .01, ''), P('type' + i, 0, 4, 0, 1, '', 'more', 'select'), P('range' + i, -18, 18, 0, .1, 'dB', 'more'), P('threshold' + i, -72, 0, -24, .1, 'dB', 'more')];
+  return [P('on' + i, 0, 1, 0, 1, '', 'main', 'toggle'), P('freq' + i, 20, 20000, f, .1, 'Hz', 'main', 'log'), P('gain' + i, -24, 24, 0, .1, 'dB'),
+    P('q' + i, .1, 30, 1, .01, ''), P('type' + i, 0, 6, 0, 1, '', 'more', 'select'), P('range' + i, -18, 18, 0, .1, 'dB', 'more'), P('threshold' + i, -72, 0, -24, .1, 'dB', 'more')];
 };
 export const TOOLS = {
   click: {name: 'Click Zapper', params: [P('repair', 0, 100, 100, .1, '%'), P('plosive', 0, 100, 70, .1, '%'), P('sensitivity', 0, 100, 55, .1, '%', 'more')]},
@@ -13,12 +13,15 @@ export const TOOLS = {
   magnet: {name: 'Pitch Magnet', params: [P('root', 0, 11, 0, 1, '', 'main', 'select'), P('scale', 0, 9, 2, 1, '', 'main', 'select'), P('speed', 0, 200, 20, 1, 'ms'), P('elastic', 0, 100, 30, 1, '%'),
     P('sustain', 0, 100, 50, 1, '%', 'more'), P('shift', 0, 1, 0, 1, '', 'more', 'toggle'), P('pitch', -12, 12, 0, 1, 'st', 'more'), P('formant', -6, 6, 0, .1, 'st', 'more'), P('shiftmix', 0, 100, 100, 1, '%', 'more')]},
   ride: {name: 'Volume Babysitter', params: [P('target', -36, -10, -20, .1, 'dB'), P('range', 0, 15, 6, .1, 'dB'), P('speed', 50, 900, 240, 1, 'ms', 'more'), P('floor', -70, -30, -48, 1, 'dB', 'more'), P('voice', 45, 95, 70, 1, '%', 'more')]},
-  eq: {name: 'Tone Barber', params: [1, 2, 3, 4, 5, 6, 7, 8].flatMap(band)},
-  ess: {name: 'Snake Silencer', params: [P('amount', 0, 18, 8, .1, 'dB'), P('sense', 0, 100, 50, 1, '%'), P('release', 8, 160, 32, 1, 'ms', 'more'), P('bias', -100, 100, 0, 1, '%', 'more')]},
-  glue: {name: 'Vocal Squeezer', params: [P('amount', 0, 100, 45, .1, '%'), P('mix', 0, 100, 100, .1, '%', 'more'), P('threshold', -48, 0, -22, .1, 'dB', 'more'), P('ratio', 1, 10, 3, .1, ':1', 'more'),
-    P('attack', .5, 80, 12, .1, 'ms', 'more'), P('release', 25, 600, 120, 1, 'ms', 'more'), P('makeup', 0, 100, 65, 1, '%', 'more')]},
+  eq: {name: 'Tone Barber', params: [...[1, 2, 3, 4, 5, 6, 7, 8].flatMap(band), P('output', -24, 24, 0, .1, 'dB')]},
+  ess: {name: 'Snake Silencer', params: [P('amount', 0, 18, 8, .1, 'dB'), P('sense', 0, 100, 50, 1, '%'), P('release', 8, 160, 32, 1, 'ms', 'more'), P('bias', -100, 100, 0, 1, '%', 'more'), P('freq', 3000, 12000, 6650, 1, 'Hz', 'main', 'log')]},
+  glue: {name: 'Vocal Squeezer', params: [P('amount', 0, 100, 45, .1, '%'), P('mix', 0, 100, 100, .1, '%', 'more'), P('threshold', -60, 12, -22, .1, 'dB', 'more'), P('ratio', 1, 100, 3, .1, ':1', 'more'),
+    P('attack', 0, 500, 12, .1, 'ms', 'more'), P('release', 0, 5000, 120, 1, 'ms', 'more'), P('makeup', 0, 100, 65, 1, '%', 'more'), P('direct', 0, 1, 0, 1, '', 'more', 'toggle'),
+    P('knee', 0, 24, 8, .1, 'dB', 'more'), P('rms', 0, 100, 5, .1, 'ms', 'more'), P('precomp', 0, 20, 0, .1, 'ms', 'more'), P('lowcut', 20, 2000, 75, 1, 'Hz', 'more', 'log'), P('highcut', 1000, 20000, 20000, 1, 'Hz', 'more', 'log'),
+    P('auto', 0, 1, 0, 1, '', 'more', 'toggle'), P('wet', -60, 12, 0, .1, 'dB', 'more'), P('dry', -60, 12, -60, .1, 'dB', 'more')]},
   space: {name: 'Space Inflater', params: [P('size', 0, 100, 42, .1, '%'), P('decay', .25, 6, 1.65, .01, 's'), P('distance', 0, 100, 18, .1, '%'), P('brightness', 0, 100, 58, .1, '%', 'more'),
-    P('lowcut', 20, 650, 145, 1, 'Hz', 'more'), P('predelay', 0, 180, 32, .1, 'ms', 'more')]},
+    P('lowcut', 20, 650, 145, 1, 'Hz', 'more'), P('predelay', 0, 180, 32, .1, 'ms', 'more'),
+    P('direct', 0, 1, 0, 1, '', 'more', 'toggle'), P('wet', -60, 12, -12, .1, 'dB', 'more'), P('dry', -60, 12, 0, .1, 'dB', 'more'), P('width', 0, 100, 100, 1, '%', 'more'), P('highcut', 1000, 20000, 20000, 1, 'Hz', 'more', 'log')]},
   push: {name: 'Loudness Bouncer', params: [P('drive', 0, 24, 3, .1, 'dB'), P('ceiling', -12, 0, -1, .1, 'dBTP'), P('release', 30, 600, 120, 1, 'ms', 'more'), P('key', 0, 100, 100, 1, '%', 'more')]}
 };
 // 預設排法：先清雜音、回音，再修音準、扶音量、修音色、夾齒音、壓縮，殘響之後才是最後一道音量保全。

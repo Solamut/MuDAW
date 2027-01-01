@@ -2,6 +2,7 @@
 // Both languages: complete keys, matching placeholders, no stray characters, and the detection order.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {paramNames} from '../src/ui/fx-layout.mjs';
 import {LANGS} from '../../web/app/lang.mjs';
 import {TOOLS} from '../src/core/tools.mjs';
 import {LANG_ORDER, matchLang, pickLang} from '../src/core/lang.mjs';
@@ -24,7 +25,7 @@ for (const [name, table] of Object.entries({LANGS, STUDIO, TOOLTEXT, MOBILE, HEL
   for (const [k, v] of zh) { assert.doesNotMatch(v, OTHER, `zh-TW${k}`); if (name !== 'HELP') assert.ok(v.trim() && (en.get(k) ?? 'x').trim(), `${k} is empty`); }
 });
 test('every tool parameter is named in both languages', () => {
-  for (const id of LANG_ORDER) for (const [tool, def] of Object.entries(TOOLS)) for (const p of def.params) { const k = p.id.replace(/\d+$/, ''); assert.ok(TOOLTEXT[id].tools[tool].params[k] ?? LANGS[id].tools[tool]?.params[k], `${id} ${tool}.${k}`); }
+for (const id of LANG_ORDER) for (const [tool, def] of Object.entries(TOOLS)) for (const p of def.params) assert.ok(paramNames(tool, id)[p.id.replace(/\d+$/, '')], `${id} ${tool}.${p.id}`);
 });
 test('the privacy notice covers both kinds of storage in both languages', () => {
   for (const id of LANG_ORDER) { const t = privacyHtml(id, SITE); assert.match(t, /IndexedDB/); assert.match(t, /localStorage/); assert.doesNotMatch(t, OTHER); }

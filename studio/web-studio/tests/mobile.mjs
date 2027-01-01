@@ -37,8 +37,8 @@ const audit = (page, lang) => page.evaluate(lang => {
   const hit = [...scope.querySelectorAll('button,.seg span,.m-check,.m-name,input[type=range],a.link-btn')].filter(e => seen(e) && (dlg || !e.closest('dialog,.m-toast')));
   const label = e => (e.dataset.act ?? e.id ?? e.className) + ':' + (e.textContent ?? '').trim().slice(0, 14);
   for (const e of hit) { const r = e.getBoundingClientRect(); if (r.height < 43.5 || (r.width < 43.5 && !e.matches('.link-btn'))) out.push(`too small ${label(e)} ${r.width.toFixed(0)}x${r.height.toFixed(0)}`); if (e.scrollWidth > e.clientWidth + 1 && e.tagName === 'BUTTON' && !e.matches('.m-tr-name')) out.push(`text overflows ${label(e)}`);
-    if (!e.closest('.m-chips,.m-chain,.m-who') && (r.left < -.5 || r.right > de.clientWidth + .5)) out.push(`off screen ${label(e)}`); }
-  const zone = e => e.closest('.m-dock,.m-top,.m-main,dialog')?.className;
+    if (!e.closest('.m-chips,.m-chain,.m-scroll,.chain-strip') && (r.left < -.5 || r.right > de.clientWidth + .5)) out.push(`off screen ${label(e)}`); }
+  const zone = e => e.closest('.m-dock,.m-top,.m-main,.m-fx,dialog')?.className;
   for (let i = 0; i < hit.length; ++i) for (let j = i + 1; j < hit.length; ++j) { const a = hit[i], b = hit[j]; if (zone(a) !== zone(b) || a.contains(b) || b.contains(a)) continue; const x = a.getBoundingClientRect(), y = b.getBoundingClientRect(); if (Math.min(x.right, y.right) - Math.max(x.left, y.left) > 1 && Math.min(x.bottom, y.bottom) - Math.max(x.top, y.top) > 1) out.push(`overlap ${label(a)} × ${label(b)}`); }
   for (const e of scope.querySelectorAll('button,p,span,b,small')) if (seen(e) && parseFloat(getComputedStyle(e).fontSize) < 13 && [...e.childNodes].some(n => n.nodeType === 3 && n.data.trim()) && !e.closest('.seal')) out.push(`font too small ${label(e)}`);
   const text = [...scope.querySelectorAll('*')].filter(e => !e.closest('.seg') && seen(e) && [...e.childNodes].some(n => n.nodeType === 3 && n.data.trim())).map(e => [...e.childNodes].filter(n => n.nodeType === 3).map(n => n.data).join(' ')).join('\n') + [...scope.querySelectorAll('[aria-label]')].map(e => e.getAttribute('aria-label')).join('\n');
@@ -56,7 +56,7 @@ async function song(page) {
   await pick(page, '.m-track:nth-of-type(2) [data-act="load"]', '人聲.wav', dryV); await page.waitForFunction(() => window.__studio.project.tracks[1].clips.length === 1);
 }
 async function save(page) {
-  await page.tap('[data-act="export"]'); await page.waitForSelector('[data-act="download"]', {timeout: 60000});
+  await page.tap('#mOut'); await page.tap('.m-dlg [data-act="export"]'); await page.waitForSelector('[data-act="download"]', {timeout: 60000});
   const [d] = await Promise.all([page.waitForEvent('download'), page.tap('[data-act="download"]')]);
   return {name: d.suggestedFilename(), raw: new Uint8Array(readFileSync(await d.path()))};
 }
@@ -66,7 +66,9 @@ async function layout(lang, w, h) {
   await good(page, lang, 'welcome'); await snap(page, `${lang}-${w}-home`);
   await song(page); await page.waitForTimeout(400);
   await page.tap('.m-chips [data-id="cloud"]'); await settled(page); await good(page, lang, 'workspace'); await snap(page, `${lang}-${w}-work`);
-  await page.tap('.m-track:nth-of-type(2) [data-act="more"]'); await good(page, lang, 'more');
+  await page.tap('.m-track:nth-of-type(2) [data-act="pick"]'); await page.tap('[data-act="more"]'); await good(page, lang, 'track settings');
+  await page.tap('[data-act="mixer"]'); await good(page, lang, 'mixer'); await snap(page, `${lang}-${w}-mixer`); await page.tap('[data-act="mixer"]');
+  for (const id of ['eq', 'glue', 'space']) { await page.tap(`.m-chain [data-id="${id}"]`); await page.waitForTimeout(350); await good(page, lang, `effect editor ${id}`); await snap(page, `${lang}-${w}-fx-${id}`); await page.tap('[data-act="fx-close"]'); }
   await page.evaluate(() => scrollTo(0, 99999)); await page.waitForTimeout(100); await snap(page, `${lang}-${w}-mix`);
   await page.tap('#mSet'); await good(page, lang, 'settings'); await snap(page, `${lang}-${w}-set`); check(!await page.isVisible('#rowLayout') && await page.isVisible('#devIn'), 'phone settings omit the desktop layout controls'); await page.tap('#settingsClose');
   await page.tap('#mSave'); await page.waitForTimeout(150); await good(page, lang, 'local data'); await page.tap('#dataClose');
@@ -90,19 +92,40 @@ async function flow() {
     await page.tap('[data-act="sheet-close"]'); await page.tap('[data-act="before"]'); const b = await save(page);
     check(Buffer.compare(Buffer.from(a.raw), Buffer.from(b.raw)) === 0, 'exporting while listening to the original still exports the processed version'); await page.tap('[data-act="sheet-close"]');
     // Cancel during export.
-    await page.tap('[data-act="export"]'); await page.evaluate(() => document.querySelector('.m-dlg').close()); await page.waitForTimeout(500);
-    check(!await st(() => window.__studio.ui.exporting) && await page.locator('[data-act="export"]').isEnabled(), 'an export can be cancelled and started again');
+    await page.tap('#mOut'); await page.tap('.m-dlg [data-act="export"]'); await page.evaluate(() => document.querySelector('.m-dlg').close()); await page.waitForTimeout(500);
+    check(!await st(() => window.__studio.ui.exporting) && await page.locator('#mOut').isEnabled(), 'an export can be cancelled and started again');
     // Completion that coincides with a cancel must not reopen the result.
-    const shut = await page.evaluate(async () => { const e = window.__studio.engine, old = e.exportMix, d = document.querySelector('.m-dlg'); let hit = false; e.exportMix = async (...a) => { const r = await old.apply(e, a); hit = d.open; d.close(); return r; }; document.querySelector('[data-act="export"]').click(); for (let k = 0; k < 100 && (!hit || window.__studio.ui.exporting); ++k) await new Promise(x => setTimeout(x, 50)); await new Promise(x => setTimeout(x, 200)); e.exportMix = old; const ok = [hit, !d.open]; if (d.open) d.close(); return ok; });
+    await page.tap('#mOut'); const shut = await page.evaluate(async () => { const e = window.__studio.engine, old = e.exportMix, d = document.querySelector('.m-dlg'); let hit = false; e.exportMix = async (...a) => { const r = await old.apply(e, a); hit = d.open; d.close(); return r; }; document.querySelector('[data-act="export"]').click(); for (let k = 0; k < 100 && (!hit || window.__studio.ui.exporting); ++k) await new Promise(x => setTimeout(x, 50)); await new Promise(x => setTimeout(x, 200)); e.exportMix = old; const ok = [hit, !d.open]; if (d.open) d.close(); return ok; });
     check(shut.every(Boolean), 'cancel and completion at the same time: the result does not reappear', shut.join());
   }
-  await page.tap('.m-chain [data-id="ess"]');
-  check(await st(() => window.__studio.project.tracks[1].chain.find(s => s.id === 'ess').on) === false, 'tapping a tool switches it off');
+  const slot = id => page.evaluate(id => window.__studio.project.tracks[1].chain.find(s => s.id === id), id);
+  await page.tap('.m-chain [data-id="glue"]'); await page.waitForSelector('.m-fx [data-pnum="ratio"]');
+  await page.fill('.m-fx [data-pnum="ratio"]', '4:1'); await page.press('.m-fx [data-pnum="ratio"]', 'Enter');
+  check((await slot('glue')).values.ratio === 4, 'effect editor: a typed ratio is applied', JSON.stringify((await slot('glue')).values.ratio));
+  await page.tap('.m-fx [data-toggle="ess"]'); check((await slot('ess')).on === false, 'effect editor: the power button switches an effect off');
+  const order = await st(() => window.__studio.project.tracks[1].chain.map(s => s.id).join()); await page.tap('[data-act="fx-move"][data-id="-1"]');
+  check(await st(() => window.__studio.project.tracks[1].chain.map(s => s.id).join()) !== order, 'effect editor: an effect can be moved earlier');
+  // Swiping along a slider changes it relative to its value; brushing it vertically does not.
+  const drag = (dx, dy) => page.evaluate(([dx, dy]) => { const row = document.querySelector('.m-fx [data-prange="knee"]').closest('.fx-row'), r = row.getBoundingClientRect(), at = (t, x, y) => row.dispatchEvent(new PointerEvent(t, {bubbles: true, pointerId: 1, pointerType: 'touch', clientX: x, clientY: y})), wrap = row.closest('.tool-editor-wrap'), cap = wrap.setPointerCapture; wrap.setPointerCapture = () => {}; const x = r.left + 180, y = r.top + 20; at('pointerdown', x, y); for (let k = 1; k <= 5; ++k) at('pointermove', x + dx * k / 5, y + dy * k / 5); at('pointerup', x + dx, y + dy); wrap.setPointerCapture = cap; }, [dx, dy]);
+  await page.tap('.m-fx .tool-sticker[data-tool="glue"] img'); await page.waitForTimeout(200); const k0 = (await slot('glue')).values.knee; await drag(2, 60); const k1 = (await slot('glue')).values.knee; await drag(50, 0); const k2 = (await slot('glue')).values.knee;
+  check(k0 === k1 && k2 > k1, 'effect editor: sliders ignore a vertical brush and follow a sideways drag', [k0, k1, k2].join());
+  await page.tap('[data-act="fx-go"][data-id="1"]'); check(await st(() => { const s = window.__studio; return document.querySelector('.m-fx .tool-card').dataset.tool === s.project.tracks[1].chain[s.project.tracks[1].chain.findIndex(x => x.id === 'glue') + 1].id; }), 'effect editor: the arrows step through the effects without reordering');
+  await page.tap('[data-act="fx-close"]'); await settled(page);
+  // The playhead stays centred and scrolling the timeline moves the position.
+  await page.waitForSelector('.m-scroll', {state: 'visible'}); await page.waitForTimeout(500);
+  await page.evaluate(() => { document.querySelector('.m-scroll').scrollLeft = 48; }); await page.waitForFunction(() => Math.abs(window.__studio.ui.pos / 48000 - 2) < .1, null, {timeout: 5000}).catch(() => {});
+  check(await st(() => Math.abs(window.__studio.ui.pos / 48000 - 2) < .1), 'scrolling the timeline moves the playhead', String(await st(() => window.__studio.ui.pos / 48000)));
+  // Tapping a clip opens its own actions.
+  await page.tap('.m-track:nth-of-type(2) .m-wave', {position: {x: 60, y: 20}}); await page.waitForSelector('[data-act="clip-split"]'); await good(page, 'zh-TW', 'clip actions');
+  await page.tap('[data-act="clip-split"]'); check(await st(() => window.__studio.project.tracks[1].clips.length) === 2, 'a clip can be split at the playhead');
+  await page.tap('.m-dock [data-act="undo"]'); await page.waitForTimeout(150); check(await st(() => window.__studio.project.tracks[1].clips.length) === 1, 'undo from the transport row');
+  await page.tap('.m-dock [data-act="redo"]'); await page.waitForTimeout(150); check(await st(() => window.__studio.project.tracks[1].clips.length) === 2, 'redo from the transport row'); await page.tap('.m-dock [data-act="undo"]'); await settled(page);
+  if (await page.isVisible('[data-act="clip-done"]')) await page.tap('[data-act="clip-done"]');
   // Buttons must not be replaced while progress updates.
-  const same = await page.evaluate(async () => { const s = window.__studio, b = document.querySelector('[data-act="export"]'), id = s.project.tracks[1].id; for (let k = 0; k < 8; ++k) { s.ui.busy[id] = {busy: true, progress: k / 8}; s.mob.paint(); await new Promise(r => setTimeout(r, 40)); } const ok = b.isConnected && /%/.test(document.querySelector('.m-track:nth-of-type(2) small').textContent); s.ui.busy[id] = {}; s.mob.paint(); return ok; });
+  const same = await page.evaluate(async () => { const s = window.__studio, b = document.querySelector('#mOut'), id = s.project.tracks[1].id; for (let k = 0; k < 8; ++k) { s.ui.busy[id] = {busy: true, progress: k / 8}; s.mob.paint(); await new Promise(r => setTimeout(r, 40)); } const ok = b.isConnected && /%/.test(document.querySelector('.m-track:nth-of-type(2) small').textContent); s.ui.busy[id] = {}; s.mob.paint(); return ok; });
   check(same, 'progress updates change only the text and do not rebuild the buttons');
   // A repaint requested between press and release must not replace the button.
-  const held = await page.evaluate(async () => { const s = window.__studio, b = document.querySelector('.m-chain [data-id="glue"]'), was = b.getAttribute('aria-pressed'); b.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true})); s.doc.change('k', p => { p.tracks[1].chain.find(x => x.id === 'glue').on = was !== 'true'; }); s.mob.paint(); await new Promise(r => setTimeout(r, 120)); const kept = b.isConnected; b.dispatchEvent(new PointerEvent('pointerup', {bubbles: true})); await new Promise(r => setTimeout(r, 700)); const now = document.querySelector('.m-chain [data-id="glue"]').getAttribute('aria-pressed'); return kept && now !== was; });
+  const held = await page.evaluate(async () => { const s = window.__studio, b = document.querySelector('.m-chain [data-id="glue"]'), was = String(!b.classList.contains('off')); b.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true})); s.doc.change('k', p => { p.tracks[1].chain.find(x => x.id === 'glue').on = was !== 'true'; }); s.mob.paint(); await new Promise(r => setTimeout(r, 120)); const kept = b.isConnected; b.dispatchEvent(new PointerEvent('pointerup', {bubbles: true})); await new Promise(r => setTimeout(r, 700)); const now = String(!document.querySelector('.m-chain [data-id="glue"]').classList.contains('off')); return kept && now !== was; });
   check(held, 'repaints wait until the finger is lifted');
   if (!kit) {
     await page.tap('[data-act="add"]'); await page.waitForFunction(() => window.__studio.project.tracks.length === 3); await page.waitForTimeout(150);
@@ -112,10 +135,10 @@ async function flow() {
     await page.tap('.m-recbar [data-act="rec"]'); await page.waitForFunction(() => window.__studio.project.tracks[2].clips.length === 1);
     const rec = await st(() => { const s = window.__studio, c = s.project.tracks[2].clips[0], x = s.engine.sources.get(c.source)[0]; let m = 0; for (const v of x) m = Math.max(m, Math.abs(v)); return {at: c.at, sec: c.length / 48000, peak: m, pos: s.ui.pos, from: 0}; });
     check(rec.sec > 1 && rec.peak > .01 && Math.abs(rec.pos - rec.at) < 4800, 'real audio is recorded and the playhead returns to the start of the take', JSON.stringify(rec));
-    await page.tap('.m-track:nth-of-type(3) [data-act="more"]'); await good(page, 'zh-TW', 'three tracks, more');
+    await page.tap('.m-track:nth-of-type(3) [data-act="pick"]'); await page.tap('[data-act="more"]'); await good(page, 'zh-TW', 'three tracks, track settings');
     const c0 = await st(() => { const c = window.__studio.project.tracks[2].clips[0]; return c.at - c.offset; }); await page.tap('[data-act="early"]');
     check(await st(() => { const c = window.__studio.project.tracks[2].clips[0]; return c.at - c.offset; }) === c0 - 960 && (await page.textContent('.m-nudge output')) === '-20 ms', 'timing: 20 ms earlier');
-    await page.tap('.m-track:nth-of-type(3) [data-act="remove"]'); check(await st(() => window.__studio.project.tracks.length) === 2, 'deletes the harmony track');
+    await page.tap('.m-panel [data-act="remove"]'); check(await st(() => window.__studio.project.tracks.length) === 2, 'deletes the harmony track');
     await page.tap('.m-toast [data-act="undo"]'); check(await st(() => window.__studio.project.tracks.length === 3 && window.__studio.project.tracks[2].clips.length === 1), 'undo restores the recording');
     // Screen lock: keep what has been recorded.
     await page.tap('.m-recbtn'); await page.waitForFunction(() => window.__studio.ui.rec && window.__studio.ui.pos > window.__studio.ui.rec.from + 30000, null, {timeout: 15000});
@@ -127,8 +150,9 @@ async function flow() {
     const bg = await page.evaluate(async () => { const s = window.__studio, md = navigator.mediaDevices, g = md.getUserMedia.bind(md); let got; md.getUserMedia = async q => { await new Promise(r => setTimeout(r, 400)); return got = await g(q); }; const p = s.record(); await new Promise(r => setTimeout(r, 100)); Object.defineProperty(document, 'hidden', {value: true, configurable: true}); document.dispatchEvent(new Event('visibilitychange')); await p; const early = !got; await new Promise(r => setTimeout(r, 600)); delete document.hidden; md.getUserMedia = g; return [early, !s.ui.rec, !s.ui.arming, got.getTracks().every(t => t.readyState === 'ended')]; });
     check(bg.every(Boolean), 'leaving while permission is pending cancels and releases the microphone', bg.join());
   }
-  await page.evaluate(() => { const i = document.querySelector('.m-track:nth-of-type(1) [data-act="vol"]'); i.value = -12; i.dispatchEvent(new Event('input', {bubbles: true})); i.dispatchEvent(new Event('change', {bubbles: true})); });
-  check(await page.waitForFunction(() => document.querySelector('.m-track:nth-of-type(1) output').textContent.trim() === '-12.0 dB', null, {timeout: 5000}).then(() => true, () => false), 'volume fader');
+  await page.tap('[data-act="mixer"]');
+  await page.evaluate(() => { const i = document.querySelector('.m-ch:nth-of-type(1) [data-act="vol"]'); i.value = -12; i.dispatchEvent(new Event('input', {bubbles: true})); i.dispatchEvent(new Event('change', {bubbles: true})); });
+  check(await page.waitForFunction(() => document.querySelector('.m-ch:nth-of-type(1) output').textContent.trim() === '-12.0 dB', null, {timeout: 5000}).then(() => true, () => false), 'volume fader');
   const tracks = await st(() => window.__studio.project.tracks.length);
   await page.tap('#mSet'); await page.tap('.seg label:has([value=en])'); await good(page, 'en', 'language change'); await page.tap('#settingsClose'); await good(page, 'en', 'workspace after language change');
   check(await st(() => window.__studio.project.tracks.length) === tracks, 'changing the language does not modify the project');
@@ -165,7 +189,7 @@ async function spare() {
   await page.evaluate(() => { const s = window.__studio; s.doc.change('t', p => { p.countIn = 0; }); s.ui.sel = s.project.tracks[1].id; });
   const a = await take('gone'); check(a[0] === 4800 && a[1] === 0 && a[2] === 1, 'temporary microphone: the estimated latency applies to this take only', a.join());
   const nudge = () => page.evaluate(() => { const c = window.__studio.project.tracks[1].clips[0]; return [c.at - c.offset, window.__studio.project.latencyMs]; });
-  await page.tap('.m-track:nth-of-type(2) [data-act="more"]'); let was = await nudge(); await page.tap('[data-act="early"]'); let now = await nudge();
+  await page.tap('.m-track:nth-of-type(2) [data-act="pick"]'); await page.tap('[data-act="more"]'); let was = await nudge(); await page.tap('[data-act="early"]'); let now = await nudge();
   check(now[0] === was[0] - 960 && now[1] === 0, 'take from a temporary microphone: timing adjustments move only this take', `${was}→${now}`);
   const b = await take(''); check(b[0] === 4800 && b[1] === 100, 'selected microphone: the estimated latency is still remembered', b.join());
   was = await nudge(); await page.tap('[data-act="early"]'); now = await nudge(); check(now[1] === 120, 'take from the selected microphone: timing adjustments are remembered', `${was}→${now}`);

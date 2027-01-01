@@ -8,11 +8,15 @@
 #include <vector>
 
 namespace {
-enum { Size, Time, Distance, Brightness, LowCut, Predelay, Bypass, Count };
+enum { Size, Time, Distance, Brightness, LowCut, Predelay, Direct, Wet, Dry, Width, HighCut, Bypass, Count };
 constexpr ct_param table[] = {
     {"size", "大小", "%", 0, 100, 42, .1f, 0},     {"decay", "長短", "s", .25f, 6, 1.65f, .01f, 0},
     {"distance", "遠近", "%", 0, 100, 18, .1f, 0}, {"brightness", "亮暗", "%", 0, 100, 58, .1f, 0},
     {"lowcut", "低切", "Hz", 20, 650, 145, 1, 1},  {"predelay", "預延遲", "ms", 0, 180, 32, .1f, 1},
+    // direct：Wet、Dry 分開調；0 是舊版的單一遠近鈕。
+    {"direct", "分開調", "", 0, 1, 0, 1, 1},      {"wet", "殘響音量", "dB", -60, 12, -12, .1f, 1},
+    {"dry", "原音音量", "dB", -60, 12, 0, .1f, 1}, {"width", "寬度", "%", 0, 100, 100, 1, 1},
+    {"highcut", "高切", "Hz", 1000, 20000, 20000, 1, 1},
     {"bypass", "旁通", "", 0, 1, 0, 1, -1}};
 static_assert(std::atomic<float>::is_always_lock_free);
 constexpr int Lines = 6;
@@ -140,7 +144,7 @@ struct Channel {
     Line lines[Lines];
     Diffuser early[5];
     Tap pre;
-    double low = 0;
+    double low = 0, high = 0;
     void prepare(double rate, int ch) {
         pre.prepare(int(std::ceil(.18 * rate)), int(rate * .032));
         constexpr double ms[] = {1.97, 3.17, 5.23, 7.91, 11.71};
@@ -150,18 +154,23 @@ struct Channel {
             lines[i].prepare(rate, i, ch);
     }
     void clear() {
-        low = 0;
+        low = high = 0;
         pre.clear();
         for (auto &d : early)
             d.ring.clear();
         for (auto &l : lines)
             l.clear();
     }
-    float tick(float x, int pd, double hp, double lp, double smooth) {
+    float tick(float x, int pd, double hp, double hc, double lp, double smooth) {
         low += hp * (x - low);
         if (std::abs(low) < 1.e-20)
             low = 0;
-        float y = pre.tick(float(x - low), pd);
+        double sent = x - low;
+        if (hc < 1) {
+            high += hc * (sent - high);
+            sent = high;
+        }
+        float y = pre.tick(float(sent), pd);
         for (auto &f : early)
             y = f.tick(y, .62f);
         float sum = 0;
@@ -173,7 +182,7 @@ struct Channel {
 struct Engine {
     std::atomic<float> params[Count], meters[2];
     Channel c[2];
-    double rate = 0, smooth = 0, hp = 0, lp = 0, dry = 1, wet = 0;
+    double rate = 0, smooth = 0, hp = 0, lp = 0, dry = 1, wet = 0, width = 1;
     int channels = 0;
     bool first = true, started = false;
     double effectMix = 1;
@@ -195,7 +204,11 @@ struct Engine {
             p[i] = params[i].load(std::memory_order_relaxed);
         double h = poleMix(p[LowCut], rate);
         double l = poleMix(1400 * std::pow(12., p[Brightness] * .01), rate);
-        const double mix = p[Distance] * (pi / 200), d = std::cos(mix), w = std::sin(mix);
+        const double hc = p[HighCut] < 19999 ? poleMix(p[HighCut], rate) : 1;
+        const bool direct = p[Direct] > .5f;
+        auto level = [](double v) { return v <= -60 ? 0. : std::pow(10., v / 20); };
+        const double mix = p[Distance] * (pi / 200), d = direct ? level(p[Dry]) : std::cos(mix), w = direct ? level(p[Wet]) : std::sin(mix);
+        const double wide = p[Width] * .01;
         const int pd = int(std::round(p[Predelay] * .001 * rate));
         for (int j = 0; j < channels; ++j)
             for (auto &line : c[j].lines)
@@ -205,6 +218,7 @@ struct Engine {
             lp = l;
             dry = d;
             wet = w;
+            width = wide;
             first = false;
         }
         float inPeak = 0, outPeak = 0;
@@ -213,6 +227,7 @@ struct Engine {
             lp += smooth * (l - lp);
             dry += smooth * (d - dry);
             wet += smooth * (w - wet);
+            width += smooth * (wide - width);
             float x[2]{};
             for (int j = 0; j < channels; ++j) {
                 auto v = audio[j][i];
@@ -228,9 +243,18 @@ struct Engine {
                 const double step = 200. / rate;
                 effectMix += std::clamp(targetMix - effectMix, -step, step);
             }
+            float tail[2]{};
             for (int j = 0; j < channels; ++j) {
                 float send = channels == 2 ? .8f * x[j] + .2f * x[1 - j] : x[j];
-                double y = dry * x[j] + wet * c[j].tick(send, pd, hp, lp, smooth);
+                tail[j] = c[j].tick(send, pd, hp, hc, lp, smooth);
+            }
+            if (channels == 2 && width < 1) {
+                const float mid = .5f * (tail[0] + tail[1]), side = float(width) * .5f * (tail[0] - tail[1]);
+                tail[0] = mid + side;
+                tail[1] = mid - side;
+            }
+            for (int j = 0; j < channels; ++j) {
+                double y = dry * x[j] + wet * tail[j];
                 if (effectMix > 0) {
                     const double processed = std::clamp(y, -64., 64.);
                     audio[j][i] = float(effectMix == 1 ? processed : (1 - effectMix) * x[j] + effectMix * processed);

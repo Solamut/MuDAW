@@ -36,16 +36,24 @@ function trace(g, ctx, w, k, toY, color, width = 2, fill = null) {
   return any;
 }
 function playhead(g, w, h) { const x = w * BACK / (BACK + AHEAD); g.strokeStyle = 'rgba(179,64,58,.55)'; g.setLineDash([3, 3]); g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); g.setLineDash([]); }
-function dot(g, x, y, active, text = '') {
+function dot(g, x, y, active, text = '', hollow = false) {
   g.beginPath(); g.arc(x, y, active ? 9 : 7, 0, Math.PI * 2);
-  g.fillStyle = active ? RED : YEL; g.fill(); g.lineWidth = 2; g.strokeStyle = INK; g.stroke(); g.lineWidth = 1;
-  if (text) { g.fillStyle = active ? '#fff' : INK; g.font = '700 11px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, x, y + .5); g.font = '600 11px system-ui, sans-serif'; }
+  g.fillStyle = hollow ? 'rgba(255,255,255,.85)' : active ? RED : YEL; g.fill(); g.lineWidth = 2; g.strokeStyle = hollow ? active ? RED : 'rgba(25,63,70,.45)' : INK; g.stroke(); g.lineWidth = 1;
+  if (text) { g.fillStyle = active && !hollow ? '#fff' : INK; g.font = '700 11px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, x, y + .5); g.font = '600 11px system-ui, sans-serif'; }
 }
 const at = (ctx, k) => { const f = ctx.series(k); return f ? f(ctx.frame) : null; };
 const fmt = (v, d = 1) => v === null || !Number.isFinite(v) ? '—' : v.toFixed(d);
 const NOTES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 const noteName = m => m < 0 || m === null || !Number.isFinite(m) ? '—' : `${NOTES[Math.round(m) % 12]}${Math.floor(Math.round(m) / 12) - 1}`;
 
+// 頻譜：每 oct 加 3 dB 傾斜，人聲看起來大致是平的。
+function spectrum(g, w, h, a, s, rate, fill, line) {
+  g.beginPath(); g.moveTo(0, h);
+  const pts = [];
+  for (let x = 0; x <= w; x += 2) { const f = a.xf(x), v = s.at(a.xf(x - 1), a.xf(x + 1), rate) + 3 * Math.log2(f / 1000); const y = h - clamp((v + 84) / 78, 0, 1) * h; pts.push([x, y]); g.lineTo(x, y); }
+  g.lineTo(w, h); g.closePath(); g.fillStyle = fill; g.fill();
+  if (line) { g.strokeStyle = line; g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo : g.moveTo).call(g, x, y)); g.stroke(); }
+}
 // dB 為縱軸的動態工具共用。
 const dbAxis = (h, lo, hi) => ({toY: v => h - 8 - (clamp(v, lo, hi) - lo) / (hi - lo) * (h - 22), fromY: y => lo + (h - 8 - y) / (h - 22) * (hi - lo)});
 function dbGrid(g, w, h, ax, marks) { for (const m of marks) { const y = ax.toY(m); hline(g, w, y); label(g, `${m} dB`, 4, y - 3); } }
@@ -61,32 +69,33 @@ function reductionBars(g, ctx, w, h, k, scale) {
 export const GRAPHS = {
   eq: {
     tag: ctx => `${ctx.text.band(ctx.band)}・${ctx.fmtParam('freq' + ctx.band)}`,
-    axes(w, h) { return {fx: f => Math.log10(f / 20) / 3 * w, xf: x => 20 * 1000 ** clamp(x / w, 0, 1), dy: db => h / 2 - db / 18 * h * .42, yd: y => (h / 2 - y) / (h * .42) * 18}; },
+    axes(w, h) { return {fx: f => Math.log10(f / 20) / 3 * w, xf: x => 20 * 1000 ** clamp(x / w, 0, 1), dy: db => h / 2 - db / 24 * h * .46, yd: y => (h / 2 - y) / (h * .46) * 24}; },
     draw(g, w, h, ctx) {
       frame(g, w, h);
       const a = this.axes(w, h);
-      for (const f of [80, 300, 1000, 3600, 10000]) { const x = a.fx(f); g.strokeStyle = GRID; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); label(g, f >= 1000 ? `${f / 1000}k` : `${f}`, x + 3, h - 5); }
-      hline(g, w, h / 2, 'rgba(25,63,70,.28)', [4, 4]);
+      for (const d of [-18, -12, -6, 6, 12, 18]) { hline(g, w, a.dy(d)); label(g, `${d > 0 ? '+' : ''}${d}`, w - 4, a.dy(d) - 2, SOFT, 'right'); }
+      for (const f of [50, 100, 200, 500, 1000, 2000, 5000, 10000]) { const x = a.fx(f); g.strokeStyle = GRID; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); label(g, f >= 1000 ? `${f / 1000}k` : `${f}`, x + 3, h - 5); }
+      if (ctx.scope) { spectrum(g, w, h, a, ctx.scope.in, ctx.rate, 'rgba(25,63,70,.16)', null); spectrum(g, w, h, a, ctx.scope.out, ctx.rate, 'rgba(29,111,118,.2)', 'rgba(29,111,118,.55)'); }
+      hline(g, w, h / 2, 'rgba(25,63,70,.4)');
       if (ctx.curve) {
         g.beginPath(); g.moveTo(0, h / 2);
-        for (const p of ctx.curve) g.lineTo(a.fx(p.f), a.dy(clamp(p.db, -20, 20)));
+        for (const p of ctx.curve) g.lineTo(a.fx(p.f), a.dy(clamp(p.db, -26, 26)));
         g.lineTo(w, h / 2); g.closePath(); g.fillStyle = MINT; g.fill();
-        g.beginPath(); ctx.curve.forEach((p, i) => (i ? g.lineTo : g.moveTo).call(g, a.fx(p.f), a.dy(clamp(p.db, -20, 20))));
+        g.beginPath(); ctx.curve.forEach((p, i) => (i ? g.lineTo : g.moveTo).call(g, a.fx(p.f), a.dy(clamp(p.db, -26, 26))));
         g.strokeStyle = INK; g.lineWidth = 2.5; g.stroke(); g.lineWidth = 1;
       }
       for (const hd of this.handles(w, h, ctx)) {
         const i = hd.band, live = at(ctx, 4 + i); // 動態段這一刻加減了多少
-        if (live !== null && Math.abs(live) > .05) { g.strokeStyle = RED; g.lineWidth = 3; g.beginPath(); g.moveTo(hd.x, hd.y); g.lineTo(hd.x, a.dy(clamp(ctx.values['gain' + i] + live, -18, 18))); g.stroke(); g.lineWidth = 1; }
-        dot(g, hd.x, hd.y, i === ctx.band, String(i));
+        if (live !== null && Math.abs(live) > .05) { g.strokeStyle = RED; g.lineWidth = 3; g.beginPath(); g.moveTo(hd.x, hd.y); g.lineTo(hd.x, a.dy(clamp(ctx.values['gain' + i] + live, -24, 24))); g.stroke(); g.lineWidth = 1; }
+        dot(g, hd.x, hd.y, i === ctx.band, String(i), !ctx.values['on' + i]);
       }
     },
     handles(w, h, ctx) {
       const a = this.axes(w, h), out = [];
       for (let i = 1; i <= 8; ++i) {
-        if (!ctx.values['on' + i] && i !== ctx.band) continue;
-        const cut = ctx.values['type' + i] >= 3;
+        const cut = ctx.values['type' + i] >= 3; // 沒開的也畫出來（空心），一拖就啟用
         out.push({band: i, x: a.fx(ctx.values['freq' + i]), y: a.dy(cut ? 0 : ctx.values['gain' + i]),
-          drag: (x, y) => ({['freq' + i]: Math.round(a.xf(x) * 10) / 10, ...(cut ? {} : {['gain' + i]: Math.round(clamp(a.yd(y), -18, 18) * 10) / 10}), ['on' + i]: 1})});
+          drag: (x, y) => ({['freq' + i]: Math.round(a.xf(x) * 10) / 10, ...(cut ? {} : {['gain' + i]: Math.round(clamp(a.yd(y), -24, 24) * 10) / 10}), ['on' + i]: 1})});
       }
       return out;
     }
@@ -156,21 +165,36 @@ export const GRAPHS = {
         {x: w - 80, y: ax.toY(v.target + v.range), drag: (x, y) => ({range: Math.round(clamp(ax.fromY(y) - v.target, 0, 15) * 10) / 10})}];
     }
   },
+  // 左邊是輸入對輸出的壓縮曲線，右邊是最近幾秒的電平和壓縮量。
   glue: {
-    tag: ctx => `${ctx.text.reduction} ${fmt(Math.abs(at(ctx, 2) ?? NaN))} dB`,
+    tag: ctx => `GR ${fmt(Math.abs(at(ctx, 2) ?? NaN))} dB`,
+    split: (w, h) => Math.min(h, w * .5),
+    out(v, x) { const s = v.ratio >= 99.95 ? 1 : 1 - 1 / v.ratio, over = x - v.threshold, k = v.knee / 2, makeup = clamp((-16 - v.threshold) * s, 0, 9) * v.makeup / 100; return x - s * (over <= -k ? 0 : over < k ? (over + k) ** 2 / (4 * k) : over) + makeup + (v.wet <= -60 ? -90 : v.wet); },
     draw(g, w, h, ctx) {
       frame(g, w, h);
-      const ax = dbAxis(h, -60, 0);
-      dbGrid(g, w, h, ax, [-48, -36, -24, -12]);
-      reductionBars(g, ctx, w, h, 2, 8);
-      trace(g, ctx, w, 0, ax.toY, 'rgba(25,63,70,.4)', 2);
-      trace(g, ctx, w, 1, ax.toY, INK, 2.5);
-      hline(g, w, ax.toY(ctx.values.threshold), RED, [6, 4]);
-      label(g, `${ctx.text.threshold} ${ctx.values.threshold} dB`, w - 58, ax.toY(ctx.values.threshold) - 5, RED, 'right');
-      playhead(g, w, h);
-      const hd = this.handles(w, h, ctx)[0]; dot(g, hd.x, hd.y, true);
+      const v = ctx.values, z = this.split(w, h), X = d => (d + 60) / 60 * z, Y = d => h - (clamp(d, -60, 0) + 60) / 60 * h;
+      for (const d of [-48, -36, -24, -12]) { hline(g, z, Y(d)); g.strokeStyle = GRID; g.beginPath(); g.moveTo(X(d), 0); g.lineTo(X(d), h); g.stroke(); label(g, `${d}`, X(d) + 2, h - 4); }
+      g.strokeStyle = 'rgba(25,63,70,.3)'; g.setLineDash([3, 4]); g.beginPath(); g.moveTo(0, h); g.lineTo(z, 0); g.stroke();
+      g.strokeStyle = RED; g.beginPath(); g.moveTo(X(v.threshold), 0); g.lineTo(X(v.threshold), h); g.stroke(); g.setLineDash([]);
+      g.strokeStyle = INK; g.lineWidth = 2.5; g.beginPath();
+      for (let d = -60; d <= 0; d += .5) (d > -60 ? g.lineTo : g.moveTo).call(g, X(d), Y(this.out(v, d)));
+      g.stroke(); g.lineWidth = 1;
+      const now = at(ctx, 0);
+      if (now !== null && now > -60 && ctx.playing) { g.fillStyle = '#1d6f76'; g.beginPath(); g.arc(X(clamp(now, -60, 0)), Y(this.out(v, now)), 5, 0, 7); g.fill(); }
+      const hd = this.handles(w, h, ctx); dot(g, hd[0].x, hd[0].y, true); dot(g, hd[1].x, hd[1].y, false);
+      g.strokeStyle = 'rgba(25,63,70,.35)'; g.beginPath(); g.moveTo(z + .5, 0); g.lineTo(z + .5, h); g.stroke();
+      g.save(); g.translate(z + 1, 0); g.beginPath(); g.rect(0, 0, w - z - 1, h); g.clip();
+      const W = w - z - 1, ax = dbAxis(h, -60, 0);
+      dbGrid(g, W, h, ax, [-48, -36, -24, -12]);
+      reductionBars(g, ctx, W, h, 2, h / 24);
+      trace(g, ctx, W, 0, ax.toY, 'rgba(25,63,70,.4)', 2); trace(g, ctx, W, 1, ax.toY, INK, 2);
+      playhead(g, W, h); g.restore();
     },
-    handles(w, h, ctx) { const ax = dbAxis(h, -60, 0); return [{x: w - 40, y: ax.toY(ctx.values.threshold), drag: (x, y) => ({threshold: Math.round(clamp(ax.fromY(y), -48, 0) * 10) / 10})}]; }
+    handles(w, h, ctx) {
+      const v = ctx.values, z = this.split(w, h), X = d => (d + 60) / 60 * z, Y = d => h - (clamp(d, -60, 0) + 60) / 60 * h, D = x => clamp(x / z, 0, 1) * 60 - 60, top = y => (h - y) / h * 60 - 60;
+      return [{x: X(clamp(v.threshold, -60, 0)), y: Y(this.out(v, v.threshold)), drag: x => ({threshold: Math.round(D(x) * 10) / 10})},
+        {x: X(-3), y: Y(this.out(v, -3)), drag: (_, y) => { const m = this.out({...v, ratio: 1}, -3), gain = m - top(y), over = Math.max(1, -3 - v.threshold); const s = clamp(gain / over, 0, .99); return {ratio: Math.round(Math.min(100, 1 / (1 - s)) * 10) / 10}; }}];
+    }
   },
   ess: {
     tag: ctx => `${ctx.text.reduction} ${fmt(Math.abs(at(ctx, 2) ?? NaN))} dB`,
@@ -212,8 +236,8 @@ export const GRAPHS = {
       frame(g, w, h);
       const v = ctx.values, span = 6.4, fx = s => 10 + s / span * (w * .78 - 10), top = 22, bottom = h - 18;
       for (const s of [0, 1, 2, 3, 4, 5, 6]) { const x = fx(s); g.strokeStyle = GRID; g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); label(g, `${s}s`, x + 3, h - 5); }
-      // 殘響：前置延遲後開始，花 decay 秒掉 60 dB。大小與距離決定開頭多高。
-      const pre = v.predelay / 1000, level = .35 + .5 * v.size / 100 * (1 - .4 * v.distance / 100);
+      // 殘響：前置延遲後開始，花 decay 秒掉 60 dB。Wet 決定開頭多高。
+      const pre = v.predelay / 1000, level = clamp((v.wet + 60) / 66, .05, 1);
       g.fillStyle = INK; g.fillRect(fx(0) - 2, top, 4, bottom - top);
       g.beginPath(); g.moveTo(fx(pre), bottom);
       for (let s = pre; s <= span; s += .02) { const db = -60 * (s - pre) / v.decay; g.lineTo(fx(s), bottom - (bottom - top) * level * Math.max(0, 1 + db / 60)); }
@@ -229,8 +253,8 @@ export const GRAPHS = {
     },
     handles(w, h, ctx) {
       const v = ctx.values, span = 6.4, fx = s => 10 + s / span * (w * .78 - 10), sx = x => (x - 10) / (w * .78 - 10) * span, top = 22, bottom = h - 18;
-      const level = .35 + .5 * v.size / 100 * (1 - .4 * v.distance / 100);
-      return [{x: fx(v.predelay / 1000), y: bottom - (bottom - top) * level, drag: (x, y) => ({predelay: Math.round(clamp(sx(x) * 1000, 0, 180)), size: Math.round(clamp(((bottom - y) / (bottom - top) - .35) / .5 / (1 - .4 * v.distance / 100) * 100, 0, 100))})},
+      const level = clamp((v.wet + 60) / 66, .05, 1);
+      return [{x: fx(v.predelay / 1000), y: bottom - (bottom - top) * level, drag: (x, y) => ({predelay: Math.round(clamp(sx(x) * 1000, 0, 180)), wet: Math.round(clamp((bottom - y) / (bottom - top) * 66 - 60, -60, 6) * 10) / 10})},
         {main: true, x: fx(v.predelay / 1000 + v.decay), y: bottom, drag: x => ({decay: Math.round(clamp(sx(x) - v.predelay / 1000, .25, 6) * 100) / 100})}];
     }
   }

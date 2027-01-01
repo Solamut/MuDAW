@@ -1,15 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // 手機版畫面。改自上游 ScissorSound 的手機版（f0c4f14，蘇白，AGPL-3.0-only），換成沐玖的樣式與文字。
-// 引擎、草稿、錄音、匯出和桌機版同一份（h）。
+// 引擎、草稿、錄音、匯出、效果器面板和桌機版同一份（h）。
+// 版面參考 BandLab 手機版的操作方式：播放線固定在中間、內容捲動，底部一排走帶，效果器全螢幕編輯。
 import {fill} from './strings.mjs';
 import {MOBILE} from './mobile-strings.mjs';
 import {icon} from './help.mjs';
-import {track, projectFrames, MAX_VOCALS, heard} from '../core/project.mjs';
+import {track, projectFrames, MAX_VOCALS, heard, findClip, GAIN_MIN, GAIN_MAX} from '../core/project.mjs';
 import * as E from '../core/edit.mjs';
 import {activeSlots, trackKey} from '../core/engine.mjs';
 import {assemble, coverage, beatFrames, PEAK_HOP} from '../core/timeline.mjs';
 
-const RATE = 48000, HEAVY = 300e6, ZIP_MAX = 400e6, NUDGE_MS = 20;
+const RATE = 48000, HEAVY = 300e6, ZIP_MAX = 400e6, NUDGE_MS = 20, HEAD = 104; // HEAD：時間軸左邊名字那欄的寬度
 export const isPhone = () => matchMedia('(max-width: 720px)').matches || (matchMedia('(pointer: coarse)').matches && matchMedia('(max-width: 1100px)').matches);
 // App 內建的瀏覽器：X、Instagram、LINE……，或 iOS 上沒有 Safari 字樣的內嵌網頁。
 export const isInApp = ua => /Twitter|Instagram|FBAN|FBAV|FB_IAB|Threads|Barcelona|\bLine\/|KAKAOTALK|NAVER\(|MicroMessenger|TikTok|musical_ly|Bytedance|Snapchat|Discord|; wv\)/i.test(ua) || (/iPhone|iPad|iPod/.test(ua) && !/Safari\//.test(ua));
@@ -24,14 +25,15 @@ const db = v => `${v > 0 ? '+' : ''}${v.toFixed(1)} dB`;
 export function createMobile(h) {
   const {platform, engine, ui, art} = h;
   const root = document.getElementById('mapp'), inApp = isInApp(navigator.userAgent), able = canRun();
-  let M = MOBILE[h.lang], before = false, more = null, exporting = null, asked = false, dirty = true, ready = null, wasRec = false;
-  const q = s => root.querySelector(s), P = h.project, dry = new Map();
+  let M = MOBILE[h.lang], before = false, more = null, view = 'work', clip = null, exporting = null, asked = false, dirty = true, ready = null, wasRec = false;
+  const q = s => root.querySelector(s), P = h.project, dryLoud = new Map(), dry = new Map();
   document.documentElement.classList.add('m-on');
   root.hidden = false;
 
   // ===== 狀態 =====
   const filled = () => P().tracks.some(t => t.clips.length);
   const mixed = () => P().tracks.filter(t => t.clips.length && activeSlots(t).length);
+  const shown = () => P().tracks.find(t => t.id === ui.sel) ?? target(); // 時間軸上選到的，可能是伴奏
   const target = () => { const v = h.vocals(); return v.find(t => t.id === ui.sel) ?? v[0]; }; // 選到的人聲軌
   const total = () => Math.max(engine.exportFrames(P()), ui.rec ? Math.ceil((Math.max(ui.rec.from, ui.pos) + 5 * RATE) / (20 * RATE)) * 20 * RATE : 0, RATE);
   const name = t => h.trackName(t);
@@ -40,7 +42,7 @@ export function createMobile(h) {
   function mixTracks(p) {
     return p.tracks.flatMap(t => {
       const {id, vol, pan, mute, solo} = t, raw = before && dry.has(id);
-      return [{id, vol, pan, mute: mute || raw, solo, gates: engine.gates(t, p)}, ...(dry.has(id) ? [{id: `${id}#dry`, vol, pan, mute: mute || !raw, solo}] : [])];
+      return [{id, vol, pan, mute: mute || raw, solo, gates: engine.gates(t, p)}, ...(dry.has(id) ? [{id: `${id}#dry`, vol: vol + 20 * Math.log10(h.matchGain(id, dryLoud.get(id))), pan, mute: mute || !raw, solo}] : [])];
     });
   }
   function syncDry() {
@@ -53,6 +55,7 @@ export function createMobile(h) {
       if (dry.get(id) === key) continue;
       const {channels, frames} = JSON.parse(key), clips = heard(t, p).clips, src = Object.fromEntries(clips.map(c => [c.source, engine.sources.get(c.source)]));
       const data = assemble(clips, src, p.sources, frames, channels, RATE);
+      dryLoud.set(id, h.loudness(data)); // 對照時和處理後一樣大聲
       platform.audio.toMixer({type: 'audio', id: `${id}#dry`, data}, [...new Set(data.map(x => x.buffer))]);
       dry.set(id, key);
     }
@@ -83,7 +86,7 @@ export function createMobile(h) {
     const now = track(P(), to)?.clips.at(-1);
     if (!now || now.id === old) return; // 檔案打不開：原本的聲音留著
     ui.pos = 0;
-    if (to !== 'backing') h.doc().quiet(p => { const t = track(p, to); t.clips = [t.clips.at(-1)]; delete t.takes; t.nudge = 0; t.recorded = false; }); // 換檔案＝整軌換掉
+    if (to !== 'backing') h.doc().quiet(p => { const t = track(p, to); t.clips = [t.clips.at(-1)]; delete t.takes; t.nudge = 0; t.recorded = false; h.fitInput(p, to); }); // 換檔案＝整軌換掉
     if (Object.values(P().sources).reduce((n, s) => n + s.frames * s.channels * 4, 0) > HEAVY) toast(M.long, 9000); // 太大時先提醒，不擋
     paintNow();
   }
@@ -192,8 +195,11 @@ export function createMobile(h) {
   // ===== 畫面 =====
   root.innerHTML = `<header class="m-top"><img src="${h.logo}" alt="沐玖 mujiu" width="68" height="28"><input class="m-name" id="mName" spellcheck="false" maxlength="60">
       <button type="button" class="m-ico" id="mSave" data-act="data" aria-haspopup="dialog">${icon('saved')}</button>
+      <button type="button" class="m-ico" id="mOut" data-act="export-menu" aria-haspopup="dialog">${icon('export')}</button>
       <button type="button" class="m-ico" id="mSet" data-act="settings" aria-haspopup="dialog">${icon('gear')}</button></header>
-    <div class="m-warn" role="alert" hidden></div><main class="m-main"></main><footer class="m-dock"></footer><div class="m-toast" role="status" aria-live="polite" hidden></div><dialog class="m-dlg"></dialog>`;
+    <div class="m-warn" role="alert" hidden></div><main class="m-main"></main><section class="m-fx" hidden><div class="m-fx-top"></div></section><footer class="m-dock"></footer><div class="m-toast" role="status" aria-live="polite" hidden></div><dialog class="m-dlg"></dialog>`;
+
+  q('.m-fx').append(document.getElementById('toolRack'), Object.assign(document.createElement('div'), {className: 'm-fx-foot'})); // 和桌機同一個面板，只有排法不同
 
   function start(S) {
     const way = (act, ic, text, cls = '') => `<button type="button" class="m-btn big ${cls}" data-act="${act}"${able ? '' : ' disabled'}>${icon(ic)}<span>${esc(text)}</span></button>`;
@@ -201,47 +207,69 @@ export function createMobile(h) {
       ${able && platform.audio.micMissing() ? `<p class="m-note" id="mMicBar">${esc(M.micApp)}</p>` : ''}
       <p class="m-soft m-fine">${esc(M.local)} <button type="button" class="link-btn" data-act="privacy">${esc(S.privacyBtn)}</button></p>`;
   }
-  function card(t, S) {
-    const isV = t.kind === 'vocal', has = t.clips.length || ui.rec?.track === t.id, on = isV && t.id === target()?.id, n = esc(name(t)), open = more === t.id;
-    const btn = (act, text) => `<button type="button" class="m-btn" data-act="${act}">${esc(text)}</button>`;
+  const btn = (act, text, ic = '', extra = '') => `<button type="button" class="m-btn" data-act="${act}"${extra}>${ic ? icon(ic) : ''}<span>${esc(text)}</span></button>`;
+  const ms = (t, S) => `<button type="button" class="m-ico toggle" data-act="mute" aria-pressed="${t.mute}" aria-label="${esc(S.muteTip)}">${icon('mute')}</button><button type="button" class="m-ico toggle" data-act="solo" aria-pressed="${t.solo}" aria-label="${esc(S.soloTip)}">${icon('solo')}</button>`;
+  const volume = (t, S) => `<input type="range" class="ss-range" data-act="vol" min="-36" max="6" step="0.5" value="${t.vol}" aria-label="${esc(fill(S.vol, name(t)))}"><output>${db(t.vol)}</output>`;
+  // 時間軸上的一軌：左邊名字固定，右邊跟著捲。
+  function row(t, S) {
+    const isV = t.kind === 'vocal', has = t.clips.length || ui.rec?.track === t.id, on = t.id === shown().id, all = total();
     return `<section class="m-track${on ? ' on' : ''}${t.mute ? ' off' : ''}" data-track="${t.id}" style="--t-color:${t.color}">
-      <div class="m-tr-top"><button type="button" class="m-tr-name" data-act="pick"${isV ? ` aria-pressed="${on}"` : ' disabled'}><span class="m-tag">${icon(isV ? 'mic' : 'note')}</span><b>${n}</b><small></small></button>
-        <button type="button" class="m-ico" data-act="more" aria-expanded="${open}" aria-label="${esc(`${M.more}：${name(t)}`)}">${icon('more')}</button></div>
-      ${has ? `<div class="m-wave" data-act="seek"><canvas aria-hidden="true"></canvas><i class="m-live" hidden></i><i class="m-ph"></i></div>
-      <div class="m-tr-bot"><button type="button" class="m-ico toggle" data-act="mute" aria-pressed="${t.mute}" aria-label="${esc(S.muteTip)}">${icon('mute')}</button>
-        <button type="button" class="m-ico toggle" data-act="solo" aria-pressed="${t.solo}" aria-label="${esc(S.soloTip)}">${icon('solo')}</button>
-        <input type="range" class="ss-range" data-act="vol" min="-36" max="6" step="0.5" value="${t.vol}" aria-label="${esc(fill(S.vol, name(t)))}"><output>${db(t.vol)}</output></div>`
-      : `<div class="m-pair">${isV ? `<button type="button" class="m-btn" data-act="rec-here">${icon('rec')}<span>${esc(S.rec)}</span></button>` : ''}<button type="button" class="m-btn" data-act="load">${icon(isV ? 'micAdd' : 'noteAdd')}<span>${esc(isV ? M.vocal : M.backing)}</span></button></div>`}
-      ${open ? `<div class="m-tr-more"><label class="m-pan"><span>${esc(M.pan)}</span><input type="range" class="ss-range" data-act="pan" min="-50" max="50" step="1" value="${Math.round(t.pan * 50)}" aria-label="${esc(fill(S.pan, name(t)))}"></label>
-        ${isV && t.clips.length ? `<div class="m-nudge"><span>${esc(M.timing)}</span>${btn('early', M.earlier)}<output>${(t.nudge ?? 0) > 0 ? '+' : ''}${Number(t.nudge ?? 0)} ms</output>${btn('late', M.later)}</div>` : ''}
-        <div class="m-pair">${has ? btn('load', M.replace) + btn('wipe', M.clear) : ''}${isV && h.vocals().length > 1 ? btn('remove', S.removeTrack) : ''}</div></div>` : ''}</section>`;
+      <button type="button" class="m-tr-name" data-act="pick" aria-pressed="${on}"><span class="m-tag">${icon(isV ? 'mic' : 'note')}</span><b>${esc(name(t))}</b><small></small></button>
+      ${has ? `<div class="m-lane"><div class="m-wave" data-act="seek"><canvas aria-hidden="true"></canvas>${t.clips.map(c => `<i class="m-clip${c.id === clip ? ' on' : ''}${c.mute ? ' off' : ''}" style="left:${c.at / all * 100}%;width:${c.length / all * 100}%"></i>`).join('')}<i class="m-live" hidden></i></div></div>`
+      : `<div class="m-empty">${isV ? btn('rec-here', S.rec, 'rec') : ''}${btn('load', isV ? M.vocal : M.backing, isV ? 'micAdd' : 'noteAdd')}</div>`}</section>`;
   }
-  function mixPanel() {
-    const vs = h.vocals().filter(t => t.clips.length), t = target(), sc = h.L.scenes;
-    if (!vs.length) return `<section class="m-mix"><h2>${esc(M.mix)}</h2><p class="m-soft">${esc(M.mixNone)}</p></section>`;
-    return `<section class="m-mix"><h2>${esc(M.mix)}</h2>
-      ${vs.length > 1 ? `<div class="m-who" role="group" aria-label="${esc(M.mixWho)}">${vs.map(v => `<button type="button" data-act="who" data-id="${v.id}" aria-pressed="${v.id === t.id}">${esc(name(v))}</button>`).join('')}</div>` : ''}
-      <div class="m-chips" role="group" aria-label="${esc(M.mix)}">${Object.keys(sc).map(id => `<button type="button" data-act="preset" data-id="${id}" aria-pressed="${t.preset === id}"${t.clips.length ? '' : ' disabled'}>${esc(sc[id][0])}</button>`).join('')}</div>
+  // 選到的片段。
+  function clipPanel(c) {
+    return `<section class="m-panel" aria-label="${esc(c.name || M.clipGain)}"><div class="m-line"><span>${esc(M.clipGain)}</span><input type="range" class="ss-range" data-act="clip-gain" min="${GAIN_MIN}" max="${GAIN_MAX}" step="0.5" value="${c.gain ?? 0}" aria-label="${esc(M.clipGain)}"><output>${db(c.gain ?? 0)}</output></div>
+      <div class="m-pair">${btn('clip-split', M.split, 'cut')}${btn('clip-mute', M.clipMute, 'mute', ` aria-pressed="${!!c.mute}"`)}</div><div class="m-pair">${btn('clip-del', M.clipDel, 'trash')}${btn('clip-done', M.clipDone, 'check')}</div></section>`;
+  }
+  function trackPanel(t, S) {
+    const isV = t.kind === 'vocal', has = t.clips.length;
+    return `<section class="m-panel" data-track="${t.id}"><div class="m-line">${ms(t, S)}${volume(t, S)}</div>
+      <label class="m-line"><span>${esc(M.pan)}</span><input type="range" class="ss-range" data-act="pan" min="-50" max="50" step="1" value="${Math.round(t.pan * 50)}" aria-label="${esc(fill(S.pan, name(t)))}"></label>
+      ${isV && has ? `<div class="m-line m-nudge"><span>${esc(M.timing)}</span>${btn('early', M.earlier)}<output>${(t.nudge ?? 0) > 0 ? '+' : ''}${Number(t.nudge ?? 0)} ms</output>${btn('late', M.later)}</div>` : ''}
+      <div class="m-pair">${has ? btn('load', M.replace) + btn('wipe', M.clear) : ''}${isV && h.vocals().length > 1 ? btn('remove', S.removeTrack) : ''}</div></section>`;
+  }
+  const abSwitch = () => mixed().length ? `<div class="m-ab" role="group" aria-label="${esc(M.ab)}"><button type="button" data-act="before" aria-pressed="${before}">${esc(M.before)}</button><button type="button" data-act="after" aria-pressed="${!before}">${esc(M.after)}</button></div>` : '';
+  // 一鍵調聲留在主畫面，下面是用到的效果器。
+  function soundPanel(t, S) {
+    const sc = h.L.scenes;
+    if (!t.clips.length) return `<section class="m-mix"><h2>${esc(M.mix)}</h2><p class="m-soft">${esc(M.mixNone)}</p></section>`;
+    return `<section class="m-mix"><h2>${esc(M.mix)}<small>${esc(name(t))}</small></h2>
+      <div class="m-chips" role="group" aria-label="${esc(M.mix)}">${Object.keys(sc).map(id => `<button type="button" data-act="preset" data-id="${id}" aria-pressed="${t.preset === id}">${esc(sc[id][0])}</button>`).join('')}</div>
       ${sc[t.preset] ? `<p class="m-soft">${esc(sc[t.preset][1])}</p>` : ''}
-      ${t.chain.length ? `<div class="m-chain" role="group" aria-label="${esc(M.chain)}">${t.chain.map(s => `<button type="button" data-act="tool" data-id="${s.id}" aria-pressed="${s.on && !t.bypassAll}"><img src="${art[s.id]}" alt=""><span>${esc(h.L.tools[s.id].fn)}</span></button>`).join('')}</div>` : ''}</section>`;
+      ${t.chain.length ? `<div class="m-chain" role="group" aria-label="${esc(M.chain)}">${t.chain.map(s => `<button type="button" data-act="fx" data-id="${s.id}" class="${s.on && !t.bypassAll ? '' : 'off'}"><img src="${art[s.id]}" alt=""><span>${esc(h.L.tools[s.id].fn)}</span></button>`).join('')}</div>` : ''}${abSwitch()}</section>`;
   }
   function work(S) {
-    const p = P(), full = h.vocals().length >= MAX_VOCALS, busy = ui.rec || ui.arming;
-    // 手機不能設片段靜音與獨奏，但要看得到、能恢復
+    const p = P(), full = h.vocals().length >= MAX_VOCALS, busy = ui.rec || ui.arming, t = shown(), c = clip && !busy ? findClip(p, clip)?.clip : null;
     const odd = p.tracks.some(t => t.clips.some(c => c.mute || c.solo));
-    return `${odd ? `<p class="m-note m-odd"><span>${esc(M.clipsOff)}</span><button type="button" class="m-btn" data-act="clips-on">${esc(M.clipsOn)}</button></p>` : ''}${p.tracks.map(t => card(t, S)).join('')}
-      <div class="m-pair"><button type="button" class="m-btn" data-act="add"${full || busy ? ' disabled' : ''}>${icon('micAdd')}<span>${esc(full ? S.addVocalFull : S.addVocal)}</span></button>
-        <button type="button" class="m-btn slim" data-act="undo" aria-label="${esc(S.undo)}"${h.doc().canUndo && !busy ? '' : ' disabled'}>${icon('undo')}</button></div>
-      ${mixPanel()}
-      <button type="button" class="m-btn primary big" data-act="export"${filled() && !busy && !exporting ? '' : ' disabled'}>${icon('export')}<span>${esc(S.export)}</span></button>
-      <button type="button" class="m-btn" data-act="stems"${filled() && !busy && !exporting ? '' : ' disabled'}>${esc(M.stems)}</button>`;
+    return `${odd ? `<p class="m-note m-odd"><span>${esc(M.clipsOff)}</span><button type="button" class="m-btn" data-act="clips-on">${esc(M.clipsOn)}</button></p>` : ''}
+      <div class="m-tl"><div class="m-scroll" tabindex="0" role="region" aria-label="${esc(M.timeline)}">${p.tracks.map(t => row(t, S)).join('')}</div><i class="m-ph" aria-hidden="true"></i></div>
+      <button type="button" class="m-btn m-add" data-act="add"${full || busy ? ' disabled' : ''}>${icon('micAdd')}<span>${esc(full ? S.addVocalFull : S.addVocal)}</span></button>
+      ${c ? clipPanel(c) : `<div class="m-pair m-tools">${btn('more', M.trackSet, 'more', ` aria-expanded="${more === t.id}"`)}${t.kind === 'vocal' ? btn('fx', M.fx, 'fx') : ''}</div>${more === t.id ? trackPanel(t, S) : ''}`}
+      ${soundPanel(target(), S)}`;
+  }
+  // 混音：所有軌的推桿放在一起。
+  function mixer(S) {
+    return `<h1>${esc(M.mixer)}</h1>${P().tracks.map(t => `<section class="m-ch" data-track="${t.id}" style="--t-color:${t.color}"><div class="m-ch-name"><span class="m-tag">${icon(t.kind === 'vocal' ? 'mic' : 'note')}</span><b>${esc(name(t))}</b></div><div class="m-line">${ms(t, S)}${volume(t, S)}</div></section>`).join('')}`;
+  }
+  function fxTop(S) {
+    const t = target(), at = t.chain.findIndex(s => s.id === (t.chain.some(s => s.id === t.open) ? t.open : t.chain[0]?.id));
+    return `<button type="button" class="m-ico" data-act="fx-close" aria-label="${esc(M.done)}">${icon('close')}</button><h1>${esc(fill(M.fxOf, name(t)))}</h1>
+      <button type="button" class="m-ico" data-act="fx-go" data-id="-1" aria-label="${esc(M.fxPrev)}"${at > 0 ? '' : ' disabled'}>${icon('back')}</button><button type="button" class="m-ico" data-act="fx-go" data-id="1" aria-label="${esc(M.fxNext)}"${at >= 0 && at < t.chain.length - 1 ? '' : ' disabled'}>${icon('next')}</button>
+      ${mixed().length ? `<button type="button" class="m-btn" data-act="ab" aria-pressed="${before}">${esc(M.before)}</button>` : ''}`;
+  }
+  // 換順序會改變聲音，所以寫字、放在面板最下面。
+  function fxFoot() {
+    const t = target(), at = t.chain.findIndex(s => s.id === (t.open ?? t.chain[0]?.id));
+    return t.chain.length > 1 ? `<div class="m-pair">${btn('fx-move', M.fxEarlier, 'back', ` data-id="-1"${at > 0 ? '' : ' disabled'}`)}${btn('fx-move', M.fxLater, 'next', ` data-id="1"${at < t.chain.length - 1 ? '' : ' disabled'}`)}</div>` : '';
   }
   function dock(S) {
     if (ui.rec) return `<div class="m-recbar"><b class="m-count" role="timer"></b><span class="m-level" aria-hidden="true"><i></i></span><button type="button" class="m-btn red big" data-act="rec">${icon('stop')}<span>${esc(M.recStop)}</span></button></div>`;
-    return `${mixed().length ? `<div class="m-ab" role="group" aria-label="${esc(M.ab)}"><button type="button" data-act="before" aria-pressed="${before}">${esc(M.before)}</button><button type="button" data-act="after" aria-pressed="${!before}">${esc(M.after)}</button></div>` : ''}
-      <div class="m-trans"><button type="button" class="m-play" data-act="play" aria-label="${esc(ui.playing ? S.pause : S.play)}">${icon(ui.playing ? 'pause' : 'play')}</button>
-        <b class="m-cur"></b><input type="range" class="ss-range" data-act="seekbar" min="0" max="1000" step="1" value="0" aria-label="${esc(M.seek)}"><span class="m-tot"></span>
-        <button type="button" class="m-recbtn" data-act="rec" aria-label="${esc(ui.arming ? S.recArming : S.rec)}"${ui.arming ? ' disabled' : ''}>${icon('rec')}</button></div>`;
+    const b = (act, ic, label, cls = 'm-ico', extra = '') => `<button type="button" class="${cls}" data-act="${act}" aria-label="${esc(label)}"${extra}>${icon(ic)}</button>`, off = v => v ? '' : ' disabled';
+    return `<div class="m-seek"><b class="m-cur"></b><input type="range" class="ss-range" data-act="seekbar" min="0" max="1000" step="1" value="0" aria-label="${esc(M.seek)}"><span class="m-tot"></span></div>
+      <div class="m-trans">${b('mixer', 'mixer', M.mixer, 'm-ico toggle', ` aria-pressed="${view === 'mix'}"`)}${b('undo', 'undo', S.undo, 'm-ico', off(h.doc().canUndo && !ui.arming))}${b('rewind', 'rewind', M.rewind)}
+        ${b('rec', 'rec', ui.arming ? S.recArming : S.rec, 'm-recbtn', off(!ui.arming))}${b('play', ui.playing ? 'pause' : 'play', ui.playing ? S.pause : S.play, 'm-play')}${b('redo', 'redo', M.redo, 'm-ico', off(h.doc().canRedo && !ui.arming))}${b('metro', 'metro', M.metro, 'm-ico toggle', ` aria-pressed="${!!P().metronome}"`)}</div>`;
   }
   const paint = () => { dirty = true; }; // 一格畫面最多重畫一次
   let hold = false; // 正在拉推桿時不重畫
@@ -252,7 +280,7 @@ export function createMobile(h) {
   let seen = '';
   function swap(sel, html) {
     if (cache.get(sel) === html) return false;
-    const el = q(sel), keep = [...el.querySelectorAll('.m-chips,.m-chain,.m-who')].map(x => [x.className, x.scrollLeft]), act = document.activeElement?.closest?.('[data-act]'), id = act && el.contains(act) ? [act.dataset.act, act.dataset.id, act.closest('[data-track]')?.dataset.track] : null;
+    const el = q(sel), keep = [...el.querySelectorAll('.m-chips,.m-chain')].map(x => [x.className, x.scrollLeft]), act = document.activeElement?.closest?.('[data-act]'), id = act && el.contains(act) ? [act.dataset.act, act.dataset.id, act.closest('[data-track]')?.dataset.track] : null;
     cache.set(sel, html); el.innerHTML = html;
     for (const [c, x] of keep) { const n = el.getElementsByClassName(c)[0]; if (n) n.scrollLeft = x; }
     if (id) [...el.querySelectorAll(`[data-act="${id[0]}"]`)].find(x => x.dataset.id === id[1] && x.closest('[data-track]')?.dataset.track === id[2])?.focus({preventScroll: true});
@@ -261,14 +289,19 @@ export function createMobile(h) {
   }
   const range = i => { i.style.setProperty('--attr-min', i.min); i.style.setProperty('--attr-max', i.max); i.style.setProperty('--control-value', i.value); };
   function paintNow() {
-    if (hold || press.size) { dirty = true; return; } // 放開後下一格會補畫
+    if (hold || press.size || sliding) { dirty = true; return; } // 放開後下一格會補畫
     dirty = false;
     const S = h.S, home = !filled() && !ui.rec && h.vocals().length === 1 && !h.vocals().some(t => t.chain.length);
     syncDry(); h.sendParams();
-    root.classList.toggle('home', home); root.classList.toggle('rec', !!ui.rec);
+    if (clip && !findClip(P(), clip)) clip = null;
+    if (home || ui.rec) view = 'work';
+    root.classList.toggle('home', home); root.classList.toggle('rec', !!ui.rec); root.classList.toggle('fxing', view === 'fx');
+    q('.m-main').hidden = view === 'fx'; q('.m-fx').hidden = view !== 'fx'; q('#mOut').hidden = home;
+    q('#mOut').disabled = !filled() || !!ui.rec || ui.arming || !!exporting; q('#mOut').setAttribute('aria-label', S.export);
+    swap('.m-fx-top', view === 'fx' ? fxTop(S) : ''); swap('.m-fx-foot', view === 'fx' ? fxFoot() : ''); if (view === 'fx') h.rackStatus();
     // 這些不在畫面文字裡，要另外比對
     const look = JSON.stringify(P().tracks.map(t => t.clips.map(c => [c.source, c.at, c.offset, c.length, c.gain, c.mute, c.solo]))), fresh = look !== seen; seen = look;
-    if (swap('.m-main', home ? start(S) : work(S)) || fresh) waves();
+    if (swap('.m-main', home ? start(S) : view === 'mix' ? mixer(S) : work(S)) || fresh || behind && view !== 'fx') waves();
     swap('.m-dock', home ? '' : dock(S));
     // 處理進度一直在變：只改文字，不換掉按鈕。
     for (const el of root.querySelectorAll('.m-track')) { const t = track(P(), el.dataset.track), st = ui.busy[el.dataset.track]; el.querySelector('small').textContent = st?.busy && t?.clips.length ? h.busyText(st) : ''; }
@@ -289,9 +322,15 @@ export function createMobile(h) {
     for (let x = 0; x < w; x += 3) { const v = Math.max(.02, Math.min(1, value(x / w, 3 / w))) * hh * .92; g.fillRect(x, (hh - v) / 2, 2, v); }
   }
   const loud = (pk, a, b) => { let m = 0; for (let k = Math.max(0, Math.floor(a / PEAK_HOP)); k * PEAK_HOP < b && k < pk.hi.length; ++k) m = Math.max(m, pk.hi[k], -pk.lo[k]); return m; };
+  // 一秒畫幾個點：短歌看得清楚，長歌的畫布不會太大。
   let drawn = 0;
+  const pps = () => Math.min(24, 7000 / (drawn / RATE));
+  let behind = false; // 效果器畫面蓋著時量不到寬度，回來再畫
   function waves() {
-    const all = drawn = total();
+    behind = view === 'fx';
+    if (behind) return;
+    const all = drawn = total(), sc = q('.m-scroll');
+    if (sc) { sc.style.setProperty('--half', `${(sc.clientWidth - HEAD) / 2}px`); sc.style.setProperty('--len', `${all / RATE * pps()}px`); }
     for (const el of root.querySelectorAll('.m-wave')) {
       const t = track(P(), el.closest('[data-track]').dataset.track);
       const on = t ? coverage(heard(t, P()).clips) : []; // 只畫聽得到的部分
@@ -312,11 +351,23 @@ export function createMobile(h) {
       const c = q('.m-cur'); if (c && !hold) { c.textContent = clock(ui.pos / RATE); q('.m-tot').textContent = clock(all / RATE); }
       const s = q('[data-act="seekbar"]'); if (s && !hold) { s.value = Math.round(at * 1000); range(s); }
     }
-    for (const el of root.querySelectorAll('.m-ph')) el.style.left = `${at * 100}%`;
+    const sc = q('.m-scroll'); if (sc && !sliding) sc.scrollLeft = put = Math.max(0, ui.pos) / RATE * pps();
   }
+  // 時間軸是一般的橫向捲動：手指滑到哪，放開後播放位置就到哪；播放時由程式捲。
+  let sliding = false, put = 0, settle = 0;
+  root.addEventListener('scroll', e => {
+    const sc = e.target;
+    if (!sc.classList?.contains('m-scroll') || !sliding && Math.abs(sc.scrollLeft - put) < 1.5) return;
+    if (ui.rec) return;
+    sliding = true; clearTimeout(settle);
+    const at = sc.scrollLeft / pps(), c = q('.m-cur'); if (c) c.textContent = clock(at);
+    const done = () => { if (press.size) { settle = setTimeout(done, 120); return; } sliding = false; h.seek(at * RATE); dirty = true; };
+    settle = setTimeout(done, 160);
+  }, true);
   function frame() {
     if (!!ui.rec !== wasRec) { wasRec = !!ui.rec; dirty = true; }
     if (dirty) paintNow(); else if (ui.playing) tick();
+    if (view === 'fx') h.rackTick();
     requestAnimationFrame(frame);
   }
 
@@ -328,16 +379,24 @@ export function createMobile(h) {
     play: () => ui.playing ? h.stop() : play(), before: () => setBefore(true), after: () => setBefore(false),
     undo: () => { toast(''); if (h.locked() || !h.doc().undo()) return; if (ui.playing) h.stop(); h.afterHistory(); },
     add: () => { let id; edit('track', p => { const t = E.addVocal(p); if (!t) return false; id = t.id; }); if (id) ui.sel = id; paintNow(); q(`[data-track="${id}"]`)?.scrollIntoView({block: 'center'}); },
-    pick: (b, id) => { ui.sel = id; paintNow(); }, who: b => { ui.sel = b.dataset.id; paintNow(); },
-    more: (b, id) => { more = more === id ? null : id; paintNow(); },
+    redo: () => { toast(''); if (h.locked() || !h.doc().redo()) return; if (ui.playing) h.stop(); h.afterHistory(); },
+    rewind: () => { h.seek(0); paintNow(); }, metro: () => { h.setMetro(); paintNow(); }, mixer: () => { view = view === 'mix' ? 'work' : 'mix'; h.liveFx(); paintNow(); }, ab: () => setBefore(!before),
+    'export-menu': () => sheet(`<h2>${esc(M.exportAs)}</h2><button type="button" class="m-btn primary big" data-act="export">${icon('export')}<span>${esc(M.exportMix)}</span></button><button type="button" class="m-btn big" data-act="stems"><span>${esc(M.stems)}</span></button>`),
+    pick: (b, id) => { clip = null; ui.sel = id; paintNow(); },
+    more: () => { const id = shown().id; more = more === id ? null : id; paintNow(); },
+    fx: b => { ui.sel = target().id; if (b.dataset.id) h.doc().quiet(p => { track(p, ui.sel).open = b.dataset.id; }); view = 'fx'; press.clear(); paintNow(); h.paintRack(); h.sync(); scrollTo(0, 0); },
+    'fx-close': () => { view = 'work'; h.endListen(); h.liveFx(); paintNow(); },
+    'fx-go': b => { const t = target(), at = t.chain.findIndex(s => s.id === (t.open ?? t.chain[0]?.id)), to = t.chain[at + Number(b.dataset.id)]; if (!to) return; h.doc().quiet(p => { track(p, t.id).open = to.id; }); h.paintRack(); paintNow(); },
+    'fx-move': b => { const t = target(), at = t.chain.findIndex(s => s.id === (t.open ?? t.chain[0]?.id)); h.change('tool', p => E.moveTool(p, t.id, at, at + Number(b.dataset.id))); h.paintRack(); },
+    'clip-split': () => { if (!h.locked() && !h.split(clip)) toast(M.splitOff); paintNow(); }, 'clip-done': () => { clip = null; paintNow(); },
+    'clip-mute': () => { const id = clip; edit('clipMute', p => { E.toggleClipMute(p, id); }); }, 'clip-del': () => { const id = clip; clip = null; if (edit('delete', p => E.deleteClip(p, id))) toast(M.removed, 7000, true); },
     mute: (b, id) => { h.change('mute', p => { track(p, id).mute = !track(p, id).mute; }); paintNow(); },
     solo: (b, id) => { h.change('solo', p => { track(p, id).solo = !track(p, id).solo; }); paintNow(); },
     'rec-here': (b, id) => { ui.sel = id; askRecord(); }, load: (b, id) => { if (!h.locked()) bring(id); },
     wipe: (b, id) => { if (edit('clear', p => { const t = track(p, id); t.clips = []; delete t.takes; t.nudge = 0; t.recorded = false; })) { more = null; paintNow(); toast(M.removed, 7000, true); } },
     remove: (b, id) => { if (edit('track', p => E.removeTrack(p, id))) { more = null; ui.sel = h.vocals()[0].id; paintNow(); toast(M.removed, 7000, true); } },
     early: (b, id) => nudge(id, -NUDGE_MS), late: (b, id) => nudge(id, NUDGE_MS),
-    preset: b => { const id = target().id; before = false; h.change('preset', p => E.applyPreset(p, id, b.dataset.id)); h.sync(); paintNow(); },
-    tool: b => { const id = target().id; h.change('tool', p => { track(p, id).bypassAll = false; E.toggleTool(p, id, b.dataset.id); }); paintNow(); },
+    preset: b => { const id = target().id; before = false; h.applyPreset(id, b.dataset.id); h.sync(); paintNow(); },
     'fx-retry': () => h.sync(),
     'rec-go': () => { ui.processing = q('#mOpen').checked; q('dialog').close(); record(); },
     'sheet-close': () => q('dialog').close(), 'sheet-vocal': () => { q('dialog').close(); bring(target().id); }, copy: copyLink,
@@ -355,7 +414,9 @@ export function createMobile(h) {
     if (e.target === q('dialog')) return e.target.close();
     if (!b || b.disabled || b.tagName === 'INPUT') return;
     const id = b.closest('[data-track]')?.dataset.track, act = b.dataset.act;
-    if (act === 'seek') { if (ui.rec) return; const r = b.getBoundingClientRect(); h.seek((e.clientX - r.left) / r.width * total()); return paintNow(); }
+    if (act === 'seek') { if (ui.rec) return; // 點片段是選它，點空白處是移動播放線。
+      const r = b.getBoundingClientRect(), at = (e.clientX - r.left) / r.width * total(), c = heard(track(P(), id), P()).clips.concat(track(P(), id).clips).find(c => at >= c.at && at < c.at + c.length);
+      ui.sel = id; clip = c ? c.id : null; if (!c) h.seek(at); return paintNow(); }
     acts[act]?.(b, id);
   });
   root.addEventListener('input', e => {
@@ -363,6 +424,7 @@ export function createMobile(h) {
     if (i.type !== 'range') return;
     hold = true; range(i);
     if (act === 'vol') { h.change('vol', p => { track(p, id).vol = Number(i.value); }, `vol:${id}`); i.parentElement.querySelector('output').textContent = db(Number(i.value)); h.sendParams(); }
+    else if (act === 'clip-gain') { h.change('clipGain', p => { E.setClip(p, clip, 'gain', Number(i.value)); }, `clipGain:${clip}`); i.parentElement.querySelector('output').textContent = db(Number(i.value)); }
     else if (act === 'pan') { h.change('pan', p => { track(p, id).pan = Number(i.value) / 50; }, `pan:${id}`); h.sendParams(); }
     else if (act === 'seekbar') q('.m-cur').textContent = clock(i.value / 1000 * total() / RATE);
   });
@@ -389,13 +451,13 @@ export function createMobile(h) {
   addEventListener('resize', () => { if (innerWidth !== width) { width = innerWidth; waves(); } });
 
   return {
-    paint, tick, toast, mixTracks, micFail, micReady, recEnded, dry,
+    paint, tick, toast, fxOpen: () => view === 'fx', mixTracks, micFail, micReady, recEnded, dry,
     get M() { return M; }, get before() { return before; },
     speak() {
       M = MOBILE[h.lang];
       q('#mSet').setAttribute('aria-label', h.S.settings); q('#mName').setAttribute('aria-label', h.S.songName);
       if (!exporting && q('dialog').open) q('dialog').close();
-      toast(''); paintNow();
+      toast(''); paintNow(); if (view === 'fx') h.paintRack();
     },
     start() { requestAnimationFrame(frame); }
   };

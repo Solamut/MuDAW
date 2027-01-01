@@ -33,7 +33,9 @@
 操作設計 / Interaction design
   片段的音量旋鈕、靜音與獨奏，以及多次錄音的挑選，參考 REAPER 的操作方式，細節不完全相同，沒有使用 REAPER 的程式碼或圖像。
   The clip volume knob, mute, solo and take comping are inspired by REAPER; the details differ. No REAPER code or artwork is used.
-  REAPER is a trademark of Cockos Incorporated, which does not endorse this site.
+  效果器的參數與面板排法參考 REAPER 內建效果器，手機版的操作方式參考 BandLab，都沒有使用它們的程式碼、圖像或文字。
+  Effect parameters and panel layout are inspired by REAPER's stock effects, and the phone layout by BandLab. No code, artwork or text from either is used.
+  REAPER is a trademark of Cockos Incorporated and BandLab is a trademark of its owner. Neither endorses this site.
 
 編譯工具帶入的執行環境 / Runtime linked by the compiler
   Emscripten 7.0.5, MIT or University of Illinois/NCSA, https://github.com/emscripten-core/emscripten

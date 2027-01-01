@@ -3,7 +3,7 @@
 export const MOBILE = {
   'zh-TW': {
     head: '戴上耳機，唱給我聽', local: '聲音只留在這支手機。', backing: '放進伴奏', vocal: '匯入人聲', record: '直接錄音',
-    before: '原音', after: '調聲後', ab: '切換原音或調聲後', mix: '一鍵調聲', mixNone: '有人聲之後，點一下就能調好。', mixWho: '要調哪一軌', chain: '用到的工具，點一下開關',
+    before: '原音', after: '調聲後', ab: '切換原音或調聲後', mix: '一鍵調聲', mixNone: '有人聲之後，點一下就能調好。', chain: '用到的效果器，點一下打開調整', mixer: '混音', trackSet: '音軌設定', fx: '效果器', fxOf: '{a}的效果器', fxNone: '還沒有效果器。先選一鍵調聲，或自己加。', done: '返回', fxPrev: '上一個效果器', fxNext: '下一個效果器', fxEarlier: '順序往前', fxLater: '順序往後', split: '從播放線切開', splitOff: '播放線要在這個片段上才能切。', clipGain: '片段增益', clipMute: '靜音', clipDel: '刪除片段', clipDone: '完成', redo: '重做', metro: '節拍器', rewind: '回到開頭', timeline: '時間軸，左右捲動移動播放位置', exportAs: '匯出成', exportMix: '整首混音',
     more: '更多', pan: '左右', timing: '對拍', earlier: '早一點', later: '晚一點', replace: '換檔案', clear: '清空這軌', seek: '播放位置',
     removed: '刪掉了。', took: '錄好了，按播放聽聽看。', recTitle: '準備錄音', recHead: '戴耳機錄，伴奏才不會收進去。', recOpen: '沒戴耳機（打開降噪與回音消除）', recInto: '錄到「{a}」，從 {b} 開始。', recStop: '停止',
     micTitle: '這裡開不了麥克風', micApp: '這個 App 裡的瀏覽器不給用麥克風。複製網址，貼到 Safari 或 Chrome 打開就能錄。', micDenied: '到瀏覽器的網站設定允許麥克風，再按一次錄音。', micNone: '找不到麥克風。關掉正在用麥克風的 App，再試一次。',
@@ -12,7 +12,7 @@ export const MOBILE = {
   },
   en: {
     head: 'Headphones on, sing for me', local: 'Audio stays on this phone.', backing: 'Add backing', vocal: 'Import vocal', record: 'Record now',
-    before: 'Original', after: 'With effects', ab: 'Switch between original and effects', mix: 'One-tap sound', mixNone: 'Add a vocal, then tune it with one tap.', mixWho: 'Which vocal', chain: 'Tools in use. Tap to switch.',
+    before: 'Original', after: 'With effects', ab: 'Switch between original and effects', mix: 'One-tap sound', mixNone: 'Add a vocal, then tune it with one tap.', chain: 'Effects in use. Tap to adjust.', mixer: 'Mixer', trackSet: 'Track settings', fx: 'Effects', fxOf: 'Effects on {a}', fxNone: 'No effects yet. Pick a one-tap sound or add your own.', done: 'Back', fxPrev: 'Previous effect', fxNext: 'Next effect', fxEarlier: 'Move earlier', fxLater: 'Move later', split: 'Split at playhead', splitOff: 'Place the playhead on this clip to split it.', clipGain: 'Clip gain', clipMute: 'Mute', clipDel: 'Delete clip', clipDone: 'Done', redo: 'Redo', metro: 'Metronome', rewind: 'Back to start', timeline: 'Timeline. Scroll sideways to move the playhead.', exportAs: 'Export as', exportMix: 'Full mix',
     more: 'More', pan: 'Pan', timing: 'Timing', earlier: 'Earlier', later: 'Later', replace: 'Change file', clear: 'Clear track', seek: 'Playback position',
     removed: 'Deleted.', took: 'Got it. Press play to listen.', recTitle: 'Ready to record', recHead: 'Wear headphones so the backing stays out of your take.', recOpen: 'No headphones (use noise and echo reduction)', recInto: 'Recording to “{a}” from {b}.', recStop: 'Stop',
     micTitle: 'The mic is not available here', micApp: 'The browser inside this app cannot use the mic. Copy the link and open it in Safari or Chrome to record.', micDenied: 'Allow the microphone in your browser’s site settings, then press Record again.', micNone: 'No microphone found. Close other apps that use it and try again.',

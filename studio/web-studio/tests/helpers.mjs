@@ -15,11 +15,11 @@ export function nodeRenderer(log = []) {
   let serial = 0;
   const r = {
     log, running: 0, maxRunning: 0, per,
-    async render({track, key, rate, audio, slots, input, gain, ref, limit, keepAt, preview, onPreview, stale, progress}) {
+    async render({track, key, rate, audio, slots, input, gain, fixed, ref, limit, keepAt, preview, onPreview, stale, progress}) {
       if (!per.has(track)) per.set(track, new TrackRenderer(modules));
       r.running++; r.maxRunning = Math.max(r.maxRunning, r.running);
       try {
-        const out = await per.get(track).render({serial: ++serial, rate, audio, slots, input, gain, ref, limit, keepAt, preview, onPreview, stale, progress});
+        const out = await per.get(track).render({serial: ++serial, rate, audio, slots, input, gain, fixed, ref, limit, keepAt, preview, onPreview, stale, progress});
         log.push({track, key, outcome: 'done', start: out.start, kept: out.kept});
         return out;
       } catch (e) { log.push({track, key, outcome: e.cancelled ? 'cancelled' : 'error'}); throw e; }

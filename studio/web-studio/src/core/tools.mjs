@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // 沿用 web/app/tools.mjs 的九款，前面加上降噪 hush，情境換成錄音室自己的。
+// 舊的「壓縮強度、混合、遠近」換算成真正的門檻、比例、Wet／Dry，聲音不變（最大差 1e-7 左右；混合只有 0.1% 的那一邊當成關掉，差不到 -60 dBFS）。
 import {TOOLS as BASE, ORDER as REST, PRESETS as SCENES} from '../../../web/app/tools.mjs';
 
 const P = (id, min, max, def, step, unit, show = 'main') => ({id, min, max, def, step, unit, show, type: 'range'});
@@ -11,7 +12,25 @@ const NAMES = {click: 'De-click', room: 'De-reverb', magnet: 'Pitch', ride: 'Voc
 for (const [id, name] of Object.entries(NAMES)) TOOLS[id] = {...TOOLS[id], name};
 // 降噪放最前面，壓縮才不會把底噪推大。
 export const ORDER = ['hush', ...REST];
+// 音準可以逐音開關；核心一直都有，九款的表沒列。
+TOOLS.magnet.params = [...TOOLS.magnet.params, ...Array.from({length: 12}, (_, i) => ({...P('key' + i, 0, 1, 1, 1, '', 'more'), type: 'toggle'}))];
 export const defaults = id => Object.fromEntries(TOOLS[id].params.map(p => [p.id, p.def]));
+
+const dbOf = x => x <= .001 ? -60 : 20 * Math.log10(x);
+export function modern(id, v) {
+  if (id === 'glue' && !v.direct) {
+    const a = v.amount / 100, m = v.mix / 100;
+    return {...v, direct: 1, amount: 45, mix: 100, ratio: 1 + a * (v.ratio - 1), threshold: v.threshold + (.45 - a) * 18, wet: dbOf(m), dry: dbOf(1 - m)};
+  }
+  if (id === 'space' && !v.direct) { const k = v.distance * Math.PI / 200; return {...v, direct: 1, distance: 18, wet: dbOf(Math.sin(k)), dry: dbOf(Math.cos(k))}; }
+  return v;
+}
+// 新加的效果器從這裡開始：數字照實，不自動補償；等化第 1 段是關著的低切。
+const FRESH = {
+  glue: {direct: 1, makeup: 0, ratio: 3, threshold: -20, knee: 6}, space: {direct: 1, wet: -14, dry: 0},
+  eq: {type1: 3, freq1: 80, q1: .71, type2: 1, freq2: 150, q2: .71, type8: 2, freq8: 10000, q8: .71}
+};
+export const fresh = id => ({...defaults(id), ...FRESH[id]});
 
 const low = {on1: 1, type1: 3, freq1: 80, q1: .7};
 // 數值照 -20 LUFS 的人聲調，渲染前會先拉到這個音量。

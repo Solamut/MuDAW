@@ -10,6 +10,13 @@ export function gains(vol, pan, channels) {
   return [g * Math.min(1, 1 - pan), g * Math.min(1, 1 + pan)];
 }
 
+// 蓋掉的範圍，頭尾各 96 個樣本淡出淡入。
+function gateAt(gates, k) {
+  let w = 1;
+  for (const [s, e] of gates) if (k >= s && k < e) w *= Math.max(0, 1 - (k - s) / 96, 1 - (e - k) / 96);
+  return w;
+}
+
 export class Mixer {
   constructor(rate) {
     this.rate = rate;
@@ -34,6 +41,16 @@ export class Mixer {
     t.patch = patch && patch.data[0].length ? {...patch, fade: Math.min(240, patch.data[0].length >> 1)} : null;
     this.tracks.set(id, t);
     this.regain(id);
+  }
+  // raw：前後對照用的原音，已經對齊音量。只換監聽，不影響匯出。
+  rawGain(id, gain) { const r = this.tracks.get(id)?.raw; if (r) r.gain = gain; }
+  setRaw(id, raw) { const t = this.tracks.get(id); if (t) { t.raw = raw; t.rawMix ??= 0; } this.scratch ??= [new Float32Array(128), new Float32Array(128)]; }
+  // live：即時效果鏈（live.mjs），追上播放頭後取代成品。匯出不會有這個。
+  setLive(id, live, taps = null) {
+    for (const [k, t] of this.tracks) if (t.live && k !== id) t.live = null;
+    const t = this.tracks.get(id);
+    if (t) { t.live = live; t.taps = taps; }
+    this.scratch ??= [new Float32Array(128), new Float32Array(128)];
   }
   remove(id) { this.tracks.delete(id); this.params.delete(id); }
   regain(id) {
@@ -63,6 +80,8 @@ export class Mixer {
       let start = Math.max(0, -from), end = Math.min(n, len - from);
       if (P) { start = Math.max(0, Math.min(start, P.at - from)); end = Math.min(n, Math.max(end, P.at + P.data[0].length - from)); }
       let peak = 0;
+      const T = (t.live || t.raw || t.rawMix) && n <= 128 ? this.scratch : null; // 先收進暫存，再交給即時鏈
+      if (T) { T[0].fill(0); T[1].fill(0); }
       for (let i = start; i < end; ++i) {
         const k = from + i;
         let x = k < len ? a[k] : 0, y = k < len ? b[k] : 0;
@@ -73,11 +92,24 @@ export class Mixer {
             x += w * (P.data[0][q] - x); y += w * (P.data[P.data.length - 1][q] - y);
           }
         }
-        if (t.gates) for (const [s, e] of t.gates) if (k >= s && k < e) { const w = Math.max(0, 1 - (k - s) / 96, 1 - (e - k) / 96); x *= w; y *= w; }
+        if (T) { T[0][i] = x; T[1][i] = y; continue; }
+        if (t.gates) { const w = gateAt(t.gates, k); x *= w; y *= w; }
         const l = x * t.gL, r = y * t.gR;
         L[i] += l; R[i] += r;
         const m = l > r ? (l > -r ? l : -r) : (r > -l ? r : -l);
         if (m > peak) peak = m;
+      }
+      if (T) {
+        t.fresh = !!t.live?.process(T, from, n, t.taps);
+        if (t.raw || t.rawMix) {
+          const r = t.raw ?? t.rawLast, ra = r.data[0], rb = r.data[r.data.length - 1];
+          t.rawLast = r;
+          for (let i = 0; i < n; ++i) { t.rawMix = Math.max(0, Math.min(1, t.rawMix + (t.raw ? 1 : -1) / 480)); const k = from + i, on = k >= 0 && k < ra.length; T[0][i] += t.rawMix * ((on ? ra[k] * r.gain : 0) - T[0][i]); T[1][i] += t.rawMix * ((on ? rb[k] * r.gain : 0) - T[1][i]); }
+          if (!t.raw && !t.rawMix) t.rawLast = null;
+        }
+        // 即時鏈和原音都可能還是舊片段，所以靜音放在它們後面。
+        if (t.gates) for (let i = 0; i < n; ++i) { const w = gateAt(t.gates, from + i); T[0][i] *= w; T[1][i] *= w; }
+        for (let i = 0; i < n; ++i) { const l = T[0][i] * t.gL, r = T[1][i] * t.gR; L[i] += l; R[i] += r; peak = Math.max(peak, Math.abs(l), Math.abs(r)); }
       }
       t.peak = peak;
     }

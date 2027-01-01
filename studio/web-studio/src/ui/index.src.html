@@ -106,6 +106,10 @@
 
 <dialog id="pickerDlg" class="ss-dialog"><h2 class="dlg-title" data-t="pickerTitle"></h2><div class="picker-grid" id="pickerGrid"></div><div class="dlg-acts"><button type="button" class="t-btn" id="pickerClose" data-t="close"></button></div></dialog>
 
+<dialog id="inputDlg" class="ss-dialog"><h2 class="dlg-title" data-t="inputTitle"></h2><p class="dlg-meta" data-t="inputBody"></p>
+  <fieldset class="set-row"><legend class="sr-only" data-t="inputTitle"></legend><div class="seg"><label><input type="radio" name="inputKind" value="follow"><span data-t="inputPickAuto"></span></label><label><input type="radio" name="inputKind" value="manual"><span data-t="inputPickManual"></span></label></div> <input type="text" class="fx-num" id="inputDb" data-label="inputTitle" autocomplete="off"> dB <button type="button" class="t-btn" id="inputMeasure" data-t="inputMeasure"></button></fieldset>
+  <div class="dlg-acts"><button type="button" class="t-btn" id="inputCancel" data-t="cancel"></button><button type="button" class="t-btn primary" id="inputOk" data-t="apply"></button></div></dialog>
+
 <dialog id="exportDlg" class="ss-dialog">
   <h2 class="dlg-title" data-t="exportTitle"></h2>
   <fieldset class="set-row"><legend data-t="expKind"></legend><div class="seg"><label><input type="radio" name="expKind" value="mix" checked><span data-t="expMix"></span></label><label><input type="radio" name="expKind" value="stems"><span data-t="expStems"></span></label></div></fieldset>

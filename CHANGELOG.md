@@ -1,5 +1,23 @@
 # 更新紀錄 / Changelog
 
+## 雲間留聲閣 2027-01-01
+
+- 效果器面板重做，排法參考 REAPER 內建效果器：每個參數都能直接輸入數字，有輸入、壓縮量和輸出錶，等化會顯示頻譜。
+- 播放時轉參數馬上聽得到。降噪、去回音和修音比較重，仍然要等一下。
+- 壓縮改成直接設定門檻和比例，新增拐點、RMS、提前量、偵測濾波、自動釋放、Wet／Dry 和只聽。等化新增帶阻、帶通和單段獨聽；殘響新增高切、寬度和 Wet／Dry；齒音可以選中心頻率。
+- 每軌有看得到的「輸入增益」。新加的效果器，門檻和上限就是真的 dBFS。
+- A/B 兩組設定比較、音量對齊的原音對照，都不會影響匯出。尺規橫著拖可以設定循環區間。
+- 手機版重做，排法參考 BandLab：播放線固定在中間、底部一排走帶、混音畫面、全螢幕調效果器，也能切割和調整片段。
+- 舊專案打開後聲音不變。用到效果器的專案存檔後，舊版網頁打不開。
+
+- The effects panel is rebuilt in the style of REAPER's stock effects: type any value, watch input, gain reduction and output meters, and see a spectrum in the EQ.
+- Parameter changes are heard at once during playback. Noise reduction, de-room and pitch correction are heavier and still take a moment.
+- The compressor now uses threshold and ratio directly, with knee, RMS, pre-comp, detector filters, auto release, wet/dry and listen. EQ gains notch, band pass and band solo; reverb gains a high cut, width and wet/dry; the de-esser has a center frequency.
+- Each track shows its input gain. For newly added effects, thresholds and ceilings are true dBFS.
+- Compare two settings with A/B, or the original at matched loudness. Neither affects the export. Drag on the ruler to set a loop.
+- The phone layout is rebuilt in the style of BandLab: a centered playhead, a transport row, a mixer, a full-screen effect editor, and clip splitting and gain.
+- Existing projects sound the same. Once saved, projects that use effects no longer open in older versions of the site.
+
 ## 雲間留聲閣 2026-12-31
 
 沐玖的網頁錄音室，跟下面的 ScissorSound 版號無關。

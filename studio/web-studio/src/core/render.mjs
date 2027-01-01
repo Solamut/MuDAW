@@ -28,7 +28,7 @@ async function maybeBreathe(stale) {
 }
 const sameSlots = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
-function measureGain(audio, rate) {
+export function measureGain(audio, rate) {
   const m = new Loudness(rate, audio.length);
   for (let i = 0; i < audio[0].length; i += CHUNK) m.add(audio.map(x => x.subarray(i, i + CHUNK)));
   return m.value > -70 && m.peak >= 1e-4 ? inputGain(m.value) : 1;
@@ -60,7 +60,7 @@ export class TrackRenderer {
   get keeps() { return !!this.cp; }
   // job：{serial, rate, audio, slots, input（乾聲的身分）, keepAt（存哪一款之前，-1 不存）,
   //       gain（量過的響度校正）或 ref（用來量的乾聲，沒套片段增益）, limit（乾聲上限）,
-  //       preview（{t0, t1}）, onPreview(patch), progress(v)}
+  //       fixed（gain 是使用者定的輸入增益，出來不除回）, preview（{t0, t1}）, onPreview(patch), progress(v)}
   async render(job) {
     this.latest = job.serial;
     const prev = this.lock;
@@ -73,7 +73,7 @@ export class TrackRenderer {
       return await this.run(job, stale);
     } finally { release(); }
   }
-  async run({rate, audio, slots, input, gain: known, ref = null, limit = 8, keepAt = -1, preview = null, onPreview = () => {}, progress = () => {}}, stale) {
+  async run({rate, audio, slots, input, gain: known, ref = null, limit = 8, fixed = false, keepAt = -1, preview = null, onPreview = () => {}, progress = () => {}}, stale) {
     for (const x of audio) tidy(x, 1, limit);
     const frames = audio[0].length, channels = audio.length, began = performance.now();
     if (!slots.length || !frames) return {audio, latency: 0, gain: 1, meters: {}, tools: [], ms: 0, start: 0};
@@ -109,7 +109,7 @@ export class TrackRenderer {
           try { for (const t of fresh) for (let j = 0; j < slice[0].length; j += BLOCK) t.run(slice.map(y => y.subarray(j, Math.min(y.length, j + BLOCK)))); }
           finally { for (const t of fresh) t.close(); }
           if (stale()) throw new Cancelled();
-          const from = t0 + latency - s0, back = 1 / gain;
+          const from = t0 + latency - s0, back = fixed ? 1 : 1 / gain;
           const data = slice.map(y => { const z = y.slice(from, from + (t1 - t0)); for (let i = 0; i < z.length; ++i) z[i] *= back; return z; });
           onPreview({at: t0, data, start});
           await breathe();
@@ -151,9 +151,12 @@ export class TrackRenderer {
       if (stale()) throw new Cancelled();
       if (keep) this.cp = {input, channels, latency, gain, stage: keepAt, slots: slots.slice(0, keepAt), data: keep,
         meters: Object.fromEntries(tools.slice(0, keepAt).map(t => [t.id, meters[t.id]]))};
-      // 剪掉工具延遲，再除回進來時的增益。
-      const back = 1 / gain, out = work.map(y => { const z = y.subarray(latency); for (let i = 0; i < z.length; ++i) z[i] *= back; return z; });
-      return {audio: out, latency, gain, meters, start, kept: this.cp?.stage ?? -1,
+      // 剪掉工具延遲。自動增益要除回去；固定的輸入增益不除，錶頭和上限才是真的 dBFS。
+      const back = fixed ? 1 : 1 / gain, out = work.map(y => { const z = y.subarray(latency); for (let i = 0; i < z.length; ++i) z[i] *= back; return z; });
+      // 前後對照要對齊音量，才不會大聲的那邊永遠比較好聽。
+      const loud = new Loudness(rate, channels);
+      for (let i = 0; i < out[0].length; i += CHUNK) loud.add(out.map(x => x.subarray(i, i + CHUNK)));
+      return {audio: out, loud: loud.value, latency, gain, meters, start, kept: this.cp?.stage ?? -1,
         tools: tools.map(t => ({id: t.id, ms: t.ms, latency: t.latency})), ms: performance.now() - began};
     } finally {
       for (const t of tools) t.close();

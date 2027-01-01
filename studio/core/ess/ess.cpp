@@ -21,15 +21,18 @@ struct Ess : Base {
         {"sense","靈敏度","%",0,100,50,1,0},
         {"listen","只聽削減","",0,1,0,1,0},
         {"release","釋放","ms",8,160,32,1,1},
-        {"bias","頻段偏移","%",-100,100,0,1,1},bypass};
+        {"bias","頻段偏移","%",-100,100,0,1,1},
+        {"freq","中心頻率","Hz",3000,12000,6650,1,1},bypass};
     static constexpr int bands=5;
     Band detect[2][bands],signal[2][bands];
-    double e[bands]{},w[bands]{},total=0,fast=0,attack=0,move=0;
+    double e[bands]{},w[bands]{},total=0,fast=0,attack=0,move=0,centre=6650;
+    void configure(const std::atomic<float>* v){centre=v[5].load();}
     void init(){
         const double fc[]={4100,5250,6650,8400,10600};
         for(int c=0;c<ch;++c) for(int i=0;i<bands;++i){
-            detect[c][i].tune(sr,fc[i],3);
-            signal[c][i].tune(sr,fc[i],1.18);
+            const double hz=std::min(fc[i]*(centre/6650),.45*sr);
+            detect[c][i].tune(sr,hz,3);
+            signal[c][i].tune(sr,hz,1.18);
         }
         fast=coef(sr,2.2);attack=coef(sr,1.3);move=coef(sr,4);
     }

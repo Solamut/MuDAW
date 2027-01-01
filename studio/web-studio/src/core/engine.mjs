@@ -4,6 +4,7 @@
 import {projectFrames, heard, soloing, clipHeard} from './project.mjs';
 import {assemble} from './timeline.mjs';
 import {Mixer} from './mix.mjs';
+import {measureGain} from './render.mjs';
 
 // 每軌只留目前這份成品（4 分鐘立體聲約 92 MB），復原時靠存檔點與預覽重算。
 const KEEP_FOCUS = 1, KEEP_OTHER = 1;
@@ -25,7 +26,7 @@ const place = c => [c.source, c.at, c.offset, c.length];
 function dryState(t, p) {
   const on = heard(t, p).clips, plain = !on.length || (on.length === t.clips.length && on.every(c => !c.gain));
   return {clips: on.map(c => c.gain ? [...place(c), c.gain] : place(c)), channels: trackChannels(t, p.sources),
-    frames: on.length ? Math.max(...on.map(c => c.at + c.length)) + tail(t, p.rate) : 0, ...(plain ? {} : {ref: t.clips.map(place)})};
+    ...(t.input === undefined ? {} : {pre: t.input}), frames: on.length ? Math.max(...on.map(c => c.at + c.length)) + tail(t, p.rate) : 0, ...(plain ? {} : {ref: t.clips.map(place)})};
 }
 export const inputKey = (t, p) => JSON.stringify(dryState(t, p));
 // 兩條鏈第一個不一樣的位置；完全一樣回傳 -1。
@@ -127,16 +128,22 @@ export class Engine {
         const frames = JSON.parse(key).frames, channels = trackChannels(t, p.sources);
         // 整段沒剪過、沒開工具（常見的伴奏）：直接用音檔本身，不複製。
         const c0 = clips[0], src = c0 && this.sources.get(c0.source);
-        const whole = !this.sink.owns && !slots.length && clips.length === 1 && !c0.gain && c0.at === 0 && c0.offset === 0 && src && c0.length === src[0].length && frames === c0.length && src.length === channels;
+        const whole = !this.sink.owns && !t.input && !slots.length && clips.length === 1 && !c0.gain && c0.at === 0 && c0.offset === 0 && src && c0.length === src[0].length && frames === c0.length && src.length === channels;
         const build = list => assemble(list, Object.fromEntries(list.map(c => [c.source, this.sources.get(c.source)])), p.sources, frames, channels, p.rate);
-        const dry = () => whole ? [...src] : build(clips);
-        const refKey = JSON.stringify([t.clips.map(place), channels]), known = this.refs.get(t.id), gain = known?.key === refKey ? known.gain : undefined;
+        const dry = () => {
+          if (whole) return [...src];
+          const x = build(clips);
+          // 沒開效果器時輸入增益一樣有效，開關效果器才不會忽大忽小。
+          if (t.input && !slots.length) { const g = 10 ** (t.input / 20); for (const c of new Set(x)) for (let i = 0; i < c.length; ++i) c[i] *= g; }
+          return x;
+        };
+        const refKey = JSON.stringify([t.clips.map(place), channels]), known = this.refs.get(t.id), gain = t.input !== undefined ? 10 ** (t.input / 20) : known?.key === refKey ? known.gain : undefined;
         const limit = 8 * Math.max(1, ...clips.map(c => 10 ** ((c.gain ?? 0) / 20)));
         // 長度要和全部片段都出聲時一樣，校正量才會一樣。
         const ref = () => slots.length && gain === undefined && JSON.parse(key).ref ? assemble(t.clips.map(({gain: _, ...c}) => c), Object.fromEntries(t.clips.map(c => [c.source, this.sources.get(c.source)])), p.sources, Math.max(...t.clips.map(c => c.at + c.length)) + tail(t, p.rate), channels, p.rate) : undefined;
         const f = this.focus;
         const preview = focused && oldKey && f && f.to > f.from ? {t0: f.from, t1: f.to} : null;
-        const attempt = (audio, keepAt, preview) => this.renderer.render({track: t.id, key, rate: p.rate, audio, slots, input, gain, ref: ref(), limit, keepAt, preview, stale,
+        const attempt = (audio, keepAt, preview) => this.renderer.render({track: t.id, key, rate: p.rate, audio, slots, input, gain, fixed: t.input !== undefined, ref: ref(), limit, keepAt, preview, stale,
           // 預覽只有播放頭附近是新的。
           onPreview: patch => { if (stale()) return; job.previewed = true; this.patched.set(t.id, {key, from: patch.at, to: patch.at + patch.data[0].length}); this.sink.setPatch?.(t.id, patch); this.onState(t.id, this.status(t.id)); },
           progress: v => { job.progress = v; this.onState(t.id, this.status(t.id)); }});
@@ -149,7 +156,7 @@ export class Engine {
           result = await attempt(dry(), -1, null);
         }
         if (stale()) return;
-        if (slots.length) this.refs.set(t.id, {key: refKey, gain: result.gain});
+        if (slots.length && t.input === undefined) this.refs.set(t.id, {key: refKey, gain: result.gain});
         const keep = focused ? KEEP_FOCUS : KEEP_OTHER;
         result.frames = result.audio[0].length; result.channels = result.audio.length;
         const list = (this.cache.get(t.id) ?? []).filter(e => e.key !== key);
@@ -173,6 +180,14 @@ export class Engine {
     } else this.sink.setAudio(id, result.audio, result);
     this.onState(id, this.status(id));
   }
+  // 這軌錄音要加幾 dB 才到 -20 LUFS；量法和自動校正相同。沒有聲音時回傳 null。
+  loudGain(t, p) {
+    if (!t.clips.length || t.clips.some(c => !this.sources.has(c.source))) return null;
+    const x = assemble(t.clips.map(({gain: _, ...c}) => c), Object.fromEntries(t.clips.map(c => [c.source, this.sources.get(c.source)])), p.sources, Math.max(...t.clips.map(c => c.at + c.length)), trackChannels(t, p.sources), p.rate); // 有殘響時是立體聲，和自動校正同一種量法
+    return Math.max(-40, Math.min(60, Math.round(200 * Math.log10(measureGain(x, p.rate))) / 10));
+  }
+  // 進效果器前乘多少：手動設定優先，否則是量到的自動值。
+  inputGain(t) { return t.input === undefined ? this.refs.get(t.id)?.gain : 10 ** (t.input / 20); }
   result(id) {
     const key = this.current.get(id);
     return this.cache.get(id)?.find(e => e.key === key)?.result;
