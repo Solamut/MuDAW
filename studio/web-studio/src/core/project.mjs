@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// 專案檔格式 v1 到 v4（見 FORMAT.md）。純資料與檢查，不碰瀏覽器。
+// 專案檔格式 v1 到 v5（見 FORMAT.md）。純資料與檢查，不碰瀏覽器。
 import {TOOLS, ORDER, keyOf, defaults, fresh, modern, PRESETS} from './tools.mjs';
+import {MIX, MAX_POINTS, ROOM_ORDER, ROOM_PARAMS, spec} from './automation.mjs';
 
-export const FORMAT = 'scissorsound-studio-project', VERSION = 4, RATE = 48000, MAX_VOCALS = 4, MAX_FX = 16; // MAX_FX：每軌效果器上限，一個就是一份核心
+export const FORMAT = 'scissorsound-studio-project', VERSION = 5, RATE = 48000, MAX_VOCALS = 4, MAX_FX = 16; // MAX_FX：每軌效果器上限，一個就是一份核心
 export const COLORS = [['#CFE9F2', '#1F6F86'], ['#D3EDE4', '#22766A'], ['#DDE1F4', '#4A5A9C'], ['#F4E6C8', '#8A6426']];
 export const BACKING_COLOR = ['#E3E8EE', '#516879'];
 
@@ -41,16 +42,34 @@ const words = (v, what) => { if (v !== undefined && (typeof v !== 'string' || v.
 
 const flag = (v, what) => { if (typeof v !== 'boolean') fail(what); };
 
+// 自動化：只收認得的參數，點要由前到後、值在範圍內。
+function curves(auto, tool, what) {
+  if (!auto || typeof auto !== 'object' || Array.isArray(auto)) fail(what);
+  for (const [id, pts] of Object.entries(auto)) {
+    const q = (tool || Object.hasOwn(MIX, id)) && spec(tool, id);
+    if (!q || !Array.isArray(pts) || !pts.length || pts.length > MAX_POINTS) fail(`${what} ${id}`);
+    let last = -1;
+    for (const x of pts) { if (!Array.isArray(x) || x.length !== 2) fail(`${what} ${id}`); int(x[0], `${what} ${id}`, last + 1); num(x[1], `${what} ${id}`, q.min, q.max); last = x[0]; }
+  }
+}
+
 // 讀進來的專案一律先檢查，不對就當作損壞。
 export function check(p) {
   if (!p || typeof p !== 'object') fail('不是物件');
   if (p.format !== FORMAT) fail('格式名稱不對');
-  if (![1, 2, 3, VERSION].includes(p.version)) fail(`版本 ${p.version} 不支援`);
+  if (![1, 2, 3, 4, VERSION].includes(p.version)) fail(`版本 ${p.version} 不支援`);
   if (p.rate !== RATE) fail('取樣率');
   words(p.name, '專案名稱');
   num(p.bpm, 'bpm', 30, 300); int(p.beatsPerBar, 'beatsPerBar', 1, 32); int(p.countIn, 'countIn', 0, 8); num(p.latencyMs, 'latencyMs', -1000, 1000);
   for (const k of ['metronome', 'snap', 'limiter']) flag(p[k], k);
   if (p.click !== undefined && p.click !== 'tick' && p.click !== 'chime') fail('節拍聲');
+  if (p.reverb !== undefined) {
+    const r = p.reverb;
+    if (!r || typeof r !== 'object' || p.version < 5) fail('殘響回送');
+    flag(r.on, '殘響回送'); num(r.vol, '殘響回送音量', -60, 12);
+    if (r.room !== null && !ROOM_ORDER.includes(r.room)) fail('殘響空間');
+    for (const id of ROOM_PARAMS) { const q = TOOLS.space.params.find(x => x.id === id); num(r.values?.[id], `殘響 ${id}`, q.min, q.max); }
+  }
   if (!p.sources || typeof p.sources !== 'object') fail('sources');
   for (const [id, s] of Object.entries(p.sources)) {
     code(id, '音檔編號'); words(s.name, '音檔名稱');
@@ -70,6 +89,9 @@ export function check(p) {
     num(t.vol, '音量', -60, 12); num(t.pan, '聲像', -1, 1);
     for (const k of ['mute', 'solo', 'arm', 'bypassAll']) flag(t[k], k);
     if (t.input !== undefined) { num(t.input, '輸入增益', -40, 60); for (const k of ['inputSet', 'inputAuto']) if (t[k] !== undefined) flag(t[k], k); if (p.version < 3) fail('輸入增益'); }
+    if (t.send !== undefined) num(t.send, '送出量', MIX.send.min, MIX.send.max);
+    if (t.auto !== undefined) curves(t.auto, null, '自動化');
+    if (p.version < 5 && (t.send !== undefined || t.auto !== undefined || t.chain?.some?.(s => s?.auto !== undefined))) fail('自動化');
     if (t.nudge !== undefined) num(t.nudge, '對拍', -10000, 10000);
     if (t.recorded !== undefined) flag(t.recorded, '錄音軌');
     if (!Array.isArray(t.chain) || !Array.isArray(t.clips)) fail('音軌內容');
@@ -81,6 +103,7 @@ export function check(p) {
       if (kinds.has(s.id) && p.version < 4) fail(`工具 ${s.id} 重複`);
       tools.add(key); kinds.add(s.id); flag(s.on, `${s.id} 開關`);
       for (const q of TOOLS[s.id].params) num(s.values?.[q.id], `${s.id}.${q.id}`, q.min, q.max);
+      if (s.auto !== undefined) curves(s.auto, s.id, `${s.id} 自動化`);
     }
     if (t.takes !== undefined && (t.kind !== 'vocal' || !Array.isArray(t.takes) || p.version < 2)) fail('錄音清單');
     for (const c of [...t.clips, ...t.takes ?? []]) {
@@ -108,15 +131,20 @@ export function isNewer(json) {
 // 有保留的錄音才寫成 v2：舊版不認得它們，存檔時會把音檔當成沒人用而刪掉，所以要讓舊版拒絕打開。
 export function stamp(p) {
   for (const t of p.tracks) if (t.takes && !t.takes.length) delete t.takes;
+  for (const t of p.tracks) {
+    for (const x of [t, ...t.chain]) if (x.auto) { for (const k of Object.keys(x.auto)) if (!x.auto[k]?.length) delete x.auto[k]; if (!Object.keys(x.auto).length) delete x.auto; }
+    if (t.send !== undefined && t.send <= MIX.send.min) delete t.send;
+  }
   // 效果器多了舊版核心不認得的參數，所以有效果器就是 v3。
   // 同款放兩個以上，v3 會當成檔案壞掉，所以是 v4。
-  p.version = p.tracks.some(t => new Set(t.chain.map(s => s.id)).size < t.chain.length) ? 4 : p.tracks.some(t => t.chain.length || t.input !== undefined) ? 3 : p.tracks.some(t => t.takes) ? 2 : 1;
+  // 自動化和殘響回送是 v5：舊版會默默丟掉。
+  p.version = p.reverb || p.tracks.some(t => t.send !== undefined || t.auto || t.chain.some(s => s.auto)) ? 5 : p.tracks.some(t => new Set(t.chain.map(s => s.id)).size < t.chain.length) ? 4 : p.tracks.some(t => t.chain.length || t.input !== undefined) ? 3 : p.tracks.some(t => t.takes) ? 2 : 1;
   return p;
 }
 // 先補齊預設值再檢查。
 export function migrate(json) {
   const p = typeof json === 'string' ? JSON.parse(json) : json;
-  if (p?.format === FORMAT && [1, 2, 3, VERSION].includes(p.version)) {
+  if (p?.format === FORMAT && [1, 2, 3, 4, VERSION].includes(p.version)) {
     // 舊版沒有的參數補上預設值，再換算成照實的數字。
     if (p.version < 3 && Array.isArray(p.tracks)) for (const t of p.tracks) if (Array.isArray(t?.chain)) for (const s of t.chain) if (TOOLS[s?.id] && s.values && typeof s.values === 'object') s.values = modern(s.id, {...defaults(s.id), ...s.values});
     return check(p);

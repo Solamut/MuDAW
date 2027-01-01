@@ -3,8 +3,9 @@
 // 改哪軌只重剪哪軌，有新設定時舊的那輪立刻作廢。不碰瀏覽器。
 import {projectFrames, heard, soloing, clipHeard} from './project.mjs';
 import {assemble} from './timeline.mjs';
-import {Mixer} from './mix.mjs';
+import {Mixer, openReverb} from './mix.mjs';
 import {measureGain} from './render.mjs';
+import {mixOf, peakOf, reverbTail, reverbUsed} from './automation.mjs';
 
 // 每軌只留目前這份成品（4 分鐘立體聲約 92 MB），復原時靠存檔點與預覽重算。
 const KEEP_FOCUS = 1, KEEP_OTHER = 1;
@@ -13,9 +14,9 @@ const KEEP_FOCUS = 1, KEEP_OTHER = 1;
 export function tail(t, rate) {
   const rooms = t.chain.filter(s => s.id === 'space' && s.on);
   if (t.bypassAll || !t.chain.some(s => s.on)) return 0;
-  return Math.round(rate * (rooms.reduce((n, {values: v}) => n + v.decay * 1.5 + v.predelay / 1000, .5)));
+  return Math.round(rate * (rooms.reduce((n, s) => n + peakOf(s, 'decay') * 1.5 + s.values.predelay / 1000, .5)));
 }
-export const activeSlots = t => t.bypassAll ? [] : t.chain.filter(s => s.on).map(({id, key, values}) => ({id, ...(key ? {key} : {}), set: {...values}}));
+export const activeSlots = t => t.bypassAll ? [] : t.chain.filter(s => s.on).map(({id, key, values, auto}) => ({id, ...(key ? {key} : {}), set: {...values}, ...(auto && Object.keys(auto).length ? {auto} : {})}));
 export function trackChannels(t, meta) {
   const n = Math.max(1, ...t.clips.map(c => meta[c.source]?.channels ?? 1));
   return t.kind === 'backing' || n === 2 || activeSlots(t).some(s => s.id === 'space') ? 2 : 1;
@@ -52,8 +53,9 @@ export class Engine {
   // sink：收整軌聲音（瀏覽器是 AudioWorklet，測試是 Mixer）
   // parallel：同時最多算幾軌。focus：{track, from, to} 正在編輯的軌與播放頭附近，
   // 優先排，先算這段預覽。
-  constructor({rate, renderer, sink, onState = () => {}, parallel = 2}) {
-    Object.assign(this, {rate, renderer, sink, onState, parallel});
+  // core：拿效果器核心，殘響回送匯出時用
+  constructor({rate, renderer, sink, onState = () => {}, parallel = 2, core = id => renderer.core(id)}) {
+    Object.assign(this, {rate, renderer, sink, onState, parallel, core});
     this.active = 0; this.waiting = []; this.focus = null;
     this.sources = new Map(); // 音檔編號 → Float32Array[]
     this.cache = new Map();   // 音軌 → [{key, result}]
@@ -216,12 +218,13 @@ export class Engine {
     const list = p.tracks.filter(t => !only || only.has(t.id));
     for (;;) { if (stale()) return false; await this.sync(p, only); if (list.every(t => this.current.get(t.id) === trackKey(t, p))) return !stale(); }
   }
-  exportFrames(p, only = null) { return Math.max(projectFrames(p), ...p.tracks.filter(t => !only || only.has(t.id)).map(t => this.result(t.id)?.frames ?? 0)); }
+  exportFrames(p, only = null) { const r = reverbUsed(p); return Math.max(projectFrames(p), ...p.tracks.filter(t => !only || only.has(t.id)).map(t => this.result(t.id)?.frames ?? 0)) + (r ? reverbTail(r, p.rate) : 0); }
   // onChunk(L, R, at, 總長)：給了就分段交出去、不留整首；沒給就回傳整首 L、R。
   async exportMix(p, {chunk = 65536, progress = () => {}, stale = () => false, onChunk = null} = {}) {
-    return this.mixDown(p, {tracks: p.tracks, limiter: p.limiter, chunk, progress, stale, onChunk});
+    return this.mixDown(p, {tracks: p.tracks, limiter: p.limiter, reverb: reverbUsed(p), chunk, progress, stale, onChunk});
   }
   // 開始讀時若已不是 p 這一版（例如匯入剛好完成），就重來。
+  // reverb：殘響回送的設定，沒有就不放；busOnly：只要回送的聲音。
   async mixDown(p, {frames: fixed = null, stale, ...o}) {
     const only = new Set(o.tracks.map(t => t.id));
     for (;;) {
@@ -231,15 +234,18 @@ export class Engine {
       if (!r?.moved) return r;
     }
   }
-  async mixNow({tracks, limiter, frames, keys, rate, chunk, progress, stale, onChunk}) {
+  async mixNow({tracks: list, limiter, reverb = null, busOnly = false, frames, keys, rate, chunk, progress, stale, onChunk}) {
+    const tracks = list.map(t => ({id: t.id, mute: t.mute, solo: t.solo, ...mixOf(t)})), module = reverb && await this.core('space');
+    if (stale()) return null;
     // 成品在混音器那邊，由它分段混好送回來。
     if (this.sink.owns) {
-      const r = await this.sink.exportMix({tracks, limiter, frames, keys, chunk, progress, stale, onChunk});
+      const r = await this.sink.exportMix({tracks, limiter, reverb: reverb && {...reverb, module}, busOnly, frames, keys, chunk, progress, stale, onChunk});
       return r && {...r, frames};
     }
     const mixer = new Mixer(rate);
     for (const t of tracks) { const r = this.result(t.id); if (r) mixer.setAudio(t.id, r.audio); }
-    mixer.setParams(tracks, limiter);
+    if (reverb) mixer.setBus(await openReverb(module, rate, reverb));
+    mixer.busOnly = busOnly; mixer.setParams(tracks, limiter, reverb);
     const L = new Float32Array(onChunk ? chunk : frames), R = new Float32Array(onChunk ? chunk : frames);
     for (let i = 0; i < frames; i += chunk) {
       const n = Math.min(chunk, frames - i), o = onChunk ? 0 : i;

@@ -73,6 +73,7 @@ html.m-on body{overscroll-behavior-y:contain}
 .m-app .ss-range::-webkit-slider-thumb{width:24px;height:24px;margin-top:-10px}
 .m-app .ss-range::-moz-range-thumb{width:22px;height:22px}
 .m-panel{display:grid;gap:8px;padding:10px;border:1px solid var(--line);border-radius:12px;background:var(--white)}
+.m-pair.m-tools{display:flex;flex-wrap:wrap}.m-tools .m-btn{flex:1 1 auto;min-width:0;padding-inline:10px;gap:6px;white-space:nowrap}
 .m-panel .m-btn[aria-pressed="true"],.m-tools .m-btn[aria-expanded="true"]{border-color:var(--teal);background:var(--pale)}
 .m-add{justify-self:start}
 .m-ch{display:grid;gap:2px;padding:8px 0;border-bottom:1px solid var(--line)}
@@ -166,6 +167,7 @@ html.m-on body{overscroll-behavior-y:contain}
 .m-dlg{width:100%;max-width:560px;max-height:88dvh;margin:auto auto 0;padding:0;border:0;border-radius:16px 16px 0 0;background:var(--porcelain);color:var(--ink);overflow:auto}
 .m-dlg::backdrop{background:rgba(16,52,62,.5)}
 .m-sheet{display:grid;gap:12px;padding:20px 18px calc(10px + env(safe-area-inset-bottom));line-height:1.5}
+.m-steps{margin:0;padding-left:1.4em;display:grid;gap:8px}
 .m-sheet p:empty{display:none}
 .m-meta{font-variant-numeric:tabular-nums}
 .m-check{display:flex;align-items:center;gap:12px;min-height:48px}
@@ -190,6 +192,35 @@ html.m-on body{overscroll-behavior-y:contain}
 .m-on .dlg-check{min-height:44px}
 .m-on .dlg-list li{flex-wrap:wrap}
 .m-on .help-btn{display:none}
+/* 加效果器：整頁，分類橫著捲 */
+.m-on #pickerDlg{width:100vw;max-width:560px;height:100dvh;max-height:none;margin:0 auto;padding:0;border:0;border-radius:0}
+.m-on .pk-head{flex-wrap:wrap;gap:4px 8px;padding:calc(6px + env(safe-area-inset-top)) 6px 8px 16px}
+.m-on .pk-head .ic-btn{width:44px;height:44px;order:1}
+.m-on .pk-find{order:2;flex:1 0 100%;height:44px;margin-right:10px;box-sizing:border-box;flex-basis:calc(100% - 10px)}
+.m-on .pk-find input{font-size:16px;height:42px}
+.m-on .pk-body{flex-direction:column}
+.m-on .pk-kinds{flex-direction:row;width:auto;padding:6px 12px;gap:4px;border:0;border-bottom:1px solid var(--line);scrollbar-width:none}
+.m-on .pk-kinds button{min-height:44px;padding:0 14px}
+.m-on .pick-row{min-height:72px}
+.m-on .pick-row i,.m-on .pick-row small,.m-on .pick-row em{font-size:13px}
+.m-on .pk-foot{padding-bottom:calc(10px + env(safe-area-inset-bottom))}
+.m-on .pk-foot .t-btn{width:100%;white-space:normal}
+.m-on .rv-rooms{grid-template-columns:1fr 1fr}
+.m-on .rv-rooms button,.m-on .rv-row,.m-on #reverbBody summary{min-height:44px;font-size:15px}
+.m-on .rv-row{grid-template-columns:104px minmax(0,1fr) 70px}
+.m-on .rv-row .ss-range{height:44px;touch-action:pan-y}
+.m-on .fx-auto{height:44px;padding:0 12px;border-radius:9px;font-size:14px}
+/* 自動化 */
+.m-app .auto{width:100%}
+.m-app .auto-pt{width:44px;height:44px;margin:-22px 0 0 -22px}
+.m-app .auto-pt::before{inset:15px}
+.m-app .auto-pt.on::before{inset:13px}
+.m-app .auto-tip{font-size:13px}
+.m-wave:has(.auto) canvas,.m-wave:has(.auto) .m-clip{opacity:.45}
+.m-autobar .set-pick{min-width:0}
+.m-autobar .m-btn{flex:1;padding:4px 8px}
+.m-auto-btn{min-height:44px;padding:4px 10px;font-size:13px}
+.m-app .ss-range:disabled{opacity:.45}
 /* 手機橫放：走帶收成一排，圖縮小，留空間給參數 */
 @media (max-height:500px){
   .m-top{position:static}

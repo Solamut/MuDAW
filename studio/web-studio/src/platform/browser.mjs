@@ -73,7 +73,7 @@ export function browserPlatform({fx, code, test = {}, phone = false}) {
   // 回傳 true 用到選的、false 改用預設、'kept' 還在原本那個、null 還沒換完。
   const useOut = async () => { route = route.then(applyOut, applyOut); return await limit(route, 5000) ?? null; };
   // 麥克風一次只給一個流程用。closeMic() 會讓等授權的那次放棄，晚到的串流直接關掉。
-  let gen = 0, temp = null;
+  let gen = 0, temp = null, held = null;
   const drops = new Set(), shut = s => s?.getTracks().forEach(t => t.stop());
   const live = s => s?.getAudioTracks()[0]?.readyState === 'live';
   const cut = code => Object.assign(new Error('mic'), {code});
@@ -94,13 +94,31 @@ export function browserPlatform({fx, code, test = {}, phone = false}) {
 
   // 聲卡不回應時，不能一直停在「準備中」。
   const wake = () => Promise.race([ctx.resume(), new Promise((_, no) => setTimeout(() => no(Object.assign(new Error('audio'), {code: 'stuck'})), 8000))]);
+  async function request(want, processing) {
+    const mine = gen;
+    session('play-and-record');
+    if (!navigator.mediaDevices?.getUserMedia) throw Object.assign(new Error('mic'), {code: window.isSecureContext === false ? 'nosecure' : 'nomic'});
+    const plain = {echoCancellation: processing, noiseSuppression: processing, autoGainControl: processing, channelCount: {ideal: 1}};
+    const ask = c => navigator.mediaDevices.getUserMedia({audio: c}), refused = e => ['OverconstrainedError', 'NotFoundError', 'TypeError'].includes(e?.name);
+    let gone = false, got;
+    try {
+      // 不在就用系統預設；有些手機不收細項，最後退到只要有麥克風就好。
+      got = await grab((want ? ask({...plain, deviceId: {exact: want}}).catch(e => { if (!refused(e) || gen !== mine) throw e; gone = true; return ask(plain); }) : ask(plain))
+        .catch(e => { if (phone && refused(e) && gen === mine) return ask(true); throw e; }));
+    } catch (e) {
+      if (gen !== mine) throw cut('cancelled');
+      session('playback');
+      throw Object.assign(new Error('mic'), {code: e?.name === 'NotAllowedError' || e?.name === 'SecurityError' ? 'denied' : 'nomic', why: e?.name ?? ''});
+    }
+    return {got, gone};
+  }
   const audio = {
     get rate() { return ctx?.sampleRate ?? 48000; },
     get running() { return ctx?.state === 'running'; },
     async start() {
       if (ctx) { if (ctx.state !== 'running') await wake(); return; }
       if (!window.AudioContext || !window.AudioWorkletNode) throw Object.assign(new Error('old'), {code: 'old'});
-      session('playback');
+      if (!held) session('playback');
       ctx = new AudioContext({sampleRate: 48000, latencyHint: 'interactive'});
       if (phone) ctx.resume().catch(() => {}); // iOS 要在手指按下的當下叫醒
       // 不是 48 kHz 的話，位置會全部算錯，寧可不開。
@@ -148,22 +166,10 @@ export function browserPlatform({fx, code, test = {}, phone = false}) {
       };
       const want = chosen.in; // 等授權時可能又換一支，從頭到尾認同一個
       if (mic && mic.processing === processing && mic.picked === want && live(mic)) return ready();
-      audio.closeMic();
-      const mine = gen;
-      session('play-and-record');
-      if (!navigator.mediaDevices?.getUserMedia) throw Object.assign(new Error('mic'), {code: window.isSecureContext === false ? 'nosecure' : 'nomic'});
-      const plain = {echoCancellation: processing, noiseSuppression: processing, autoGainControl: processing, channelCount: {ideal: 1}};
-      const ask = c => navigator.mediaDevices.getUserMedia({audio: c}), refused = e => ['OverconstrainedError', 'NotFoundError', 'TypeError'].includes(e?.name);
-      let gone = false, got;
-      try {
-        // 不在就用系統預設；有些手機不收細項，最後退到只要有麥克風就好。
-        got = await grab((want ? ask({...plain, deviceId: {exact: want}}).catch(e => { if (!refused(e) || gen !== mine) throw e; gone = true; return ask(plain); }) : ask(plain))
-          .catch(e => { if (phone && refused(e) && gen === mine) return ask(true); throw e; }));
-      } catch (e) {
-        if (gen !== mine) throw cut('cancelled');
-        session('playback');
-        throw Object.assign(new Error('mic'), {code: e?.name === 'NotAllowedError' || e?.name === 'SecurityError' ? 'denied' : 'nomic'});
-      }
+      const early = held && held.processing === processing && held.picked === want && live(held.got) ? held : null;
+      if (early) held = null;
+      audio.closeMic(!!early);
+      const mine = gen, {got, gone} = early ?? await request(want, processing);
       if (chosen.in !== want) { shut(got); return audio.openMic({processing}); } // 途中換了就重來
       mic = got; mic.processing = processing; mic.picked = want; mic.gone = gone;
       for (const t of mic.getAudioTracks()) { t.onended = () => lost('mic'); t.onmute = () => lost('mute'); t.onunmute = () => lost('unmute'); } // 自己呼叫 stop() 不會觸發 ended
@@ -174,6 +180,13 @@ export function browserPlatform({fx, code, test = {}, phone = false}) {
       if (gen !== mine) throw cut('cancelled');
       return ready();
     },
+    // 拒絕過一次後，Safari 只在手指按下的當下才肯再問，所以先要麥克風、再等聲卡。
+    async askFirst({processing = false} = {}) {
+      if (test.loopback !== undefined || live(mic)) return;
+      audio.closeMic();
+      const want = chosen.in;
+      held = {...await request(want, processing), processing, picked: want};
+    },
     // 錄之前再確認一次，聲卡最多等 6 秒。
     // 回傳空字串可以開始、'audioBusy' 聲卡還沒恢復、'micCut' 麥克風不在了。
     async micReady() {
@@ -181,12 +194,12 @@ export function browserPlatform({fx, code, test = {}, phone = false}) {
       while (ctx.state !== 'running' && gen === at && performance.now() < end) { ctx.resume().catch(() => {}); await nap(100); }
       return ctx.state !== 'running' ? 'audioBusy' : test.loopback !== undefined || live(mic) ? '' : 'micCut';
     },
-    closeMic() {
+    closeMic(keep = false) {
       ++gen; for (const f of [...drops]) f();
-      shut(temp); temp = null;
+      shut(temp); temp = null; shut(held?.got); held = null;
       micSource?.disconnect(); micSource = null;
       shut(mic); mic = null;
-      session('playback');
+      if (!keep) session('playback');
       if (chosen.out) useOut();
     },
     // 沒給過麥克風權限時，瀏覽器不會說有哪些裝置（named 是 false）。

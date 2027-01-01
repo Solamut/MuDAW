@@ -28,8 +28,9 @@ try {
   await page.goto(url(`&loopback=${LOOP}`));
   await page.waitForFunction(() => window.__studio);
   await page.screenshot({path: `${shots}/empty.png`});
-  check(await page.locator('#emptyBox .pick-tool-btn').count() === 10 && !await page.locator('#rackBody').isVisible(), 'first visit: the effects panel is collapsed and lists ten tools');
-  await page.click('#btnRack');
+  check(!await page.locator('#rackBody').isVisible(), 'first visit: the effects panel is collapsed');
+  await page.click('#btnRack'); await page.click('.add-tool-btn');
+  check(await page.locator('#pickerGrid [data-add]').count() === 10, 'the effects browser lists ten tools'); await page.click('#pickerClose');
 
   // 1. Import the backing track.
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('#btnImportBacking')]);
@@ -78,7 +79,7 @@ try {
   check(owned.every(Boolean), 'rendered audio lives only in the mixer, with no second copy on the main thread', JSON.stringify(owned));
   // 3. Tool panels.
   for (const tool of ['eq', 'glue', 'ride', 'push', 'ess', 'click']) {
-    await page.click(`.tool-sticker[data-tool="${tool}"]`);
+    await page.click(`.tool-sticker[data-tool="${tool}"] img`);
     await page.evaluate(() => { window.__studio.ui.pos = 96000 + 48000 * 2; });
     const has = await page.evaluate(id => {
       const s = window.__studio, r = s.engine.result(s.ui.sel), m = r?.meters?.[id];
@@ -88,7 +89,7 @@ try {
     }, tool);
     check(has, `${tool} panel shows real meter data captured during processing`);
   }
-  await page.click('.tool-sticker[data-tool="eq"]');
+  await page.click('.tool-sticker[data-tool="eq"] img');
   await page.waitForTimeout(300);
   const eqCurve = await page.evaluate(() => window.__studio.ui.curve);
   const at = f => eqCurve.reduce((a, b) => Math.abs(Math.log(b.f / f)) < Math.abs(Math.log(a.f / f)) ? b : a).db;

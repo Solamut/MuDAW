@@ -6,10 +6,11 @@
 //   art：工具 → 圖片網址；graphs：GRAPHS（graphs.mjs）
 //   回傳 {render(view), tick(live)}
 //   動作和 open 裡的 id 都是 keyOf 的值，同款的也分得開。
-//   view：{chain: [{id,key,on,values}], open, bypassAll, band, more, busy, progress, curve, focus}
+//   view：{mode: 'all' 總覽卡片｜'one' 細調一個, send: {value, text, on, auto}, chain: [{id,key,on,values,auto}], open, bypassAll, band, more, busy, progress, curve, focus}
 //   live：{frame, rate, series(toolId, k)}
 import {icon} from './help.mjs';
-import {PANELS, NO_GAIN, fxName, formatValue, parseValue, toPos, fromPos} from './fx-layout.mjs';
+import {PANELS, NO_GAIN, fxName, formatValue, parseValue, toPos, fromPos, mainParams} from './fx-layout.mjs';
+import {MIX, height, level} from '../core/automation.mjs';
 import {keyOf} from '../core/tools.mjs';
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
 const fill = (s, a, b) => String(s).replace('{a}', a).replace('{b}', b);
@@ -29,26 +30,44 @@ export function createToolRack(root, {defs, text, art, graphs, onAction}) {
   const label = (toolId, pid) => text.tools[toolId]?.params?.[pid.replace(/\d+$/, '')] ?? pid;
 
   function render(v) {
-    const was = view?.open, left = strip.scrollLeft;
+    const was = view?.open, left = strip.scrollLeft, all = v.mode === 'all', f = strip.contains(document.activeElement) && document.activeElement, back = f && (f.dataset.dial ? `[data-dial="${f.dataset.dial}"]` : f.dataset.tune ? `[data-tune="${f.dataset.tune}"]` : f.dataset.toggle ? `[data-toggle="${f.dataset.toggle}"]` : null);
     view = v;
     const chips = [];
     v.chain.forEach((s, i) => {
       if (i) chips.push('<span class="chain-arrow" aria-hidden="true"></span>');
-      const on = s.on && !v.bypassAll, key = keyOf(s), open = v.open === key, name = esc(nameOf(s));
-      chips.push(`<div class="tool-sticker${on ? '' : ' off'}${open ? ' active' : ''}" role="listitem" tabindex="0" draggable="false" data-tool="${key}" data-index="${i}" aria-current="${open}" aria-label="${i + 1}. ${name}：${on ? T.on : T.off}" data-help="tool:${s.id}">
-        <img src="${art[s.id]}" alt="" draggable="false"><span class="ts-nick">${name}</span>
-        <button type="button" class="ts-power" data-toggle="${key}" data-help="toolPower" role="switch" aria-checked="${s.on}" aria-label="${name}">${icon('power')}</button>
+      const on = s.on && !v.bypassAll, key = keyOf(s), open = !all && v.open === key, name = esc(nameOf(s));
+      chips.push(`<div class="tool-sticker${all ? ' fx-card' : ''}${on ? '' : ' off'}${open ? ' active' : ''}" role="listitem" tabindex="0" draggable="false" data-tool="${key}" data-index="${i}" aria-current="${open}" aria-label="${i + 1}. ${name}：${on ? T.on : T.off}" data-help="tool:${s.id}">
+        ${all ? '<div class="fc-head">' : ''}<img src="${art[s.id]}" alt="" draggable="false"><span class="ts-nick">${name}${all ? `<small>${esc(text.tools[s.id].nick)}</small>` : ''}</span>
+        <button type="button" class="ts-power" data-toggle="${key}" data-help="toolPower" role="switch" aria-checked="${s.on}" aria-label="${name}">${icon('power')}</button>${all ? `</div>
+        <div class="fc-dials">${mainParams(s).map(pid => dial(s, pid)).join('')}</div>
+        <div class="fc-foot"><button type="button" class="fx-btn" data-tune="${key}" aria-label="${esc(`${T.tune}：${nameOf(s)}`)}">${esc(T.tune)}</button><button type="button" class="ic-btn danger" data-drop="${key}" data-help="removeTool" aria-label="${esc(`${T.remove}：${nameOf(s)}`)}">${icon('trash')}</button></div>` : ''}
       </div>`);
     });
-    chips.push(`<button type="button" class="add-tool-btn" data-add data-help="addTool" aria-label="${esc(T.addTool)}">${icon('plus')}</button>`);
+    chips.push(`<button type="button" class="add-tool-btn" data-add data-help="addTool" aria-label="${esc(T.addTool)}">${icon('plus')}${all ? `<span>${esc(T.addTool)}</span>` : ''}</button>`);
+    if (!all && v.mode) chips.unshift(`<button type="button" class="fx-btn chain-all" data-all aria-label="${esc(T.allFx)}">${icon('back')}<span>${esc(T.allFx)}</span></button>`);
+    if (all && v.send) chips.push(sendCard(v.send));
     strip.innerHTML = chips.join('');
+    root.classList.toggle('overview', all);
     strip.scrollLeft = left;
     // 換了一款就把它捲進畫面。
     const act = strip.querySelector('.active');
     if (act && was !== v.open && strip.scrollWidth > strip.clientWidth) strip.scrollLeft = act.offsetLeft - strip.offsetLeft - (strip.clientWidth - act.offsetWidth) / 2;
     if (v.focus) strip.querySelector(`[data-tool="${v.focus}"]`)?.focus();
-    renderPanel();
+    if (back) strip.querySelector(back)?.focus({preventScroll: true});
+    if (all) { canvas = null; wrap.innerHTML = ''; } else renderPanel();
   }
+
+  // 旋鈕：看得到的是圓盤，底下是一般的滑桿，鍵盤和讀屏照用。上下拖，Shift 微調，點兩下恢復預設。
+  const face = (u, attrs, name, value, off, extra = '') => `<div class="dial-box"><span class="dial-name">${name}</span><div class="dial${off ? ' rides' : ''}" style="--u:${(u / 1000).toFixed(4)}"${extra}><input type="range" min="0" max="1000" step="1" value="${u}" ${attrs} aria-label="${name}" aria-valuetext="${value}"${off ? ' disabled' : ''}><i></i></div>${off ? off : `<output>${value}</output>`}</div>`;
+  const byAuto = (key, pid, name) => `<button type="button" class="fx-auto" data-auto-param="${key}/${pid}" data-help="fxAuto" aria-label="${esc(`${T.autoBtn}：`)}${name}">${esc(T.autoBtn)}</button>`;
+  const short = n => /[一-鿿]/.test(n) ? n.replace(/ [\x20-\x7e]+$/, '') : n; // 卡片窄，中文介面只寫中文
+  function dial(s, pid) {
+    const p = paramOf(s.id, pid), key = keyOf(s), v = s.values[pid], band = s.id === 'eq' && pid !== 'output' ? pid.at(-1) : '';
+    const name = esc(band ? formatValue(paramOf('eq', 'freq' + band), s.values['freq' + band]) : short(label(s.id, pid)));
+    return face(Math.round(toPos(p, v)), `data-dial="${key}/${pid}"`, name, esc(formatValue(p, v)), s.auto?.[pid] ? byAuto(key, pid, name) : '', ' data-help="fxDial"');
+  }
+  const sendText = v => v <= MIX.send.min ? T.sendOff : `${v > 0 ? '+' : ''}${v.toFixed(1)} dB`;
+  const sendCard = x => `<div class="send-card" role="listitem"><b>${esc(T.send)}</b>${face(Math.round(1000 * height(MIX.send, x.value)), 'data-dial="send"', esc(T.sendAmount), esc(sendText(x.value)), x.auto ? byAuto('mix', 'send', esc(T.sendAmount)) : '', ' data-help="send"')}<button type="button" class="fx-btn" data-reverb>${esc(T.reverbBtn)}</button></div>`;
 
   const paramOf = (tool, pid) => defs[tool].params.find(p => p.id === pid);
   // 一列一個參數：名稱、滑桿、可以直接打字的數字。
@@ -59,6 +78,7 @@ export function createToolRack(root, {defs, text, art, graphs, onAction}) {
       const list = p.id === 'root' ? text.roots : p.id === 'scale' ? text.scales : text.eqTypes;
       return `<label class="fx-row"><span class="fx-name">${name}</span><select class="param-select" data-pselect="${pid}">${list.map((x, i) => i < p.min || i > p.max ? '' : `<option value="${i}"${i === v ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select></label>`;
     }
+    if (s.auto?.[pid]) return `<div class="${vertical ? 'fx-fader' : 'fx-row'}"><span class="fx-name">${name}</span>${vertical ? '' : '<span></span>'}${byAuto(keyOf(s), pid, name)}</div>`;
     const idle = s.id === 'eq' && /^gain/.test(pid) && NO_GAIN.has(s.values['type' + view.band]);
     return `<div class="${vertical ? 'fx-fader' : 'fx-row'}"><span class="fx-name">${name}</span><input type="range" class="ss-range" data-prange="${pid}" data-help="fxSlider" min="0" max="1000" step="1" value="${toPos(p, v)}" aria-label="${name}" aria-valuetext="${esc(formatValue(p, v))}"${vertical ? ' aria-orientation="vertical"' : ''}${idle ? ' disabled' : ''}><input type="text" class="fx-num" data-pnum="${pid}" data-help="fxNum" value="${esc(idle ? '—' : formatValue(p, v))}" aria-label="${name}" autocomplete="off" spellcheck="false" enterkeyhint="done"${idle ? ' disabled' : ''}></div>`;
   }
@@ -74,7 +94,7 @@ export function createToolRack(root, {defs, text, art, graphs, onAction}) {
     const status = v.busy && !v.live ? `<span class="viz-busy${v.preview ? ' preview' : ''}">${esc(v.busyText ?? fill(T.busy, Math.round((v.progress ?? 0) * 100)))}</span>` : !s.on || v.bypassAll ? `<span class="viz-busy off">${esc(T.offTool)}</span>` : '';
     const mon = v.monitor?.id === key, listen = isEq ? 'solo' : L.listen;
     wrap.innerHTML = `<div class="tool-card" data-tool="${key}">
-      <div class="tc-bar"><b class="tc-nick">${name}</b>
+      <div class="tc-bar"><div class="tc-head"><button type="button" class="ts-power" data-power role="switch" aria-checked="${s.on}" aria-label="${name}">${icon('power')}</button><b class="tc-nick">${name}<small>${esc(text.tools[s.id].nick)}</small></b></div>
         ${isEq ? `<div class="band-chips" role="group" data-help="band">${[1, 2, 3, 4, 5, 6, 7, 8].map(i => `<button type="button" class="band-chip${s.values['on' + i] ? ' lit' : ''}" data-band="${i}" aria-pressed="${i === b}">${i}</button>`).join('')}</div><button type="button" class="ts-sw" data-ptoggle="on${b}" role="switch" aria-checked="${!!s.values['on' + b]}" aria-label="${esc(fill(T.band, b))}">${s.values['on' + b] ? T.on : T.off}</button>` : ''}
         ${listen ? `<button type="button" class="fx-btn" data-listen data-help="fxListen" aria-pressed="${mon}">${esc(isEq ? T.soloBand : T.listenOnly)}</button>` : ''}
         <span class="tc-gap"></span><span class="fx-live" data-help="fxLive"${v.live ? '' : ' hidden'}>LIVE</span>
@@ -199,7 +219,9 @@ export function createToolRack(root, {defs, text, art, graphs, onAction}) {
     if (hit) { peaks[hit.dataset.fxm].top = null; return; }
     const b = e.target.closest('button');
     if (!s || !b) return;
-    if (b.matches('[data-reset]')) onAction({type: 'reset', id: keyOf(s)});
+    if (b.matches('[data-power]')) onAction({type: 'toggle', id: keyOf(s)});
+    else if (b.dataset.autoParam) onAction({type: 'auto', key: b.dataset.autoParam});
+    else if (b.matches('[data-reset]')) onAction({type: 'reset', id: keyOf(s)});
     else if (b.matches('[data-remove]')) onAction({type: 'remove', id: keyOf(s)});
     else if (b.matches('[data-listen]')) onAction({type: 'listen', id: keyOf(s)});
     else if (b.matches('[data-input]')) onAction({type: 'input'});
@@ -271,13 +293,59 @@ export function createToolRack(root, {defs, text, art, graphs, onAction}) {
   strip.addEventListener('click', e => {
     if (sticker?.moved) return;
     if (e.target.closest('[data-add]')) return onAction({type: 'add'});
+    const b = e.target.closest('button');
+    if (b?.matches('[data-all]')) return onAction({type: 'overview'});
+    if (b?.matches('[data-reverb]')) return onAction({type: 'reverb'});
+    if (b?.dataset.drop) return onAction({type: 'remove', id: b.dataset.drop});
+    if (b?.dataset.tune) return onAction({type: 'open', id: b.dataset.tune});
+    if (b?.dataset.autoParam) return onAction({type: 'auto', key: b.dataset.autoParam.replace('mix/', '')});
     const sw = e.target.closest('[data-toggle]');
     if (sw) return onAction({type: 'toggle', id: sw.dataset.toggle});
     const st = e.target.closest('.tool-sticker');
-    if (st) onAction({type: 'open', id: st.dataset.tool});
+    if (st && (!st.matches('.fx-card') || e.target.closest('.fc-head'))) onAction({type: 'open', id: st.dataset.tool});
   });
+  // ===== 旋鈕 =====
+  let spin = null, spun = 0, hit = null;
+  function turnTo(i, u, merge, done = false) {
+    const k = i.dataset.dial, v = Math.max(0, Math.min(1000, u));
+    if (k === 'send') { const x = v <= 2 ? MIX.send.min : Math.round(level(MIX.send, v / 1000) * 10) / 10; setFace(i, v, sendText(x)); onAction({type: 'send', value: x, merge}); }
+    else { const [key, pid] = k.split('/'), s = slotOf(key), p = s && paramOf(s.id, pid); if (!p) return; const x = fromPos(p, v); setFace(i, v, formatValue(p, x)); onAction({type: 'params', id: key, values: {[pid]: x}, merge}); }
+    if (done) onAction({type: 'commit'});
+  }
+  function setFace(i, u, value) { i.value = u; i.setAttribute('aria-valuetext', value); i.parentElement.style.setProperty('--u', (u / 1000).toFixed(4)); const o = i.closest('.dial-box').querySelector('output'); if (o) o.textContent = value; }
+  strip.addEventListener('pointerdown', e => {
+    const d = e.target.closest('.dial'), i = d?.querySelector('input');
+    if (!i || i.disabled || e.button) return;
+    e.preventDefault(); i.focus({preventScroll: true});
+    // 按住時游標歸這一排管，瀏覽器的 dblclick 對不到旋鈕，自己算
+    const now = performance.now(), twice = hit?.k === i.dataset.dial && now - hit.at < 400;
+    hit = twice ? null : {k: i.dataset.dial, at: now};
+    if (twice) return dialBack(i);
+    spin = {i, y: e.clientY, u: Number(i.value), pointer: e.pointerId, merge: `dial:${i.dataset.dial}:${++spun}`, moved: false};
+    strip.setPointerCapture(e.pointerId);
+  });
+  strip.addEventListener('pointermove', e => {
+    if (!spin || e.pointerId !== spin.pointer) return;
+    const d = spin.y - e.clientY; if (!spin.moved && Math.abs(d) < 2) return;
+    spin.moved = true; hit = null; spin.y = e.clientY; spin.u = Math.max(0, Math.min(1000, spin.u + d * (e.shiftKey ? .6 : 6)));
+    turnTo(spin.i, spin.u, spin.merge);
+  });
+  for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) strip.addEventListener(ev, () => { if (!spin) return; const m = spin.moved; spin = null; if (m) onAction({type: 'commit'}); });
+  function dialBack(i) {
+    const k = i.dataset.dial;
+    if (k === 'send') return turnTo(i, 0, null, true);
+    const [key, pid] = k.split('/'), s = slotOf(key), p = paramOf(s.id, pid); turnTo(i, toPos(p, view.defaults?.(s.id)[pid] ?? p.def), null, true);
+  }
+  strip.addEventListener('input', e => { if (e.target.dataset.dial) turnTo(e.target, Number(e.target.value), `dial:${e.target.dataset.dial}`); });
+  strip.addEventListener('change', e => { if (e.target.dataset.dial) onAction({type: 'commit'}); });
+  strip.addEventListener('wheel', e => {
+    const i = e.target.closest('.dial')?.querySelector('input');
+    if (!i || i !== document.activeElement || !e.deltaY) return;
+    e.preventDefault(); turnTo(i, Number(i.value) - Math.sign(e.deltaY) * (e.shiftKey ? 2 : 15), `dial-wheel:${i.dataset.dial}`);
+  }, {passive: false});
   strip.addEventListener('keydown', e => {
     const st = e.target.closest('.tool-sticker');
+    if (e.target.matches('input')) { if (/^(Arrow|Page|Home|End)/.test(e.key)) e.stopPropagation(); return; }
     if (!st) return;
     const i = Number(st.dataset.index);
     if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
@@ -296,7 +364,7 @@ export function createToolRack(root, {defs, text, art, graphs, onAction}) {
   });
   strip.addEventListener('pointerdown', e => {
     const st = e.target.closest('.tool-sticker');
-    if (!st || e.target.closest('button') || e.button !== 0) return;
+    if (!st || e.target.closest('button,.dial') || e.button !== 0) return;
     sticker = {el: st, from: Number(st.dataset.index), x0: e.clientX, moved: false, pointer: e.pointerId};
   });
   strip.addEventListener('pointermove', e => {
@@ -325,6 +393,7 @@ export function createToolRack(root, {defs, text, art, graphs, onAction}) {
   // 拖拉中用：不重建 DOM，不然會打斷拖拉。
   function update(v) {
     view = v;
+    if (v.mode === 'all') return; // 正在轉的那顆自己會動
     const s = slotOf(v.open) ?? v.chain[0];
     if (!s) return;
     for (const r of wrap.querySelectorAll('[data-prange]')) {

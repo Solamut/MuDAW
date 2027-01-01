@@ -45,6 +45,10 @@
         <button type="button" class="ic-btn" id="btnCut" data-tip="cut" data-icon="cut" data-help="cut"></button>
         <button type="button" class="ic-btn toggle" id="btnSnap" aria-pressed="true" data-tip="snap" data-icon="snap" data-help="snap"></button>
       </div>
+      <div class="tool-set">
+        <button type="button" class="ic-btn toggle" id="btnAuto" aria-pressed="false" data-tip="autoBtn" data-icon="auto" data-help="auto"></button>
+        <button type="button" class="ic-btn" id="btnReverb" aria-haspopup="dialog" data-tip="reverbBtn" data-icon="reverb" data-help="reverb"></button>
+      </div>
       <span class="sync-chip" id="syncChip" role="status" hidden></span>
       <div class="tool-set end">
         <button type="button" class="ic-btn" id="latChip" aria-haspopup="dialog" data-icon="latency" data-help="latency"></button>
@@ -84,7 +88,6 @@
     </div>
     <div class="rack-body" id="rackBody">
       <div id="toolRack"></div>
-      <div class="empty-toolbox scroller" id="emptyBox" hidden></div>
       <div class="sweep" id="sweep" aria-hidden="true"></div>
     </div>
   </section>
@@ -104,7 +107,10 @@
   <div class="pn-card"><img src="{{art:mujiu-logo.svg}}" alt="沐玖 mujiu" width="180" height="74"><h1 id="noticeTitle"></h1><p id="noticeBody"></p><p class="pn-links"><button type="button" class="link-btn" data-open="privacy" data-t="privacyBtn"></button><button type="button" class="link-btn" data-open="legal" data-t="legalBtn"></button><a class="link-btn" data-source target="_blank" rel="noopener noreferrer" data-t="sourceBtn"></a></p></div>
 </div>
 
-<dialog id="pickerDlg" class="ss-dialog"><h2 class="dlg-title" data-t="pickerTitle"></h2><div class="picker-grid" id="pickerGrid"></div><div class="dlg-acts"><button type="button" class="t-btn" id="pickerCopy"></button><button type="button" class="t-btn" id="pickerClose" data-t="close"></button></div></dialog>
+<dialog id="pickerDlg" class="ss-dialog"><div class="pk-head"><h2 class="dlg-title" data-t="pickerTitle"></h2><label class="pk-find" data-icon="search"><input type="search" id="pickerFind" data-tip="searchFx" autocomplete="off" spellcheck="false" enterkeyhint="search"></label><button type="button" class="ic-btn" id="pickerClose" data-tip="close" data-icon="close"></button></div>
+  <div class="pk-body"><div class="pk-kinds scroller" id="pickerKinds" role="group" data-tip="pickerTitle"></div><div class="pk-list scroller" id="pickerGrid"></div></div><div class="pk-foot"><button type="button" class="t-btn" id="pickerCopy"></button></div></dialog>
+
+<dialog id="reverbDlg" class="ss-dialog"><h2 class="dlg-title" data-t="reverbTitle"></h2><p class="dlg-note" data-t="reverbNote"></p><div id="reverbBody"></div><div class="dlg-acts"><button type="button" class="t-btn" id="reverbClose" data-t="close"></button></div></dialog>
 
 <dialog id="inputDlg" class="ss-dialog"><h2 class="dlg-title" data-t="inputTitle"></h2><p class="dlg-meta" data-t="inputBody"></p>
   <fieldset class="set-row"><legend class="sr-only" data-t="inputTitle"></legend><div class="seg"><label><input type="radio" name="inputKind" value="follow"><span data-t="inputPickAuto"></span></label><label><input type="radio" name="inputKind" value="manual"><span data-t="inputPickManual"></span></label></div> <input type="text" class="fx-num" id="inputDb" data-label="inputTitle" autocomplete="off"> dB <button type="button" class="t-btn" id="inputMeasure" data-t="inputMeasure"></button></fieldset>

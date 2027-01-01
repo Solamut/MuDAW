@@ -13,18 +13,20 @@ import {DraftStore, MemoryKV, TakeJournal, joinChunks} from '../core/draft.mjs';
 import {packBundle, readBundle} from '../core/bundle.mjs';
 import {peaks, PEAK_HOP, snap, beatFrames, assemble} from '../core/timeline.mjs';
 import {probe, detect, placeTake} from '../core/latency.mjs';
+import {MIX, ROOM_ORDER, ROOM_PARAMS, freshReverb, height, level, mixOf, reverbUsed, sends, valueAt} from '../core/automation.mjs';
 import {wav24, wav24Writer, floatHead, floatBody} from '../core/wav.mjs';
-import {TAPS, stemTracks, stemBytes, exportStems} from '../core/stems.mjs';
+import {REVERB, TAPS, stemTracks, stemBytes, exportStems} from '../core/stems.mjs';
 import {zip, crc32} from '../core/zip.mjs';
 import {EqProbe} from '../core/probe.mjs';
 import {createToolRack} from './toolrack.mjs';
 import {createLive} from '../core/live-control.mjs';
 import {Spectrum} from '../core/spectrum.mjs';
 import {Loudness} from '../../../web/app/engine.mjs';
-import {paramNames, EQ_TYPES, fxName} from './fx-layout.mjs';
+import {paramNames, EQ_TYPES, KINDS, formatValue, fromPos, toPos, fxName} from './fx-layout.mjs';
 import {GRAPHS} from './graphs.mjs';
 import {HELP, icon, createHelp} from './help.mjs';
 import {createLayout} from './layout.mjs';
+import {autoOptions, createAutoLane, formatAuto} from './auto-lane.mjs';
 import {createMobile, isPhone} from './mobile.mjs';
 
 const $ = id => document.getElementById(id);
@@ -68,7 +70,7 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
   $('shell').hidden = phone;
 
   const ui = {sel: null, clip: null, band: 6, more: false, zoom: 40, playing: false, rec: null, arming: false, exporting: null, pos: 0,
-    rev: 0, savedRev: 0, backedRev: 0, dirtyAt: 0, saving: false, alert: '', rackOpen: false, takes: new Set(), hear: null, swap: null, loop: false, busy: {}, storage: 'ok',
+    rev: 0, savedRev: 0, backedRev: 0, dirtyAt: 0, saving: false, alert: '', fxView: 'all', auto: false, autoKey: new Map(), rackOpen: false, takes: new Set(), hear: null, swap: null, loop: false, busy: {}, storage: 'ok',
     meters: {tracks: {}, L: 0, R: 0, acted: 0}, processing: false, focus: null, curve: null, curveKey: '', ab: new Map(), compare: null, range: null};
   const sourcePeaks = new Map();
 
@@ -100,7 +102,7 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
         platform.audio.toMixer({type: 'show', id, key: current.get(id)});
       }
     },
-    async exportMix({tracks, limiter, frames, keys, chunk, progress, stale, onChunk}) {
+    async exportMix({tracks, limiter, reverb, busOnly, frames, keys, chunk, progress, stale, onChunk}) {
       if (!await ensureAudio()) throw new Error('audio');
       const serial = ++exportSerial, L = onChunk ? null : new Float32Array(frames), R = onChunk ? null : new Float32Array(frames);
       let lim = null;
@@ -112,9 +114,10 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
           const timer = setTimeout(() => end(reject, new Error('mixer')), 15000);
           const watch = setInterval(() => { if (stale()) end(resolve, null); }, 100);
           const off = platform.audio.onMixer(x => { if (x.type === 'export-chunk' && x.serial === serial && x.from === from) end(resolve, x); });
-          platform.audio.toMixer({type: 'export', serial, from, n, last: from + n >= frames, keys, limiter, tracks: tracks.map(({id, vol, pan, mute, solo}) => ({id, vol, pan, mute, solo}))});
+          platform.audio.toMixer({type: 'export', serial, from, n, last: from + n >= frames, keys, limiter, ...(from ? {} : {reverb, busOnly, tracks})});
         });
         if (!m) return null;
+        if (m.error) throw new Error('mixer');
         if (m.moved) return {moved: true};
         if (onChunk) onChunk(m.L, m.R, from); else { L.set(m.L, from); R.set(m.R, from); }
         lim = m.limiter;
@@ -417,14 +420,14 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
     const btn = (t, act, ic, label, extra = '') => `<button type="button" class="trk-btn ${act}" data-act="${act}" data-help="${act}" aria-label="${esc(label)}"${extra}>${icon(ic)}</button>`;
     $('trackHeaders').innerHTML = p.tracks.map(t => {
       const isSel = t.id === ui.sel, name = esc(trackName(t)), press = v => ` aria-pressed="${!!v}"`;
-      return `<div class="th-row${isSel ? ' selected' : ''}${t.mute || (anySolo && !t.solo) ? ' silent' : ''}" data-track="${t.id}" data-help="track" style="--t-color:${t.color};height:${layout.height(t.id)}px">
+      return `<div class="th-row${ui.auto ? ' autos' : ''}${isSel ? ' selected' : ''}${t.mute || (anySolo && !t.solo) ? ' silent' : ''}" data-track="${t.id}" data-help="track" style="--t-color:${t.color};height:${layout.height(t.id)}px">
         <div class="th-top"><span class="th-tag" role="img" aria-label="${esc(trackTag(t))}">${icon(t.kind === 'backing' ? 'note' : vocals().indexOf(t) === 0 ? 'mic' : 'mics')}</span><span class="th-name">${name}</span>
-          ${t.takes ? `<button type="button" class="th-takes" data-act="takes" data-help="takes" aria-expanded="${ui.takes.has(t.id)}">${icon('takes')}<span>${t.takes.length}</span></button>` : ''}<button type="button" class="th-fx-badge" data-act="fx" data-help="fx">${icon('fx')}<span data-busy="${t.id}"></span></button>
+          ${t.takes ? `<button type="button" class="th-takes" data-act="takes" data-help="takes" aria-expanded="${ui.takes.has(t.id)}">${icon('takes')}<span>${t.takes.length}</span></button>` : ''}${ui.auto ? autoNow(t) : E.automated(t).length ? `<button type="button" class="trk-btn th-auto" data-act="auto-open" data-help="autoOpen" aria-label="${esc(fill(S.autoOpen, trackName(t)))}">${icon('auto')}</button>` : ''}<button type="button" class="th-fx-badge" data-act="fx"data-help="fx">${icon('fx')}<span data-busy="${t.id}"></span></button>
           ${t.kind === 'vocal' ? `<button type="button" class="th-x" data-act="remove" data-help="removeTrack" aria-label="${esc(S.removeTrack)}">${icon('close')}</button>` : ''}</div>
         <div class="th-bot">${btn(t, 'mute', 'mute', S.muteTip, press(t.mute))}${btn(t, 'solo', 'solo', S.soloTip, press(t.solo))}${t.kind === 'vocal' ? btn(t, 'arm', 'rec', S.armTip, press(t.arm)) : '<span class="trk-gap"></span>'}
-          <input type="range" class="ss-range" data-act="vol" data-help="vol" min="-36" max="6" step="0.5" value="${t.vol}" aria-label="${esc(fill(S.vol, trackName(t)))}">
-          <input type="range" class="ss-range pan-range" data-act="pan" data-help="pan" min="-50" max="50" step="1" value="${Math.round(t.pan * 50)}" aria-label="${esc(fill(S.pan, trackName(t)))}">
-          <span class="th-db">${fmtDb(t.vol)}</span>
+          ${ui.auto ? autoHead(t) : `<input type="range" class="ss-range" data-act="vol" data-help="${t.auto?.vol ? 'fxAuto' : 'vol'}" min="-36" max="6" step="0.5" value="${t.vol}" aria-label="${esc(fill(S.vol, trackName(t)))}"${t.auto?.vol ? ` disabled data-ride="${t.id}"` : ''}>
+          <input type="range" class="ss-range pan-range" data-act="pan" data-help="${t.auto?.pan ? 'fxAuto' : 'pan'}" min="-50" max="50" step="1" value="${Math.round(t.pan * 50)}" aria-label="${esc(fill(S.pan, trackName(t)))}"${t.auto?.pan ? ` disabled data-ride="${t.id}"` : ''}>
+          <span class="th-db">${fmtDb(t.vol)}</span>`}
         </div>
         <div class="th-meter" aria-hidden="true"><i data-meter="${t.id}" style="--lvl:0%"></i></div>
         <div class="grip grip-y" role="separator" tabindex="0" aria-orientation="horizontal" data-act="size" data-help="sizeRow"></div></div>${takeRows(t).map((k, i) => `<div class="tk-head" data-track="${t.id}" data-take="${k.id}" role="group" style="height:${TAKE_H}px"><span class="tk-name">${esc(takeName(k, i))}</span>${[['hear', 'solo', S.takeHear], ['swap', 'swap', S.takeSwap], ['use', 'check', S.takeUse], ['drop', 'close', S.takeDrop]].map(([act, ic, label]) => `<button type="button" class="trk-btn tk-${act}" data-take-act="${act}" data-help="take-${act}" aria-label="${esc(label)}">${icon(ic)}</button>`).join('')}</div>`).join('')}`;
@@ -432,7 +435,7 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
     $('trackHeaders').querySelectorAll('input[type=range]').forEach(syncRange);
     layout.applyRows();
     for (const t of p.tracks) paintBusy(t.id);
-    paintTakes();
+    paintTakes(); paintRides();
     if (kept) document.querySelector(`.tk-head[data-take="${kept[0]}"] [data-take-act="${kept[1] === 'swap' ? 'use' : kept[1]}"]`)?.focus(); // 改用之後「改用這次」就停用了
     if (back) document.querySelector(`.th-row[data-track="${back[0]}"] [data-act="${back[1]}"]`)?.focus();
   }
@@ -546,6 +549,7 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
     const p = P(), anySolo = p.tracks.some(t => t.solo && !t.mute), lone = soloing(p), empty = !p.tracks.some(t => t.clips.length);
     // 所有片段共用一個 Tab 停點；重畫後還原焦點
     const stop = (findClip(p, ui.clip) ?? {clip: p.tracks.flatMap(t => t.clips)[0]}).clip?.id, had = document.activeElement?.closest?.('#lanes .clip')?.dataset.clip;
+    $('lanesInner').style.setProperty('--len', `${px(lenFrames())}px`);
     $('lanes').innerHTML = p.tracks.map(t => {
       const silent = t.mute || (anySolo && !t.solo);
       let inner = t.clips.map(c => `<div class="clip${c.id === ui.clip ? ' sel' : ''}${clipHeard(c, lone) ? '' : ' off'}" data-clip="${c.id}" tabindex="${c.id === stop ? 0 : -1}" role="button" aria-pressed="${c.id === ui.clip}" aria-label="${esc(fill(S.clipBar, c.name || p.sources[c.source]?.name || ''))}" data-help="clip" style="left:${px(c.at)}px;width:${Math.max(2, px(c.length))}px;--c-bg:${t.color}">
@@ -553,7 +557,7 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
       const drop = (ic, title, acts) => `<div class="drop-zone">${icon(ic)}<b>${esc(title)}</b>${acts}</div>`, pick = (act, ic, text) => `<button type="button" class="t-btn" data-act="${act}">${ic ? icon(ic) : ''}${esc(text)}</button>`;
       if (empty && t.kind === 'backing') inner = drop('note', S.dropBacking, pick('pick-backing', '', S.pickBacking));
       else if (empty && t.id === vocals()[0]?.id) inner = drop('mic', S.dropVocal, pick('rec', 'rec', S.startRec) + pick('pick-vocal', '', S.importVocal));
-      return `<div class="lane${t.id === ui.sel ? ' selected' : ''}${silent ? ' muted' : ''}" data-track="${t.id}" data-help="lane" style="height:${layout.height(t.id)}px">${inner}</div>${takeRows(t).map(k => `<div class="tk-lane" data-track="${t.id}" data-take="${k.id}" data-help="takeLane" style="height:${TAKE_H}px;--c-bg:${t.color}"><div class="tk-clip" data-take="${k.id}" style="left:${px(k.at)}px;width:${Math.max(2, px(k.length))}px"><canvas></canvas></div><div class="tk-uses"></div></div>`).join('')}`;
+      return `<div class="lane${t.id === ui.sel ? ' selected' : ''}${silent ? ' muted' : ''}" data-track="${t.id}" data-help="lane" style="height:${layout.height(t.id)}px">${inner}${ui.auto ? autoLane.html(t) : ''}</div>${takeRows(t).map(k => `<div class="tk-lane" data-track="${t.id}" data-take="${k.id}" data-help="takeLane" style="height:${TAKE_H}px;--c-bg:${t.color}"><div class="tk-clip" data-take="${k.id}" style="left:${px(k.at)}px;width:${Math.max(2, px(k.length))}px"><canvas></canvas></div><div class="tk-uses"></div></div>`).join('')}`;
     }).join('');
     if (had) document.querySelector(`.clip[data-clip="${findClip(p, had) ? had : stop}"]`)?.focus({preventScroll: true});
     layout.applyRows(); paintPlayhead(); placeBar(); paintTakes();
@@ -591,6 +595,7 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
     if (mob) return mob.tick();
     $('playhead').style.left = `${px(ui.pos)}px`;
     $('timeCur').textContent = fmtTime(Math.max(0, ui.pos) / RATE);
+    paintRides();
   }
 
   // ===== 效果鏈 =====
@@ -604,10 +609,7 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
     $('rackTrackPill').style.setProperty('--t-color', t.color);
     $('btnBypassAll').setAttribute('aria-pressed', t.bypassAll || ui.compare === t.id); $('btnBypassAll').setAttribute('aria-label', S.bypassAll);
     $('bypassNote').textContent = t.bypassAll && t.chain.length ? S.bypassedAll : ui.compare === t.id ? S.comparing : '';
-    // 什麼都還沒有時，列出十款工具。
-    const blank = !P().tracks.some(x => x.clips.length) && !t.chain.length;
-    $('emptyBox').hidden = !blank; $('toolRack').hidden = blank; $('btnBypassAll').hidden = !t.chain.length;
-    if (blank) $('emptyBox').innerHTML = ORDER.map(toolBtn).join('');
+    $('btnBypassAll').hidden = !t.chain.length;
     $('presetsBar').innerHTML = icon('wand') + Object.keys(L.scenes).map(id => `<button type="button" class="preset-chip" data-preset="${id}" data-help="scene:${id}" aria-pressed="${t.preset === id}">${esc(L.scenes[id][0])}</button>`).join('');
     // 收合時的摘要。
     $('rackMini').innerHTML = t.chain.map(s => `<button type="button" class="mini-tool${s.on && !t.bypassAll ? '' : ' off'}" data-mini="${keyOf(s)}" data-help="tool:${s.id}" aria-label="${esc(fxName(t.chain, s, L.tools[s.id].fn))}：${s.on && !t.bypassAll ? S.on : S.off}"><img src="${art[s.id]}" alt=""></button>`).join('');
@@ -617,13 +619,13 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
   // 效果鏈和面板本身，桌機和手機共用。
   function fillRack(t) {
     const at = openSlot(t), open = at ? keyOf(at) : null, eq = at?.id === 'eq' ? at : null;
-    if (eq && (mob || ui.rackOpen !== false)) wantEq();
+    if (eq && (mob || ui.rackOpen && ui.fxView === 'one')) wantEq();
     if (eq && eqProbe) {
       const key = JSON.stringify(eq.values);
       if (key !== ui.curveKey) { ui.curve = eqProbe.measure(eq.values); ui.curveKey = key; }
     }
     const st = ui.busy[t.id];
-    rack.render({chain: t.chain, open, bypassAll: t.bypassAll, band: ui.band, more: ui.more, busy: !!st?.busy, progress: st?.progress, preview: !!st?.preview, busyText: st?.busy ? busyText(st) : null, curve: eq ? ui.curve : null, focus: ui.focus,
+    rack.render({mode: mob ? null : t.chain.length ? ui.fxView : 'all', send: {value: t.send ?? MIX.send.min, auto: !!t.auto?.send}, chain: t.chain, open, bypassAll: t.bypassAll, band: ui.band, more: ui.more, busy: !!st?.busy, progress: st?.progress, preview: !!st?.preview, busyText: st?.busy ? busyText(st) : null, curve: eq ? ui.curve : null, focus: ui.focus,
       live: !!fx?.active(t.id), monitor: fx?.monitor, defaults: fresh, ab: ui.ab.get(`${t.id}:${open}`), input: inputText(t)});
     if (fx.monitor && fx.monitor.id !== open) { fx.setMonitor(null); rack.render({...rack.view, monitor: null}); }
     fx.setTap(open);
@@ -647,13 +649,13 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
   $('inputOk').onclick = () => {
     const auto = $('inputDlg').querySelector('[value="follow"]').checked, v = Number($('inputDb').value.replace(',', '.').replace('−', '-'));
     if (!auto && !Number.isFinite(v)) return $('inputDb').select();
-    change('input', p => { const t = track(p, ui.sel); const fader = d => { t.vol = Math.max(-60, Math.min(12, Math.round((t.vol + d) * 10) / 10)); };
+    change('input', p => { const t = track(p, ui.sel); const fader = d => E.shiftVol(p, ui.sel, d);
       delete t.inputAuto;
       if (auto) { if (t.input && t.chain.length) { fader(t.input); toast(S.inputKept, 7000); } delete t.input; delete t.inputSet; } else {
       // 固定的不除回，推桿補回來，音量才不會突然變
       if (t.input === undefined && t.chain.length) { fader(-v); toast(S.inputKept, 7000); }
       t.input = Math.max(-40, Math.min(60, v)); t.inputSet = true; } });
-    $('inputDlg').close(); paintHeaders(); paintRack(); sendParams();
+    $('inputDlg').close(); paintHeaders(); paintLanes(); paintRack(); sendParams();
   };
   $('inputMeasure').onclick = () => { const v = engine.loudGain(sel(), P()); if (v === null) return; $('inputDb').value = v.toFixed(1); $('inputDb').oninput(); };
   $('inputCancel').onclick = () => $('inputDlg').close();
@@ -685,7 +687,6 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
       return f => { const b = Math.floor((f + m.offset) / m.hop); return b < 0 || b >= blocks ? null : m.data[b * m.count + k]; };
     }};
   }
-  const toolBtn = id => `<button type="button" class="pick-tool-btn" data-add="${id}" data-help="tool:${id}"><img src="${art[id]}" alt=""><span>${esc(L.tools[id].fn)}</span></button>`;
   // 視窗太矮放不下時先收著，變高了再打開
   function showRack() {
     const on = ui.rackOpen && !layout.tight();
@@ -704,8 +705,7 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
   $('btnRack').onclick = () => toggleRack();
   $('rackMini').onclick = e => { const b = e.target.closest('[data-mini]'); if (b) { toggleRack(true, b.dataset.mini); document.querySelector(`.tool-sticker[data-tool="${b.dataset.mini}"]`)?.focus(); } };
   // 一鍵調聲：每次套用都量一次輸入增益，存成固定值；之後補錄不會讓門檻跑掉。
-  const applyPreset = (id, name) => { const t = track(P(), id), input = engine.loudGain({...t, chain: presetChain(name)}, P()) ?? 0; change('preset', p => E.applyPreset(p, id, name, input)); };
-  $('emptyBox').onclick = e => { const b = e.target.closest('[data-add]'); if (b) { change('tool', p => E.addTool(p, ui.sel, b.dataset.add)); paintHeaders(); paintRack(); } };
+  const applyPreset = (id, name) => { const t = track(P(), id), input = engine.loudGain({...t, chain: presetChain(name)}, P()) ?? 0, lost = t.chain.some(s => s.auto); change('preset', p => E.applyPreset(p, id, name, input)); ui.fxView = 'all'; if (lost) toast(S.presetAuto, 7000); };
   function rackAction(a) {
     const id = ui.sel, t = sel();
     if (a.type !== 'params' && a.type !== 'commit' && a.type !== 'listen' && fx.monitor) fx.setMonitor(null);
@@ -723,7 +723,11 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
       ui.ab.set(key, {side: ab.side === 'A' ? 'B' : 'A', other: values});
       change('ab', p => { track(p, id).chain.find(s => keyOf(s) === a.id).values = {...ab.other}; track(p, id).preset = null; }); paintRack(); return;
     }
-    if (a.type === 'open') { doc.quiet(p => { track(p, id).open = a.id; }); ui.more = false; paintRack(); return; }
+    if (a.type === 'overview') { ui.fxView = 'all'; paintRack(); $('toolRack').querySelector(`[data-tune="${t.open}"]`)?.focus({preventScroll: true}); return; }
+    if (a.type === 'auto') return openAuto(id, a.key);
+    if (a.type === 'reverb') return openReverb();
+    if (a.type === 'send') { setSend(id, a.value, a.merge); if (!a.merge) paintRack(); return; }
+    if (a.type === 'open') { ui.fxView = 'one'; doc.quiet(p => { track(p, id).open = a.id; }); ui.more = false; paintRack(); return; }
     if (a.type === 'band') { ui.band = a.band; paintRack(); return; }
     if (a.type === 'more') { ui.more = !ui.more; paintRack(); return; }
     if (a.type === 'add') return openPicker();
@@ -756,20 +760,118 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
   function sweep() { const el = $('sweep'); el.textContent = S.sweep; el.classList.remove('go'); void el.offsetWidth; el.classList.add('go'); }
   // 舊專案可能存著整軌關閉，按一下先打開。
   $('btnBypassAll').onclick = () => { if (sel().bypassAll) { change('bypass', p => { track(p, ui.sel).bypassAll = false; }); paintRack(); } else compare(!ui.compare); };
-  function openPicker() {
-    const t = sel(), full = t.chain.length >= MAX_FX, at = openSlot(t);
-    $('pickerGrid').innerHTML = full ? `<p class="picker-all">${esc(fill(S.pickerFull, MAX_FX))}</p>` : ORDER.map(toolBtn).join('');
+  // 加效果器：左邊分類、右邊清單，點一列就加入並打開。
+  let kind0 = 'all';
+  const KIND = Object.entries(KINDS).flatMap(([k, ids]) => ids.map(id => [id, k]));
+  const findText = id => [id, L.tools[id].fn, L.tools[id].nick, L.tools[id].role, TOOLS[id].name, ...LANG_ORDER.map(k => HELP[k].fn[id])].join(' ').toLowerCase();
+  function paintPicker() {
+    const t = sel(), full = t.chain.length >= MAX_FX, at = openSlot(t), word = $('pickerFind').value.trim().toLowerCase();
+    $('pickerKinds').innerHTML = ['all', ...Object.keys(KINDS)].map(k => `<button type="button" data-kind="${k}" aria-pressed="${!word && k === kind0}">${esc(S[`kind-${k}`])}</button>`).join('');
+    // 搜尋時找全部的分類。
+    const list = KIND.filter(([id, k]) => word ? findText(id).includes(word) : kind0 === 'all' || k === kind0);
+    $('pickerGrid').innerHTML = full ? `<p class="picker-all">${esc(fill(S.pickerFull, MAX_FX))}</p>` : list.map(([id, k]) => `<button type="button" class="pick-row" data-add="${id}"><img src="${art[id]}" alt="" width="40" height="40"><span><b>${esc(L.tools[id].fn)}</b><i>${esc(L.tools[id].nick)}</i></span><small>${esc(L.tools[id].role)}</small>${word || kind0 === 'all' ? `<em>${esc(S[`kind-${k}`])}</em>` : ''}</button>`).join('') || `<p class="picker-all">${esc(S.searchNone)}</p>`;
     $('pickerCopy').hidden = full || !at; if (at) $('pickerCopy').textContent = fill(S.copyTool, fxName(t.chain, at, L.tools[at.id].fn));
-    $('pickerDlg').showModal();
   }
-  $('pickerGrid').onclick = e => {
-    const b = e.target.closest('[data-add]');
-    if (!b) return;
-    change('tool', p => E.addTool(p, ui.sel, b.dataset.add)); ui.ab.delete(`${ui.sel}:${sel().open}`); // 編號可能是之前用過的
-    $('pickerDlg').close(); paintHeaders(); paintRack();
-  };
-  $('pickerCopy').onclick = () => { const at = openSlot(sel()); if (at) change('tool', p => E.copyTool(p, ui.sel, keyOf(at))); ui.ab.delete(`${ui.sel}:${sel().open}`); $('pickerDlg').close(); paintHeaders(); paintRack(); };
+  function openPicker() {
+    kind0 = 'all'; $('pickerFind').value = ''; paintPicker();
+    $('pickerFind').placeholder = S.searchFx; $('pickerDlg').showModal(); $('pickerGrid').scrollTop = 0; $('pickerKinds').querySelector('button').focus(); // 手機不要一打開就跳出鍵盤
+  }
+  $('pickerFind').oninput = paintPicker;
+  $('pickerKinds').onclick = e => { const b = e.target.closest('[data-kind]'); if (!b) return; kind0 = b.dataset.kind; $('pickerFind').value = ''; paintPicker(); $('pickerKinds').querySelector(`[data-kind="${kind0}"]`).focus(); $('pickerGrid').scrollTop = 0; };
+  const added = () => { ui.ab.delete(`${ui.sel}:${sel().open}`); ui.fxView = 'one'; $('pickerDlg').close(); paintHeaders(); paintRack(); }; // 編號可能是之前用過的
+  $('pickerGrid').onclick = e => { const b = e.target.closest('[data-add]'); if (b && change('tool', p => E.addTool(p, ui.sel, b.dataset.add))) added(); };
+  $('pickerCopy').onclick = () => { const at = openSlot(sel()); if (at && change('tool', p => E.copyTool(p, ui.sel, keyOf(at)))) added(); };
   $('pickerClose').onclick = () => $('pickerDlg').close();
+
+  // ===== 殘響回送：整首一個空間，各軌自己送 =====
+  const roomName = r => r.room ? S[`room-${r.room}`] : S.roomOwn;
+  const sendAt = u => u <= 2 ? MIX.send.min : Math.round(level(MIX.send, u / 1000) * 10) / 10, sendPos = v => Math.round(height(MIX.send, v) * 1000), sendText = v => v <= MIX.send.min ? S.sendOff : fmtDb(v);
+  function setSend(id, v, merge) {
+    const t = track(P(), id), first = !sends(t) && v > MIX.send.min;
+    change('send', p => E.setSend(p, id, v), merge); sendParams();
+    if (first && !ui.twiceTold && t.chain.some(s => s.id === 'space' && s.on)) { ui.twiceTold = true; toast(S.reverbTwice, 8000); }
+  }
+  const verbParams = () => TOOLS.space.params.filter(q => ROOM_PARAMS.includes(q.id));
+  function paintReverb() {
+    const p = P(), r = p.reverb ?? freshReverb(), names = paramNames('space', lang), act = document.activeElement?.closest?.('#reverbBody') && document.activeElement.dataset.rv;
+    const row = (key, name, pos, text, extra = '') => `<div class="rv-row"><span>${extra}${esc(name)}</span>${pos === null ? `<button type="button" class="fx-auto" data-rv="${key}" data-rv-auto>${esc(S.autoBtn)}</button>` : `<input type="range" class="ss-range" data-rv="${key}" min="0" max="1000" step="1" value="${pos}" aria-label="${esc(name)}" aria-valuetext="${esc(text)}"><output>${esc(text)}</output>`}</div>`;
+    const open = $('reverbBody').querySelector('details')?.open;
+    $('reverbBody').innerHTML = `<label class="dlg-check"><input type="checkbox" data-rv="on"${r.on ? ' checked' : ''}> <span>${esc(S.reverbOn)}</span></label>
+      <div class="rv-rooms" role="group" aria-label="${esc(S.reverbTitle)}">${ROOM_ORDER.map(k => `<button type="button" data-rv="room:${k}" aria-pressed="${r.room === k}">${esc(S[`room-${k}`])}</button>`).join('')}</div>
+      ${row('vol', S.reverbVol, sendPos(r.vol), fmtDb(r.vol))}
+      <h3 class="dlg-sub">${esc(S.reverbSends)}</h3>${p.tracks.map(t => row(`send:${t.id}`, trackName(t), t.auto?.send ? null : sendPos(t.send ?? MIX.send.min), sendText(t.send ?? MIX.send.min), `<i class="rv-dot" style="background:${t.color}"></i>`)).join('')}
+      <details${open ? ' open' : ''}><summary>${esc(S.reverbShape)}</summary>${verbParams().map(q => row(`set:${q.id}`, names[q.id] ?? q.id, Math.round(toPos(q, r.values[q.id])), formatValue(q, r.values[q.id]))).join('')}</details>`;
+    $('reverbBody').querySelectorAll('input[type=range]').forEach(syncRange);
+    if (act) $('reverbBody').querySelector(`[data-rv="${act}"]`)?.focus();
+  }
+  function openReverb() { if (locked()) return; paintReverb(); $('reverbDlg').showModal(); }
+  let rvTurn = 0;
+  $('reverbBody').addEventListener('pointerdown', () => { ++rvTurn; });
+  $('reverbBody').addEventListener('input', e => {
+    const i = e.target, [what, id] = (i.dataset.rv ?? '').split(':'), u = Number(i.value), merge = `rv:${i.dataset.rv}:${rvTurn}`;
+    if (i.type !== 'range') return;
+    let text;
+    if (what === 'vol') { const v = sendAt(u); change('reverb', p => E.setReverb(p, {vol: v}), merge); text = fmtDb(v); }
+    else if (what === 'send') { const v = sendAt(u); setSend(id, v, merge); text = sendText(v); }
+    else { const q = TOOLS.space.params.find(x => x.id === id), v = fromPos(q, u); change('reverb', p => E.setReverb(p, {[id]: v}), merge); text = formatValue(q, v); $('reverbBody').querySelectorAll('.rv-rooms button').forEach(b => b.setAttribute('aria-pressed', false)); }
+    syncRange(i); i.setAttribute('aria-valuetext', text); i.parentElement.querySelector('output').textContent = text; sendParams();
+  });
+  $('reverbBody').addEventListener('change', e => { if (e.target.dataset.rv === 'on') { change('reverb', p => E.setReverb(p, {on: e.target.checked})); sendParams(); } else doc.settle(); });
+  $('reverbBody').addEventListener('click', e => {
+    const b = e.target.closest('button[data-rv]'); if (!b) return;
+    const [what, id] = b.dataset.rv.split(':');
+    if (what === 'room') { change('reverb', p => E.setRoom(p, id)); sendParams(); paintReverb(); }
+    else if (what === 'send') { $('reverbDlg').close(); openAuto(id, 'send'); }
+  });
+  $('reverbClose').onclick = () => $('reverbDlg').close();
+  $('reverbDlg').addEventListener('close', () => { paintRack(); if (mob) mob.paint(); });
+  $('btnReverb').onclick = openReverb;
+
+  // ===== 自動化：打開後曲線疊在片段上，標頭的推桿換成參數選單 =====
+  const autoNames = t => ({text: S, toolName: s => fxName(t.chain, s, L.tools[s.id].fn), paramName: (tool, pid) => { const n = paramNames(tool, lang), band = tool === 'eq' && /\d$/.test(pid) ? pid.at(-1) : ''; return band ? `${fill(S.band, band)} ${n[pid.replace(/\d+$/, '')] ?? pid}` : n[pid] ?? pid; }});
+  const autoKeyOf = t => { const k = ui.autoKey.get(t.id); return k && E.autoOf(t, k) ? k : E.automated(t)[0] ?? 'vol'; };
+  function autoName(t, key) { const a = E.autoOf(t, key), n = autoNames(t); return a.slot ? `${n.toolName(a.slot)} ${n.paramName(a.slot.id, a.param)}` : {vol: S.autoVol, pan: S.autoPan, send: S.send}[key]; }
+  const valueNow = (t, key) => { const a = E.autoOf(t, key); return a.points.length ? valueAt(a.points, a.q, Math.max(0, ui.pos)) : a.base; };
+  const autoHost = (root, total, more = {}) => createAutoLane({root, project: P, total, keyOf: autoKeyOf, name: (t, key) => `${trackName(t)} ${autoName(t, key)}`, locked, change, settle: () => doc.settle(), revert: k => doc.revert(k),
+    full: () => toast(S.autoFull, 6000), snap: (f, e) => snap(f, P().bpm, RATE, P().snap && !e.ctrlKey && !e.metaKey), onPick: () => {}, onEdit: () => sendParams(), ...more});
+  const autoLane = phone ? null : autoHost($('lanes'), () => lenFrames(), {onPick: id => {
+    ui.clip = null; markClip(); placeBar(); // 不然按刪除會刪到看不見的片段
+    if (ui.sel === id) return;
+    ui.sel = id; ui.more = false; focus(); paintHeaders(); paintRack(); document.querySelectorAll('.lane').forEach(l => l.classList.toggle('selected', l.dataset.track === id));
+  }, onEdit: (id, key) => { sendParams(); paintAutoHead(id); if (key?.includes('/') || key === 'send') paintRack(); }});
+  const autoNow = t => `<output class="th-db" data-ride="${t.id}">${esc(formatAuto(autoKeyOf(t), E.autoOf(t, autoKeyOf(t)).q, valueNow(t, autoKeyOf(t))))}</output>`;
+  const autoHead = t => { const key = autoKeyOf(t), on = !!E.autoOf(t, key).points.length; return `<select class="auto-pick" data-act="auto-key" data-help="autoPick" aria-label="${esc(fill(S.autoPick, trackName(t)))}">${autoOptions(t, key, autoNames(t))}</select>
+    <button type="button" class="trk-btn" data-act="auto-add" data-help="autoAdd" aria-label="${esc(S.autoAdd)}">${icon('plus')}</button><button type="button" class="trk-btn" data-act="auto-clear" data-help="autoClear" aria-label="${esc(S.autoClear)}"${on ? '' : ' disabled'}>${icon('trash')}</button>`; };
+  function paintAutoHead(id) {
+    const t = track(P(), id), row = document.querySelector(`.th-row[data-track="${id}"]`), pick = row?.querySelector('.auto-pick');
+    if (!t || !pick) return;
+    if (document.activeElement !== pick) pick.innerHTML = autoOptions(t, autoKeyOf(t), autoNames(t));
+    row.querySelector('[data-act="auto-clear"]').disabled = !E.autoOf(t, autoKeyOf(t)).points.length;
+    paintRides();
+  }
+  // 播放線走到哪，標頭就顯示那裡的值。
+  function paintRides() {
+    for (const el of document.querySelectorAll('#trackHeaders [data-ride]')) {
+      const t = track(P(), el.dataset.ride); if (!t) continue;
+      if (el.tagName === 'OUTPUT') { const key = autoKeyOf(t), s = formatAuto(key, E.autoOf(t, key).q, valueNow(t, key)); if (el.textContent !== s) el.textContent = s; continue; }
+      const v = valueNow(t, el.dataset.act); el.value = el.dataset.act === 'pan' ? Math.round(v * 50) : v; syncRange(el);
+      if (el.dataset.act === 'vol') el.closest('.th-row').querySelector('.th-db').textContent = formatAuto('vol', null, v);
+    }
+  }
+  function setAutoMode(on) {
+    if (mob) return mob.setAuto(on);
+    ui.auto = on; $('btnAuto').setAttribute('aria-pressed', on); document.body.classList.toggle('automating', on);
+    autoLane.clear(); paintHeaders(); paintLanes();
+    if (on && !ui.autoTold) { ui.autoTold = true; toast(S.autoTold, 6000); }
+  }
+  function openAuto(id, key = null) { ui.sel = id; if (key) ui.autoKey.set(id, key); setAutoMode(true); paintRack(); }
+  const addAuto = (lane, id) => { const t = track(P(), id); if (locked()) return; lane.clear(); if (!lane.add(id, Math.round(Math.max(0, ui.pos)), valueNow(t, autoKeyOf(t)))) return; lane.repaint(id, true); };
+  function clearAuto(id) { const t = track(P(), id), key = autoKeyOf(t), v = valueNow(t, key); if (locked()) return; change('auto', p => E.setAuto(p, id, key, [], v)); ui.autoKey.set(id, key); sendParams(); }
+  $('btnAuto').onclick = () => setAutoMode(!ui.auto);
+  $('trackHeaders').addEventListener('change', e => {
+    if (e.target.dataset.act !== 'auto-key') return;
+    const id = e.target.closest('.th-row').dataset.track; ui.autoKey.set(id, e.target.value); autoLane.clear(); autoLane.repaint(id); paintAutoHead(id);
+  });
 
   // ===== 音軌標頭 =====
   $('trackHeaders').addEventListener('click', e => {
@@ -794,12 +896,15 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
       if (act === 'remove') { if (locked()) return; if (ui.hear && E.findTake(P(), ui.hear)?.track.id === id) { if (ui.playing) stop(); unhear(); } change('track', p => E.removeTrack(p, id)); if (ui.sel === id) ui.sel = P().tracks[0].id; paintAll(); return; }
       // 不改專案。
       if (act === 'takes') return toggleTakes(id);
+      if (act === 'auto-open') return openAuto(id, E.automated(track(P(), id))[0]);
+      if (act === 'auto-add') return addAuto(autoLane, id);
+      if (act === 'auto-clear') { clearAuto(id); paintHeaders(); paintLanes(); paintRack(); return; }
       if (act === 'fx') { ui.sel = id; ui.more = false; focus(); paintHeaders(); paintLanes(); paintRack(); toggleRack(true); return; }
       if (act === 'arm') change('arm', p => { for (const t of p.tracks) t.arm = t.id === id ? !t.arm : false; });
       else change(act, p => { const t = track(p, id); t[act] = !t[act]; });
       paintHeaders(); paintLanes(); sendParams(); return;
     }
-    if (e.target.tagName === 'INPUT') return;
+    if (e.target.tagName === 'INPUT' || e.target.closest('select')) return;
     if (ui.sel !== id) { ui.sel = id; ui.more = false; focus(); paintHeaders(); paintLanes(); paintRack(); }
   });
   $('trackHeaders').addEventListener('dblclick', e => {
@@ -822,13 +927,24 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
   });
   $('trackHeaders').addEventListener('change', e => { if (e.target.dataset.act === 'pan') { const row = e.target.closest('.th-row'); row.querySelector('.th-db').textContent = fmtDb(track(P(), row.dataset.track).vol); } });
   function deskTracks(p) {
-    const h = ui.hear && E.findTake(p, ui.hear), list = p.tracks.map(t => ({id: t.id, vol: t.vol, pan: t.pan, mute: t.mute || h?.track === t, solo: t.solo, gates: engine.gates(t, p)}));
-    return h ? [...list, {id: HEAR, vol: h.track.vol, pan: h.track.pan, mute: false, solo: p.tracks.some(t => t.solo)}] : list;
+    const h = ui.hear && E.findTake(p, ui.hear), list = p.tracks.map(t => ({id: t.id, ...mixOf(t), mute: t.mute || h?.track === t, solo: t.solo, gates: engine.gates(t, p)}));
+    return h ? [...list, {id: HEAR, ...mixOf(h.track), mute: false, solo: p.tracks.some(t => t.solo)}] : list;
   }
+  // 殘響核心第一次用到才下載，只送一次。
+  const verb = {module: null, sent: false, failed: false, after: 0};
+  function wantVerb() {
+    if (verb.module || verb.asked || verb.failed && performance.now() < verb.after) return;
+    verb.asked = true;
+    platform.renderer.core('space').then(m => { Object.assign(verb, {module: m, failed: false}); sendParams(); }, verbLost).finally(() => { verb.asked = false; });
+  }
+  function verbLost() { Object.assign(verb, {module: null, sent: false, after: performance.now() + 15000}); if (!verb.failed) toast(S.reverbFail, 9000); verb.failed = true; }
+  addEventListener('online', () => { if (verb.failed) { verb.after = 0; sendParams(); } });
   function sendParams() {
     if (!audioOn) return;
-    const p = P();
-    platform.audio.toMixer({type: 'params', tracks: mob ? mob.mixTracks(p) : deskTracks(p), limiter: p.limiter,
+    const p = P(), reverb = reverbUsed(p), reverbModule = reverb && verb.module && !verb.sent ? verb.module : undefined;
+    if (reverb) wantVerb();
+    if (reverbModule) verb.sent = true;
+    platform.audio.toMixer({type: 'params', reverb, ...(reverbModule ? {reverbModule} : {}), tracks: mob ? mob.mixTracks(p) : deskTracks(p), limiter: p.limiter,
       metro: {on: p.metronome || !!ui.rec, bpm: p.bpm, perBar: p.beatsPerBar, level: .25, kind: p.click === 'chime' ? 'chime' : 'tick'}});
   }
 
@@ -854,6 +970,7 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
       paintMeters();
     } else if (m.type === 'live-meter') liveMeter(m);
     else if (m.type.startsWith('live-')) fx.handle(m);
+    else if (m.type === 'reverb-failed') verbLost();
     else if (m.type === 'started') { if (ui.rec && m.id === 'rec') { ui.rec.ctx0 = m.ctx0; ui.rec.journal?.update({ctx0: m.ctx0}); } if (ui.calib && m.id === 'probe') ui.calib.ctx0 = m.ctx0; }
     else if (m.type === 'ended') { if (ui.rec) stopRecording(); else { ui.playing = false; paintTransport(); unhear(); } }
     else if (m.type === 'probe-start' && ui.calib?.id === m.id) ui.calib.ctx0 = m.ctx0;
@@ -949,19 +1066,24 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
     if (ui.arming || ui.calib || ui.listing) releaseMic(S.recHidden);
     else if (ui.rec && !ui.rec.stopping) { ui.rec.why = S.recHidden; stopRecording(); }
   }
-  async function record() {
+  async function record({again = false} = {}) {
     if (busyRec() || ui.calib || ui.listing || ui.exporting) return;
     const t = armed();
     if (!t) return toast(S.noVocalArmed);
     // 等授權時再按一次會開出兩個錄音，從這裡擋住。
     endTurn(); endSwipe(false); unhear(); ui.arming = true; ui.armCut = ''; paintTransport(); placeBar();
+    // 瀏覽器一直沒回應時要說一聲，也要能取消；不自動取消，可能正在看詢問視窗。
+    let slow, got;
+    const waiting = () => { clearTimeout(slow); slow = setTimeout(() => mob ? mob.micSlow(true) : toast(S.micSlow, 9000), 10000); };
     try {
       if (ui.playing) stop();
-      if (!await ensureAudio()) return;
-      if (ui.armCut) return toast(ui.armCut.trim(), 9000);
-      toast(S.micAsk, 4000);
-      let got;
-      try { got = await platform.audio.openMic({processing: ui.processing}); } catch (e) { if (['cancelled', 'micCut', 'audioBusy'].includes(e.code)) return toast(ui.armCut.trim() || (S[e.code] ?? S.micCut), 9000); return mob ? mob.micFail(e.code) : toast(S[e.code] ?? S.nomic, 7000); }
+      try {
+        if (again) { waiting(); await platform.audio.askFirst({processing: ui.processing}); clearTimeout(slow); mob?.micSlow(false); }
+        if (!await ensureAudio()) return;
+        if (ui.armCut) return toast(ui.armCut.trim(), 9000);
+        if (!again) toast(S.micAsk, 4000);
+        waiting(); got = await platform.audio.openMic({processing: ui.processing});
+      } catch (e) { if (['cancelled', 'micCut', 'audioBusy'].includes(e.code)) return toast(ui.armCut ? ui.armCut.trim() : S[e.code] ?? S.micCut, 9000); return mob ? mob.micFail(e.code, e.why) : toast(S[e.code] ?? S.nomic, 7000); } finally { clearTimeout(slow); mob?.micSlow(false); }
       toast('');
       if (got.outOk === null) return toast(S.outSlow, 9000); // 播放裝置還在換，錄下去位置會不準
       const yes = !got.gone || await useOther(got);
@@ -1298,7 +1420,7 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
     const held = turn?.id ?? (bar.querySelector(':focus-visible') ? bar.dataset.clip : null), p = P();
     // 矮軌放不下：滑鼠要拖片段，只有用鍵盤時才出現
     const keys = !ui.hot && !!document.querySelector('#lanes .clip:focus-visible');
-    const f = drag?.moved || busyRec() ? null : [held, ui.hot, ui.clip].reduce((a, id) => { const g = a || !id ? null : findClip(p, id); return a ?? (g && (id === held || keys || !layout.short(g.track.id)) ? g : null); }, null);
+    const f = ui.auto || drag?.moved || busyRec() ? null : [held, ui.hot, ui.clip].reduce((a, id) => { const g = a || !id ? null : findClip(p, id); return a ?? (g && (id === held || keys || !layout.short(g.track.id)) ? g : null); }, null);
     document.querySelectorAll('.clip').forEach(el => el.classList.toggle('at', el.dataset.clip === f?.clip.id));
     const wrap = $('lanesWrap'), c = f?.clip;
     // 捲到畫面外就收起來；正在調的不收，不然焦點會不見
@@ -1431,8 +1553,8 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
   }
   function del() { if (!ui.clip) return; const id = ui.clip; ui.clip = null; change('delete', p => E.deleteClip(p, id)); paintLanes(); paintTop(); }
   $('btnCut').onclick = split;
-  $('btnUndo').onclick = () => { endTurn(); if (!busyRec() && doc.undo()) { ui.clip = null; afterHistory(); } };
-  $('btnRedo').onclick = () => { endTurn(); if (!busyRec() && doc.redo()) { ui.clip = null; afterHistory(); } };
+  $('btnUndo').onclick = () => { endTurn(); autoLane?.drop(); if (!busyRec() && doc.undo()) { ui.clip = null; afterHistory(); } };
+  $('btnRedo').onclick = () => { endTurn(); autoLane?.drop(); if (!busyRec() && doc.redo()) { ui.clip = null; afterHistory(); } };
   function afterHistory() {
     endSwipe(false);
     if (ui.hear && !E.findTake(P(), ui.hear)) { if (ui.playing) stop(); unhear(); }
@@ -1460,6 +1582,7 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
     else if ((e.key === 'Delete' || e.key === 'Backspace') && ui.clip && !e.target.closest?.('.tk-head')) { e.preventDefault(); del(); }
     else if (k === 'r' && !e.target.closest?.('.tool-sticker')) $('btnRec').click();
     else if (k === 'e') toggleRack();
+    else if (k === 'a' && !e.repeat) $('btnAuto').click();
     else if (k === 't' && !e.repeat) toggleTakes(ui.sel);
     else if ((e.key === 'PageUp' || e.key === 'PageDown') && !e.target.closest?.('#rack')) { e.preventDefault(); layout.zoom(e.key === 'PageUp' ? .2 : -.2); }
     else if (e.key === '?') $('btnHelp').click();
@@ -1479,27 +1602,28 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
     $('expTaps').querySelectorAll('label').forEach(x => x.remove()); $('expTaps').insertAdjacentHTML('beforeend', tapPick('expTap'));
     $('exportMeta').textContent = stems ? fill(S.stemMeta, RATE, fmtBytes(stemBytes(p, tap))) : fill(S.exportMeta, RATE, fmtTime(projectFrames(p) / RATE));
     $('exportGo').textContent = stems ? S.stemGo : S.exportGo;
-    $('exportList').innerHTML = list.map(({track: t, skip}) => { const fx = fill(S.tools, t.bypassAll ? 0 : t.chain.filter(s => s.on).length), lv = `${fmtDb(t.vol)}・${fmtPan(t.pan)}`;
-      return `<li><span>${esc(trackName(t))}</span><span>${stems ? skip ? S[`skip-${skip}`] : tap === 'pre-fx' ? S['tap-pre-fx'] : tap === 'pre-fader' ? fx : `${lv}・${fx}` : t.mute ? S.muted : skip === 'clips' ? S.clipsSilent : `${lv}・${fx}`}</span></li>`; }).join('');
+    $('exportList').innerHTML = list.map(({track: t, skip}) => { const fx = fill(S.tools, t.bypassAll ? 0 : t.chain.filter(s => s.on).length), lv = `${t.auto?.vol ? S.autoBtn : fmtDb(t.vol)}・${t.auto?.pan ? S.autoBtn : fmtPan(t.pan)}`;
+      return `<li><span>${esc(trackName(t))}</span><span>${stems ? skip ? S[`skip-${skip}`] : tap === 'pre-fx' ? S['tap-pre-fx'] : tap === 'pre-fader' ? fx : `${lv}・${fx}` : t.mute ? S.muted : skip === 'clips' ? S.clipsSilent : `${lv}・${fx}`}</span></li>`; }).join('') + (reverbUsed(p) && (!stems || tap === 'post-fader') ? `<li><span>${esc(S.reverbFile)}</span><span>${esc(roomName(p.reverb))}・${fmtDb(p.reverb.vol)}</span></li>` : '');
   }
   $('exportDlg').addEventListener('change', e => { if (e.target.name === 'expKind') kind = e.target.value; else if (e.target.name === 'expTap') tap = e.target.value; else return; const at = e.target.value, name = e.target.name; paintExport(); $('exportStatus').textContent = ''; $('seal').hidden = true; $('exportDlg').querySelector(`[name=${name}][value=${at}]`).focus(); });
   // 邊寫邊收成 Blob，省記憶體。
   // only：只要這一軌，給 WAV 不包 ZIP。
   async function renderStems(job, at, progress, only = null) {
+    if (ui.playing) stop();
     const live = P(), p = structuredClone(live), files = [], names = new Map(P().tracks.map(t => [t.id, safeName(trackName(t))]));
     ui.exporting = job; placeLoad();
     if (loading.total) job.onLoad?.(loadText(loading), loading.done / loading.total);
     try {
       let now = null;
       const work = exportStems(engine, p, {tap: at, only, stale: () => job.cancelled, progress: v => { if (!job.cancelled) progress(v); },
-        onStem: ({track: t, frames, channels}) => { const head = floatHead(frames, channels, RATE); now = {fresh: 0, name: `${String(files.length + 1).padStart(2, '0')}_${names.get(t.id)}_${at}.wav`, parts: [head], size: head.length, crc: crc32(head)}; },
+        onStem: ({track: t, frames, channels}) => { const head = floatHead(frames, channels, RATE); now = {fresh: 0, name: `${String(files.length + 1).padStart(2, '0')}_${t ? names.get(t.id) : safeName(S.reverbFile)}_${at}.wav`, parts: [head], size: head.length, crc: crc32(head)}; },
         onChunk: ch => { const b = floatBody(ch); now.parts.push(b); now.size += b.length; if ((now.fresh += b.length) > 8e6) { now.parts = [new Blob(now.parts)]; now.fresh = 0; } now.crc = crc32(b, now.crc); },
         onEnd: () => { now.parts = [new Blob(now.parts)]; files.push(now); now = null; }});
       const quit = new Promise(done => { const t = setInterval(() => { if (job.cancelled) { clearInterval(t); done(null); } }, 100); work.catch(() => {}).finally(() => clearInterval(t)); });
       const r = await Promise.race([work, quit]);
       if (job.cancelled || !r) return null;
       if (!files.length) return {count: 0};
-      if (only) return {bytes: files[0].parts[0], size: files[0].size, type: 'audio/wav', count: 1, seconds: r.frames / RATE, name: `${safeName(p.name || S.untitled)}_${files[0].name.slice(3)}`, note: S.stemNote};
+      if (only) return {bytes: files[0].parts[0], size: files[0].size, type: 'audio/wav', count: 1, seconds: r.frames / RATE, name: `${safeName(p.name || S.untitled)}_${files[0].name.slice(3)}`, note: at === 'post-fader' && sends(track(p, only) ?? {}) && p.reverb?.on ? `${S.stemNote} ${S.stemDry}` : S.stemNote};
       const z = zip(files), blob = new Blob(z.parts, {type: 'application/zip'});
       window.__lastExport = {frames: r.frames, bytes: blob.size, stems: files.map(f => f.name)};
       return {bytes: blob, size: blob.size, type: 'application/zip', count: r.count, seconds: r.frames / RATE, name: `${safeName(p.name || S.untitled)}_stems_${at}.zip`, note: S.stemNote};
@@ -1520,6 +1644,7 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
   $('exportDlg').addEventListener('cancel', () => { if (ui.exporting) ui.exporting.cancelled = true; });
   // 沒有聲音或中途取消時回傳 null；job.cancelled 設成 true 就會停。
   async function renderWav(job, progress) {
+    if (ui.playing) stop(); // 聲卡執行緒要忙著混音，邊播會斷
     const p = P();
     ui.exporting = job; placeLoad();
     if (loading.total) job.onLoad?.(loadText(loading), loading.done / loading.total);
@@ -1577,7 +1702,7 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
     ui.backedRev = ui.rev; paintSave();
   }
   const replaceProject = (label, next) => change(label, p => { for (const k of Object.keys(p)) delete p[k]; Object.assign(p, next); });
-  function afterReplace() { ui.range = ui.loopClip = null; if (ui.compare) compare(false); endTurn(); endSwipe(false); unhear(); ui.takes.clear(); layout?.forget(); ui.sel = vocals()[0]?.id ?? 'backing'; ui.clip = null; ui.pos = 0; paintAll(); }
+  function afterReplace() { ui.range = ui.loopClip = null; if (ui.compare) compare(false); ui.autoKey.clear(); endTurn(); endSwipe(false); unhear(); ui.takes.clear(); layout?.forget(); ui.sel = vocals()[0]?.id ?? 'backing'; ui.clip = null; ui.pos = 0; paintAll(); }
   async function openBackup(file) {
     if (!file || locked()) return false;
     let got;
@@ -1721,7 +1846,7 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
   }
 
   if (phone) mob = createMobile({platform, engine, ui, art, sourcePeaks, logo: document.querySelector('.brand img').src, project: P, doc: () => doc, get S() { return S; }, get L() { return L; }, get lang() { return lang; }, get audioOn() { return audioOn; },
-    vocals, trackName, busyText, saveText, alerts, fxDown, interrupt, locked, change, applyPreset, importFiles, ensureAudio, sendParams, sync, play, stop, seek, record, stopRecording, paintRack, rackTick, rackStatus, endListen: () => { if (fx.monitor) fx.setMonitor(null); }, fitInput, loudness, matchGain, setMetro: () => $('btnMetro').click(), liveFx: () => fx.update(), split: id => { const c = findClip(P(), id)?.clip, at = Math.round(ui.pos); if (!c || at <= c.at || at >= c.at + c.length) return false; change('split', q => { E.splitClip(q, id, at); }); return true; }, renderWav, renderStems, stemList: at => stemTracks(P()).filter(x => !x.skip).map(x => ({id: x.track.id, name: trackName(x.track), bytes: stemBytes(P(), at, x.track.id)})), getTap: () => tap, fmtBytes, tapPick, setTap: v => { tap = v; }, exportError, afterHistory, open: id => $(id).click()});
+    vocals, trackName, busyText, saveText, alerts, fxDown, interrupt, locked, change, applyPreset, autoHost, autoKeyOf, autoOptions: t => autoOptions(t, autoKeyOf(t), autoNames(t)), autoValue: t => formatAuto(autoKeyOf(t), E.autoOf(t, autoKeyOf(t)).q, valueNow(t, autoKeyOf(t))), valueNow, addAuto, clearAuto, openReverb, setSend, sendAt, sendPos, sendText, importFiles, ensureAudio, sendParams, sync, play, stop, seek, record, releaseMic, stopRecording, paintRack, rackTick, rackStatus, endListen: () => { if (fx.monitor) fx.setMonitor(null); }, fitInput, loudness, matchGain, setMetro: () => $('btnMetro').click(), liveFx: () => fx.update(), split: id => { const c = findClip(P(), id)?.clip, at = Math.round(ui.pos); if (!c || at <= c.at || at >= c.at + c.length) return false; change('split', q => { E.splitClip(q, id, at); }); return true; }, renderWav, renderStems, stemList: at => [...stemTracks(P()).filter(x => !x.skip).map(x => ({id: x.track.id, name: trackName(x.track), bytes: stemBytes(P(), at, x.track.id)})), ...(at === 'post-fader' && reverbUsed(P()) ? [{id: REVERB, name: S.reverbFile, bytes: stemBytes(P(), at, REVERB)}] : [])], getTap: () => tap, fmtBytes, tapPick, setTap: v => { tap = v; }, exportError, afterHistory, open: id => $(id).click()});
   applyLang();
   paintAll();
   layout?.load(sizes);

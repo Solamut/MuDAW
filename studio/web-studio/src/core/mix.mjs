@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // 播放和匯出共用這一份混音，
 // 所以聽到的就是匯出的（測試逐樣本比對）。
+import {load, Tool} from '../../../web/host.mjs';
+import {MIX, valueAt, sendGain, reverbSet} from './automation.mjs';
+
 export const CEILING_DB = -0.3, RELEASE_MS = 120;
 
 // 循環接點：迄點前 5 ms 逐漸換成起點前的聲音，接回起點時剛好連續，不會啪一聲。
@@ -21,6 +24,35 @@ function gateAt(gates, k) {
   return w;
 }
 
+// 自動化每 64 個樣本算一次，中間走直線。格子對齊時間軸，所以和一次處理幾個樣本無關。
+const GRID = 64;
+const noLoop = {loop: null, back: 0};
+function ride(t, from, n, {loop, back}) {
+  const {p, channels, R} = t.ride, at = k => {
+    const v = id => p.auto[id] ? valueAt(p.auto[id], MIX[id], k) : p[id], vol = v('vol'), g = vol <= -60 && p.auto.vol ? [0, 0] : gains(vol + (p.trim ?? 0), v('pan'), channels);
+    return [...g, sendGain(v('send'))];
+  };
+  if (!R || R[0].length < n) t.ride.R = [0, 1, 2].map(() => new Float32Array(n));
+  const out = t.ride.R, walk = (shift, put) => {
+    let g = null, a, b;
+    for (let i = 0; i < n; ++i) {
+      const k = from + i - shift, c = Math.floor(k / GRID);
+      if (c !== g) { a = c === g + 1 && g !== null ? b : at(c * GRID); b = at((c + 1) * GRID); g = c; }
+      put(i, (k - c * GRID) / GRID, a, b);
+    }
+  };
+  walk(0, (i, w, a, b) => { for (let q = 0; q < 3; ++q) out[q][i] = a[q] + (b[q] - a[q]) * w; });
+  if (loop) walk(back, (i, w, a, b) => { const m = blend(from + i, loop); if (m) for (let q = 0; q < 3; ++q) out[q][i] += m * (a[q] + (b[q] - a[q]) * w - out[q][i]); });
+  return out;
+}
+
+// 殘響回送用的核心。播放和每次匯出各開一份，都從安靜開始。
+export async function openReverb(module, rate, reverb) {
+  const t = new Tool(await load(module), 'space');
+  try { t.set(reverbSet(reverb)); t.prepare(rate, 128, 2); } catch (e) { t.close(); throw e; }
+  return t;
+}
+
 export class Mixer {
   constructor(rate) {
     this.rate = rate;
@@ -29,8 +61,11 @@ export class Mixer {
     this.release = Math.exp(-1 / (RELEASE_MS / 1000 * rate));
     this.limiter = true;
     this.params = new Map(); // 聲音可能比參數晚到，聲道數也會變，都要重算增益
+    this.bus = null; this.busGain = 0; this.busOnly = false; this.send = null;
     this.reset();
   }
+  // 殘響回送：tool 是一份準備好的 space 核心，只出殘響聲。busOnly：只要回送（分軌匯出用）。
+  setBus(tool) { this.bus = tool; }
   // data：從時間軸 0 開始、已套好工具鏈的整軌聲音。
   setAudio(id, data) {
     const t = this.tracks.get(id) ?? {gL: 0, gR: 0, peak: 0};
@@ -63,27 +98,38 @@ export class Mixer {
   regain(id) {
     const t = this.tracks.get(id), p = this.params.get(id);
     if (t && p) t.gates = p.gates?.length ? p.gates : null;
-    if (t && p) [t.gL, t.gR] = p.audible ? gains(p.vol, p.pan, (t.data ?? t.patch?.data)?.length ?? 1) : [0, 0];
+    if (!t || !p) return;
+    const channels = (t.data ?? t.patch?.data)?.length ?? 1;
+    [t.gL, t.gR] = p.audible ? gains(p.vol + (p.trim ?? 0), p.pan, channels) : [0, 0];
+    t.gS = sendGain(p.send);
+    t.ride = p.audible && p.auto ? {p, channels, R: t.ride?.R ?? null} : null;
   }
-  // list：[{id, vol, pan, mute, solo, gates}]
+  // list：[{id, vol, pan, send, auto, trim, mute, solo, gates}]；trim：曲線之外再加幾 dB（對照原音時對齊音量）；bus：{vol} 或 null（回送關著）
   // gates：[[起, 迄]]，重剪好以前先蓋掉的範圍。
-  setParams(list, limiter = true) {
+  setParams(list, limiter = true, bus = null) {
+    this.busGain = bus ? 10 ** (bus.vol / 20) : 0;
     const solo = list.some(t => t.solo && !t.mute);
     for (const p of list) {
-      this.params.set(p.id, {vol: p.vol, pan: p.pan, audible: !p.mute && (!solo || p.solo), gates: p.gates});
+      this.params.set(p.id, {vol: p.vol, pan: p.pan, send: p.send, auto: p.auto, trim: p.trim, audible: !p.mute && (!solo || p.solo), gates: p.gates});
       this.regain(p.id);
     }
     this.limiter = limiter;
   }
-  reset() { this.g = 1; this.acted = 0; this.maxReduction = 0; this.overs = 0; this.peakL = 0; this.peakR = 0; }
+  reset() { this.bus?.call('reset', this.bus.handle); this.g = 1; this.acted = 0; this.maxReduction = 0; this.overs = 0; this.peakL = 0; this.peakR = 0; }
   // 寫入時間軸 from 起的 n 個樣本。
   process(L, R, from, n) {
     L.fill(0, 0, n); R.fill(0, 0, n);
     const turn = this.loop && from + n > this.loop[1] - JOINT && from < this.loop[1] ? this.loop : null, back = turn && turn[1] - turn[0];
+    let S = null; // 送往殘響的聲音，在音量和左右之後取
+    if (this.bus) {
+      if (!this.send || this.send[0].length < n) this.send = [new Float32Array(n), new Float32Array(n)];
+      S = this.send; S[0].fill(0, 0, n); S[1].fill(0, 0, n);
+    }
     for (const t of this.tracks.values()) {
       t.peak = 0;
       const d = t.data, P = t.patch;
-      if ((!d && !P) || (t.gL === 0 && t.gR === 0)) continue;
+      if ((!d && !P) || (!t.ride && t.gL === 0 && t.gR === 0)) continue;
+      const A = t.ride && ride(t, from, n, turn ? {loop: turn, back} : noLoop), s = S && (A || t.gS) ? S : null;
       const a = d?.[0], b = d?.[d.length - 1], len = a?.length ?? 0;
       let start = Math.max(0, -from), end = Math.min(n, len - from);
       if (P) { start = Math.max(0, Math.min(start, P.at - from)); end = Math.min(n, Math.max(end, P.at + P.data[0].length - from)); }
@@ -102,8 +148,9 @@ export class Mixer {
         }
         if (T) { T[0][i] = x; T[1][i] = y; continue; }
         if (t.gates) { const w = gateAt(t.gates, k); x *= w; y *= w; }
-        const l = x * t.gL, r = y * t.gR;
+        const l = x * (A ? A[0][i] : t.gL), r = y * (A ? A[1][i] : t.gR);
         L[i] += l; R[i] += r;
+        if (s) { const g = A ? A[2][i] : t.gS; s[0][i] += l * g; s[1][i] += r * g; }
         const m = l > r ? (l > -r ? l : -r) : (r > -l ? r : -l);
         if (m > peak) peak = m;
       }
@@ -127,9 +174,17 @@ export class Mixer {
         }
         // 即時鏈和原音都可能還是舊片段，所以靜音放在它們後面。
         if (t.gates) for (let i = 0; i < n; ++i) { const w = gateAt(t.gates, from + i); T[0][i] *= w; T[1][i] *= w; }
-        for (let i = 0; i < n; ++i) { const l = T[0][i] * t.gL, r = T[1][i] * t.gR; L[i] += l; R[i] += r; peak = Math.max(peak, Math.abs(l), Math.abs(r)); }
+        for (let i = 0; i < n; ++i) { const l = T[0][i] * (A ? A[0][i] : t.gL), r = T[1][i] * (A ? A[1][i] : t.gR); L[i] += l; R[i] += r; if (s) { const g = A ? A[2][i] : t.gS; s[0][i] += l * g; s[1][i] += r * g; } peak = Math.max(peak, Math.abs(l), Math.abs(r)); }
       }
       t.peak = peak;
+    }
+    if (S) {
+      if (this.busOnly) { L.fill(0, 0, n); R.fill(0, 0, n); }
+      this.bus.run([S[0].subarray(0, n), S[1].subarray(0, n)]);
+      const g = this.busGain;
+      let peak = 0;
+      if (g) for (let i = 0; i < n; ++i) { const l = S[0][i] * g, r = S[1][i] * g; L[i] += l; R[i] += r; peak = Math.max(peak, Math.abs(l), Math.abs(r)); }
+      this.busPeak = peak;
     }
     // 安全限幅：超過 -0.3 dBFS 才瞬間壓、慢慢放開，並記下次數。
     let g = this.g, pl = 0, pr = 0;

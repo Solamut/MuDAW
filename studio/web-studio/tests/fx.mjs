@@ -3,7 +3,10 @@
 // Build first, then run from studio/: node web-studio/tests/fx.mjs
 import {launch, serve} from './browser-lib.mjs';
 import {voice} from '../../web/signal.mjs';
+import {readFileSync} from 'node:fs';
 import {wav24} from '../src/core/wav.mjs';
+import {Mixer, openReverb} from '../src/core/mix.mjs';
+import {mixOf} from '../src/core/automation.mjs';
 
 let ran = 0, bad = 0;
 const check = (ok, what, detail = '') => { ++ran; if (!ok) ++bad; console.log(`${ok ? '✔' : '✖'} ${what}${detail !== '' ? ` — ${detail}` : ''}`); };
@@ -50,7 +53,7 @@ async function panel() {
 }
 async function live() {
   const p = await open(1.4);
-  await p.click('[data-preset="cloud"]'); await idle(p);
+  await p.click('[data-preset="cloud"]'); await idle(p); await show(p, 'eq');
   const input = await p.evaluate(() => window.__studio.project.tracks[1].input);
   check(typeof input === 'number' && await p.textContent('[data-input]').then(t => !/自動/.test(t)), 'one-tap stores a fixed input gain', input);
   await show(p, 'eq'); await p.click('#btnPlay');
@@ -81,7 +84,7 @@ async function remeasure() {
   const p = await open(.1), input = () => p.evaluate(() => window.__studio.project.tracks[1].input), load = k => p.evaluate(async w => { const s = window.__studio, id = s.project.tracks[1].id; await s.importFiles([new File([Uint8Array.from(atob(w), x => x.charCodeAt(0))], 'v.wav')], id, 0); }, song(k));
   await p.click('[data-preset="cloud"]'); await idle(p); const quiet = await input();
   await load(1.4); await idle(p); const loud = await input(); check(quiet - loud > 15, 'replacing the whole take measures the one-tap input gain again', `${quiet} → ${loud}`);
-  await p.click('[data-input]'); await p.fill('#inputDb', '2'); await p.click('#inputOk'); await p.click('[data-preset="rain"]'); await load(.1); await idle(p); check(await input() === 2, 'an input gain set by hand is never replaced');
+  await show(p, 'eq'); await p.click('[data-input]'); await p.fill('#inputDb', '2'); await p.click('#inputOk'); await p.click('[data-preset="rain"]'); await load(.1); await idle(p); check(await input() === 2, 'an input gain set by hand is never replaced');
   await p.context().close();
 }
 async function presetFirst() {
@@ -147,10 +150,74 @@ async function fresh() {
   check(await p.evaluate(() => window.__studio.project.tracks[1].input) === 0, 'an effect added by hand works on the file level (0 dB input)');
   await p.context().close();
 }
-const jobs = [panel, live, looping, twins, remeasure, presetFirst, fresh].filter(f => process.argv.length < 3 || process.argv.includes(f.name));
+// The effects browser, the card overview, the shared reverb and automation curves.
+async function browse() {
+  const p = await open(), chain = () => p.evaluate(() => window.__studio.project.tracks[1].chain.map(s => s.id).join());
+  await p.click('.add-tool-btn'); check(await p.locator('#pickerGrid [data-add]').count() === 10, 'the effects browser lists every effect');
+  await p.click('[data-kind="dynamics"]'); check(await p.locator('#pickerGrid [data-add]').count() === 4, 'a category narrows the list');
+  await p.fill('#pickerFind', 'reverb'); check(await p.locator('#pickerGrid [data-add]').count() < 4 && await p.isVisible('[data-add="space"]'), 'search covers all categories and English names');
+  await p.fill('#pickerFind', 'zzz'); check(await p.isVisible('.picker-all'), 'an empty search says so');
+  await p.fill('#pickerFind', ''); await p.click('[data-add="glue"]'); check(await chain() === 'glue' && await p.isVisible('.tool-card[data-tool="glue"]'), 'picking a row adds the effect and opens it');
+  await p.click('[data-all]'); check(await p.isVisible('.fx-card[data-tool="glue"]') && !await p.isVisible('.tool-card'), 'back to the overview');
+  const before = (await values(p, 'glue')).threshold, d = await p.locator('.dial:has([data-dial="glue/threshold"])').boundingBox(), steps = await p.evaluate(() => window.__studio.doc.undoList.length);
+  await p.mouse.move(d.x + 20, d.y + 20); await p.mouse.down(); await p.mouse.move(d.x + 20, d.y - 20, {steps: 8}); await p.mouse.up();
+  check((await values(p, 'glue')).threshold > before + 1 && await p.evaluate(() => window.__studio.doc.undoList.length) === steps + 1, 'turning a knob changes the setting in one undo step', `${before} → ${(await values(p, 'glue')).threshold}`);
+  await p.focus('[data-dial="glue/threshold"]'); const at = (await values(p, 'glue')).threshold; await p.keyboard.press('ArrowDown'); check((await values(p, 'glue')).threshold < at && await p.evaluate(() => document.activeElement.dataset.dial) === 'glue/threshold', 'arrow keys turn a focused knob');
+  await p.dblclick('.dial:has([data-dial="glue/threshold"])', {force: true}); check((await values(p, 'glue')).threshold === before, 'double-click resets a knob');
+  await p.click('[data-tune="glue"]'); check(await p.isVisible('.tool-card[data-tool="glue"]'), 'Edit opens the full editor'); await p.click('[data-all]');
+  await p.click('[data-drop="glue"]'); check(await chain() === '', 'a card can be removed');
+  await p.context().close();
+}
+async function curves() {
+  const p = await open(), T = () => p.evaluate(() => window.__studio.project.tracks[1]), lane = async () => p.locator('.lane:nth-child(2) .auto-in').boundingBox();
+  await p.keyboard.press('a'); check(await p.getAttribute('#btnAuto', 'aria-pressed') === 'true' && await p.locator('.auto').count() === 2, 'A shows a curve on every track');
+  let b = await lane(); await p.click('#btnSnap');
+  await p.mouse.click(b.x + 80, b.y + b.height * .5); await p.mouse.click(b.x + 240, b.y + b.height * .9);
+  let t = await T(); check(t.auto?.vol?.length === 2 && Math.abs(t.auto.vol[0][0] - 96000) < 1500 && t.auto.vol[0][1] > t.auto.vol[1][1], 'clicking adds points where you click', JSON.stringify(t.auto));
+  await p.mouse.move(b.x + 240, b.y + b.height * .9); await p.mouse.down(); await p.mouse.move(b.x + 200, b.y + b.height * .2, {steps: 6}); await p.mouse.up();
+  const moved = (await T()).auto.vol; check(Math.abs(moved[1][0] - 240000) < 1500 && moved[1][1] > moved[0][1], 'dragging moves a point', JSON.stringify(moved));
+  await p.keyboard.press('ArrowDown'); check((await T()).auto.vol[1][1] < moved[1][1], 'arrow keys adjust the selected point');
+  await p.keyboard.press('Control+z'); await p.keyboard.press('Control+z'); check((await T()).auto.vol[1][1] === t.auto.vol[1][1], 'undo steps back through the keyboard nudge and the drag');
+  await p.waitForTimeout(450); await p.mouse.dblclick(b.x + 80, b.y + b.height * .5); check((await T()).auto.vol.length === 1, 'double-click deletes a point');
+  await p.keyboard.press('Control+z'); check((await T()).clips.length === 1 && (await T()).auto.vol.length === 2, 'deleting a point never touches the clip');
+  // Undo in the middle of a drag must not hand the drag to another point.
+  await p.waitForTimeout(450); await p.mouse.move(b.x + 400, b.y + b.height * .5); await p.mouse.down(); await p.keyboard.press('Control+z'); const held = JSON.stringify((await T()).auto.vol);
+  await p.mouse.move(b.x + 300, b.y + b.height * .9, {steps: 4}); await p.mouse.up(); check(JSON.stringify((await T()).auto.vol) === held && JSON.parse(held).length === 2, 'undo during a drag ends the drag');
+  await p.keyboard.press('a'); check(await p.isDisabled('.th-row:nth-child(2) [data-act="vol"]') && await p.isVisible('.th-row:nth-child(2) [data-act="auto-open"]'), 'with the curves hidden, the fader is locked and a marker leads back');
+  const at = f => p.evaluate(f => { const s = window.__studio; return s.play(f).then(() => new Promise(ok => setTimeout(() => { s.stop(); ok(document.querySelector('.th-row:nth-child(2) .th-db').textContent); }, 60))); }, f);
+  check(await at(0) !== await at(48000 * 8), 'the locked fader shows the value at the playhead');
+  // Effect parameters and the send.
+  await p.click('.add-tool-btn'); await p.click('[data-add="eq"]'); await p.click('[data-all]');
+  await p.click('#btnAuto'); await p.selectOption('.th-row:nth-child(2) .auto-pick', 'eq/output'); b = await lane(); await p.mouse.click(b.x + 100, b.y + b.height * .8);
+  check((await T()).chain[0].auto?.output?.length === 1 && await p.locator('[data-auto-param="eq/output"]').count() >= 0, 'effect settings can be automated');
+  await p.click('.fx-card img'); check(await p.isVisible('.tool-card [data-auto-param="eq/output"]') && await p.locator('.tool-card [data-prange="output"]').count() === 0, 'an automated setting says so in the editor instead of showing a dead slider');
+  await p.click('#btnReverb'); await p.click('[data-rv="room:palace"]'); await p.evaluate(() => { const i = document.querySelectorAll('#reverbBody [data-rv^="send:"]')[1]; i.value = 600; i.dispatchEvent(new Event('input', {bubbles: true})); i.dispatchEvent(new Event('change', {bubbles: true})); }); await p.click('#reverbClose');
+  const r = await p.evaluate(() => ({r: window.__studio.project.reverb, s: window.__studio.project.tracks[1].send})); check(r.r?.room === 'palace' && r.s > -30 && r.s < 0, 'the reverb window sets the space and each send', JSON.stringify(r.s));
+  // The worklet export must equal the same mix computed here.
+  await idle(p); await p.evaluate(() => { window.__studio.doc.change('l', q => { q.limiter = false; }); }); await idle(p);
+  const got = await p.evaluate(async () => { const s = window.__studio, m = await s.engine.exportMix(s.project), a = await s.fetchAudio(s.project.tracks[1].id), b64 = x => { const u = new Uint8Array(x.buffer, x.byteOffset, x.byteLength); let o = ''; for (let i = 0; i < u.length; i += 32768) o += String.fromCharCode(...u.subarray(i, i + 32768)); return btoa(o); }; return {project: s.project, frames: m.frames, L: b64(m.L), R: b64(m.R), audio: a.map(b64)}; });
+  const arr = s => { const u = Uint8Array.from(Buffer.from(s, 'base64')); return new Float32Array(u.buffer); }, mix = new Mixer(48000), v = got.project.tracks[1], L = new Float32Array(got.frames), R = new Float32Array(got.frames);
+  mix.setAudio(v.id, got.audio.map(arr)); mix.setBus(await openReverb(await WebAssembly.compile(readFileSync('build-web/space-simd.wasm')), 48000, got.project.reverb)); mix.setParams([{id: v.id, ...mixOf(v), mute: false, solo: false}], false, got.project.reverb); mix.process(L, R, 0, got.frames);
+  const diff = (a, b) => a.reduce((m, x, i) => Math.max(m, Math.abs(x - b[i])), 0), gL = arr(got.L), gR = arr(got.R);
+  check(diff(L, gL) === 0 && diff(R, gR) === 0 && gL.some(x => Math.abs(x) > .01), 'the exported mix includes curves, send and reverb, sample for sample', `${diff(L, gL)}`);
+  await p.click('#btnExport'); await p.click('[name=expKind][value=stems] + span'); check(/殘響回送/.test(await p.textContent('#exportList')), 'the stem list includes the reverb return');
+  const [d] = await Promise.all([p.waitForEvent('download'), p.click('#exportGo')]); const names = await p.evaluate(() => window.__lastExport.stems); check(!!d && names.length === 2 && /殘響回送/.test(names[1]), 'the ZIP contains the reverb return', names.join());
+  await p.click('#exportClose'); await p.click('[data-preset="cloud"]'); check(/自動化也一起換掉/.test(await p.textContent('#toast')), 'a one-tap preset says when it replaces effect automation');
+  await p.click('#btnAuto').catch(() => {}); await p.evaluate(() => window.__studio.save()); await p.reload(); await p.waitForFunction(() => window.__studio); check((await T()).auto?.vol?.length === 2 && (await p.evaluate(() => window.__studio.project.reverb.room)) === 'palace', 'curves and the reverb survive a reload');
+  await p.context().close();
+}
+async function reverbDown() {
+  const p = await open(); site.down = true; await p.click('#btnPlay'); await p.evaluate(() => { const s = window.__studio; s.doc.change('send', q => { q.tracks[1].send = -6; q.reverb = {on: true, vol: 0, room: 'hall', values: {size: 62, decay: 2.4, brightness: 58, lowcut: 220, predelay: 32, width: 100, highcut: 20000}}; }); s.sendParams(); });
+  check(await p.waitForFunction(() => /殘響沒有載入成功/.test(document.getElementById('toast').textContent), null, {timeout: 8000}).then(() => true, () => false), 'a reverb that cannot load is reported'); site.down = false;
+  errors.splice(0, errors.length, ...errors.filter(e => !/503/.test(e)));
+  await p.context().close();
+}
+const jobs = [browse, curves, panel, live, looping, twins, remeasure, presetFirst, fresh].filter(f => process.argv.length < 3 || process.argv.includes(f.name));
 // At most four pages at once, so slower machines are not overloaded.
 const worker = async () => { for (let f; f = jobs.shift();) await f().catch(e => check(false, `${f.name} did not finish`, String(e.message).slice(0, 400))); };
-try { await Promise.all([1, 2, 3, 4].map(worker)); check(!errors.length, 'no uncaught page errors', errors.slice(0, 4).join(' | ')); }
+try { await Promise.all([1, 2, 3, 4].map(worker));
+  if (process.argv.length < 3 || process.argv.includes('reverbDown')) await reverbDown().catch(e => check(false, 'reverbDown did not finish', String(e.message).slice(0, 400))); // alone: it blocks downloads for every page
+  check(!errors.length, 'no uncaught page errors', errors.slice(0, 4).join(' | ')); }
 finally { await browser.close(); site.close(); }
 console.log(`\nEffects: ${ran - bad}/${ran} passed`);
 process.exitCode = bad ? 1 : 0;

@@ -6,6 +6,7 @@
 import {load, Tool} from '../../../web/host.mjs';
 import {meterCount} from './render.mjs';
 import {JOINT, blend} from './mix.mjs';
+import {Rider, ridesAt, peakOf} from './automation.mjs';
 
 // 這幾款太重或要看很長一段，不即時跑。
 const HEAVY = new Set(['hush', 'room', 'magnet']);
@@ -24,21 +25,22 @@ export class LiveChain {
       for (const s of slots) {
         const t = new Tool(await load(modules[s.id]), s.id);
         tools.push(t);
-        t.set(s.set); t.set({bypass: s.on ? 0 : 1});
+        t.set(s.auto ? {...s.set, ...ridesAt(s.id, s.auto, 0)} : s.set); t.set({bypass: s.on ? 0 : 1});
         t.prepare(this.rate, BLOCK, channels);
-        Object.assign(t, {id: s.id, key: s.key ?? s.id, meters: new Float32Array(meterCount(s.id))});
+        Object.assign(t, {id: s.id, key: s.key ?? s.id, meters: new Float32Array(meterCount(s.id)), rider: s.auto ? new Rider(t, s.id, s.auto) : null});
       }
     } catch (e) { for (const t of tools) t.close(); throw e; }
     this.close();
     this.tools = tools; this.channels = channels;
-    this.latency = tools.reduce((n, t) => n + t.latency, 0);
-    this.warm = Math.round(this.rate * Math.min(3, Math.max(1, ...slots.filter(s => s.id === 'space' && s.on).map(s => s.set.decay))));
+    this.latency = tools.reduce((n, t) => (t.before = n, n + t.latency), 0);
+    this.warm = Math.round(this.rate * Math.min(3, Math.max(1, ...slots.filter(s => s.id === 'space' && s.on).map(s => peakOf(s, 'decay')))));
     this.next = null; this.mix = 0; this.ready = true; this.catchUp = catchUp;
   }
   // data：輸入；scale：進效果器前要乘多少；gain：出來要除回多少；shift：輸入自己的延遲。
   setFeed(feed) { this.feed = feed; this.next = null; this.mix = 0; }
   // 參數有平滑處理，拖拉時不會有雜音。monitor：只聽、獨聽，不進專案。
   set(key, values) { this.tools.find(t => t.key === key)?.set(values); }
+  ride(key, auto) { const t = this.tools.find(t => t.key === key); if (t) t.rider = auto ? new Rider(t, t.id, auto) : null; }
   get usable() { return this.ready && !!this.feed && this.feed.data.length === this.channels; }
   wrap(k) { const l = this.loop; return l && k >= l[1] ? l[0] + (k - l[1]) % (l[1] - l[0]) : k; }
   step(n, taps) {
@@ -49,9 +51,11 @@ export class LiveChain {
       if (!turn) for (let i = 0; i < n; ++i) b[i] = read(this.at + i);
       else for (let i = 0; i < n; ++i) { const k = this.wrap(this.at + i), w = blend(k, l); b[i] = w ? read(k) * (1 - w) + read(k - l[1] + l[0]) * w : read(k); }
     }
-    this.at = this.wrap(this.at + n);
+    // 前面工具的延遲扣掉才是現在唱到哪；剛繞回起點時，還在裡面的是上一圈的尾巴。
+    const now = this.at, last = this.at + n; this.at = this.wrap(last); if (this.at !== last) this.turned = true;
     const view = n === BLOCK ? this.buf.slice(0, this.channels) : this.buf.slice(0, this.channels).map(b => b.subarray(0, n));
     for (const t of this.tools) {
+      if (t.rider) { let k = now - t.before; if (this.turned && l && k < l[0]) k += l[1] - l[0]; t.rider.go(k); }
       if (taps && t.key === this.tap) taps(view, 0);
       t.run(view);
       if (taps && t.key === this.tap) taps(view, 1);
@@ -71,7 +75,7 @@ export class LiveChain {
     if (gap > 0 && gap < this.rate * 4 && !loop) { this.behind += gap; this.mix = 0; }
     else if (gap || !this.behind && this.at !== this.wrap(pos + this.latency)) {
       for (const t of this.tools) t.call('reset', t.handle);
-      this.at = pos - this.warm; this.behind = this.warm + this.latency; this.mix = 0;
+      this.turned = false; this.at = pos - this.warm; this.behind = this.warm + this.latency; this.mix = 0;
     }
     this.next = pos + n; if (loop && this.next >= loop[1]) this.next = loop[0];
     // 追趕：每格多跑幾塊，不會一次卡住播放。behind：還差幾個樣本才輪到這一格（核心有延遲，要先吃）。

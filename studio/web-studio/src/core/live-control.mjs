@@ -15,7 +15,8 @@ export function createLive({platform, engine, rate, project, wanted, onState = (
   const costs = new Map(); // 款式 → 量到的比例（同一台電腦，換軌也適用）
   let open = null, serial = 0, monitor = null, tap = null, asking = null, failed = '';
   const send = (m, transfer) => platform.audio.toMixer(m, transfer);
-  const sets = s => ({...s.values, bypass: s.on ? 0 : 1, ...(monitor?.id === keyOf(s) && monitor.track === wanted() ? monitor.values : {})});
+  // 有自動化的參數由播放執行緒照時間改，這裡不送
+  const sets = s => ({...Object.fromEntries(Object.entries(s.values).filter(([k]) => !s.auto?.[k])), bypass: s.on ? 0 : 1, ...(monitor?.id === keyOf(s) && monitor.track === wanted() ? monitor.values : {})});
 
   function plan(id) {
     const p = project(), t = p.tracks.find(x => x.id === id);
@@ -29,7 +30,7 @@ export function createLive({platform, engine, rate, project, wanted, onState = (
     const cost = chain.reduce((n, s) => n + (costs.get(s.id) ?? GUESS), 0);
     if (cost > SLOW) return null;
     const catchUp = Math.max(2, Math.min(4, Math.floor(BUDGET / cost)));
-    const channels = trackChannels(t, p.sources), heavy = t.chain.slice(0, stage).filter(s => s.on).map(s => ({id: s.id, key: keyOf(s), set: {...s.values}}));
+    const channels = trackChannels(t, p.sources), heavy = t.chain.slice(0, stage).filter(s => s.on).map(s => ({id: s.id, key: keyOf(s), set: {...s.values}, ...(s.auto ? {auto: s.auto} : {})}));
     const {frames: _, ...dry} = JSON.parse(inputKey(t, p)); // 長度含殘響尾巴，和輸入無關；算進去的話，改殘響長度會整段重送、重新暖機
     return {id, t, p, chain, gain, catchUp, fixed: t.input !== undefined, channels, heavy,
       openKey: JSON.stringify([id, channels, chain.map(s => [keyOf(s), s.id === 'glue' ? s.values.precomp : s.id === 'ess' ? s.values.freq : s.id === 'space' ? s.on : 0])]),
@@ -56,12 +57,12 @@ export function createLive({platform, engine, rate, project, wanted, onState = (
   }
   async function start(x) {
     const mine = ++serial;
-    open = {id: x.id, openKey: x.openKey, feedKey: x.feedKey, asked: x.feedKey, sent: new Map(x.chain.map(s => [keyOf(s), sets(s)])), ready: false};
+    open = {id: x.id, openKey: x.openKey, feedKey: x.feedKey, asked: x.feedKey, sent: new Map(x.chain.map(s => [keyOf(s), sets(s)])), rides: new Map(x.chain.map(s => [keyOf(s), JSON.stringify(s.auto ?? null)])), ready: false};
     try {
       const got = await Promise.all(x.chain.map(s => platform.renderer.core(s.id)));
       if (mine !== serial) return;
       send({type: 'live-open', serial: mine, id: x.id, channels: x.channels, catchUp: x.catchUp, tap, feedKey: x.feedKey, modules: Object.fromEntries(x.chain.map((s, i) => [s.id, got[i]])),
-        slots: x.chain.map(s => ({id: s.id, key: keyOf(s), on: s.on, set: open.sent.get(keyOf(s))}))});
+        slots: x.chain.map(s => ({id: s.id, key: keyOf(s), on: s.on, set: open.sent.get(keyOf(s)), ...(s.auto ? {auto: s.auto} : {})}))});
     } catch { if (mine === serial) open = null; } // 下載失敗：照舊用預覽
   }
   const api = {
@@ -72,7 +73,9 @@ export function createLive({platform, engine, rate, project, wanted, onState = (
       if (!x) return api.close();
       if (!open || open.openKey !== x.openKey) { start(x); return; }
       for (const s of x.chain) {
-        const key = keyOf(s), old = open.sent.get(key), now = sets(s), diff = Object.fromEntries(Object.entries({...(monitor?.id === key ? {} : Object.fromEntries(Object.keys(old).filter(k => !(k in now)).map(k => [k, 0]))), ...now}).filter(([k, v]) => old[k] !== v));
+        const key = keyOf(s), old = open.sent.get(key), now = sets(s), diff = Object.fromEntries(Object.entries({...(monitor?.id === key ? {} : Object.fromEntries(Object.keys(old).filter(k => !(k in now) && !s.auto?.[k]).map(k => [k, 0]))), ...now}).filter(([k, v]) => old[k] !== v));
+        const ride = JSON.stringify(s.auto ?? null);
+        if (open.rides.get(key) !== ride) { send({type: 'live-auto', tool: key, auto: s.auto ?? null}); open.rides.set(key, ride); }
         if (Object.keys(diff).length) { send({type: 'live-set', tool: key, values: diff}); open.sent.set(key, now); }
       }
       if (open.feedKey !== x.feedKey) { open.feedKey = x.feedKey; open.fed = false; send({type: 'live-stale', id: x.id}); if (open.ready) supply(x); }

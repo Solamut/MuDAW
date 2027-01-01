@@ -27,11 +27,11 @@ try {
   await page.waitForFunction(() => { const s = window.__studio; return s.project.tracks.every(t => !s.engine.jobs.has(t.id) && s.engine.result(t.id)); }, null, {timeout: 120000});
   await page.evaluate(() => { window.__studio.ui.pos = 48000 * 3.9; });
   for (const id of ['magnet', 'ride', 'eq', 'ess', 'glue', 'push', 'space', 'hush']) {
-    await page.click(`.tool-sticker[data-tool="${id}"]`);
+    await page.click(`.tool-sticker[data-tool="${id}"] img`);
     await page.waitForTimeout(250);
     await page.locator('.rack').screenshot({path: `${out}/tool-${id}.png`});
   }
-  await page.click('.tool-sticker[data-tool="magnet"]');
+  await page.click('.tool-sticker[data-tool="magnet"] img');
   await page.screenshot({path: `${out}/main-magnet.png`});
   for (const [btn, name, close] of [['#btnPrivacy', 'privacy', '#privacyClose'], ['#btnLegal', 'legal', '#legalClose'], ['#saveChip', 'data', '#dataClose'], ['#btnExport', 'export', '#exportClose']]) {
     await page.click(btn); await page.waitForTimeout(300); await page.screenshot({path: `${out}/dlg-${name}.png`}); await page.click(close);

@@ -10,6 +10,11 @@
 - 手機版重做，排法參考 BandLab：播放線固定在中間、底部一排走帶、混音畫面、全螢幕調效果器，也能切割和調整片段。
 - 循環播放時改參數，每一圈從開頭就是新的聲音（降噪、去回音、修音仍要等），接點也不會停頓或啪一聲。
 - 同一軌可以放好幾個同款效果器，各自設定，也能連設定一起複製。每軌最多 16 個。用到這個功能的專案，舊版網頁打不開。
+- 新增自動化：按 A 或工具列的曲線圖示，在片段上畫線，讓音量、左右、殘響送出和多數效果器參數跟著時間變。降噪、去口水音、去回音和修音不開放。
+- 新增整首共用的殘響空間：四種空間可以選，各軌自己決定送多少。分軌的 Post-Fader 會多一個「殘響回送」檔。
+- 加效果器改成分類加清單，可以搜尋。效果鏈改成一款一張卡，主要的旋鈕直接轉，按「細調」才打開完整面板。排法參考 BandLab。
+- 手機的麥克風被擋住時，會寫出怎麼打開，也可以直接再試一次。
+- 用到自動化或殘響送出的專案，舊版網頁打不開。
 - 舊專案打開後聲音不變。用到效果器的專案存檔後，舊版網頁打不開。
 
 - The effects panel is rebuilt in the style of REAPER's stock effects: type any value, watch input, gain reduction and output meters, and see a spectrum in the EQ.
@@ -20,6 +25,11 @@
 - The phone layout is rebuilt in the style of BandLab: a centered playhead, a transport row, a mixer, a full-screen effect editor, and clip splitting and gain.
 - Changes made while looping are heard from the very start of every pass (noise reduction, de-room and pitch correction still take a moment), and the loop point no longer pauses or clicks.
 - A track can hold several of the same effect, each with its own settings, and an effect can be duplicated with its settings. Up to 16 per track. Projects that use this do not open in older versions of the site.
+- New automation: press A or the curve button, then draw on the clips to change volume, pan, the reverb send and most effect settings over time. Noise reduction, de-click, de-room and pitch correction are not included.
+- New shared reverb: pick one of four spaces and set how much each track sends. Post-Fader stems gain a "Reverb return" file.
+- Adding an effect now opens a searchable list with categories. The chain shows one card per effect with its main knobs; Edit opens the full panel. The layout follows BandLab.
+- When a phone blocks the microphone, the page explains how to turn it on and offers a retry.
+- Projects that use automation or the reverb send do not open in older versions of the site.
 - Existing projects sound the same. Once saved, projects that use effects no longer open in older versions of the site.
 
 ## 雲間留聲閣 2026-12-31

@@ -3,6 +3,7 @@
 import {newId, findClip, track, vocalTrack, slot, presetChain, MAX_VOCALS, MAX_END, MAX_FX} from './project.mjs';
 import {fresh, keyOf} from './tools.mjs';
 import {joined} from './timeline.mjs';
+import {MAX_POINTS, MIX, SEND_OFF, freshReverb, room, sends, spec, valueAt} from './automation.mjs';
 
 const MIN = 64; // 最短 64 個樣本，避免剪出點不到的碎片
 
@@ -194,7 +195,7 @@ export function applyPreset(p, id, name, input = null) {
 }
 export function toggleTool(p, id, toolId) { const s = tool(p, id, toolId); s.on = !s.on; track(p, id).preset = null; }
 export function setParam(p, id, toolId, key, value) { tool(p, id, toolId).values[key] = value; track(p, id).preset = null; }
-export function resetTool(p, id, toolId) { const s = tool(p, id, toolId); s.values = fresh(s.id); track(p, id).preset = null; }
+export function resetTool(p, id, toolId) { const s = tool(p, id, toolId); s.values = fresh(s.id); delete s.auto; track(p, id).preset = null; }
 export function addTool(p, id, toolId, at = null) {
   const t = track(p, id);
   if (t.chain.length >= MAX_FX) return false;
@@ -207,7 +208,7 @@ export function addTool(p, id, toolId, at = null) {
 export function copyTool(p, id, toolId) {
   const t = track(p, id), i = t.chain.findIndex(s => keyOf(s) === toolId);
   if (i < 0 || t.chain.length >= MAX_FX) return false;
-  const {id: kind, on, values} = t.chain[i], s = {id: kind, on, values: {...values}, ...freeKey(t.chain, kind)};
+  const {id: kind, on, values, auto} = t.chain[i], s = {id: kind, on, values: {...values}, ...(auto ? {auto: structuredClone(auto)} : {}), ...freeKey(t.chain, kind)};
   t.chain.splice(i + 1, 0, s); t.open = keyOf(s); t.preset = null;
 }
 export function removeTool(p, id, toolId) {
@@ -240,4 +241,44 @@ export function nudgeTrack(p, id, frames) {
     k.length = Math.min(k.length, MAX_END - k.at);
   }
   if (track(p, id).takes) track(p, id).takes = track(p, id).takes.filter(k => k.length >= MIN);
+  // 曲線是對著歌聲畫的，整軌移動時一起走
+  for (const key of automated(track(p, id))) {
+    const a = autoOf(track(p, id), key), pts = a.points.map(([f, v]) => [f + d, v]), cut = pts.filter(x => x[0] >= 0);
+    setAuto(p, id, key, pts[0][0] < 0 && cut[0]?.[0] !== 0 ? [[0, valueAt(a.points, a.q, -d)], ...cut] : cut);
+  }
 }
+
+// ===== 自動化與殘響送出 =====
+// key：'vol'、'pan'、'send'，或 '效果器/參數'（效果器是 keyOf 的值）。
+export function autoOf(t, key) {
+  const [slotKey, param] = key.includes('/') ? key.split('/') : [null, key], s = slotKey && t.chain.find(x => keyOf(x) === slotKey);
+  if (slotKey && !s) return null;
+  const q = spec(s?.id, param), on = s ?? t;
+  return q ? {q, slot: s ?? null, param, points: on.auto?.[param] ?? [], base: s ? s.values[param] : t[param] ?? q.def, on} : null;
+}
+export const automated = t => [...Object.keys(t.auto ?? {}), ...t.chain.flatMap(s => Object.keys(s.auto ?? {}).map(k => `${keyOf(s)}/${k}`))];
+// 推桿加減 d dB；有音量曲線就整條一起移。
+export function shiftVol(p, id, d) {
+  const t = track(p, id), to = v => Math.max(-60, Math.min(12, Math.round((v + d) * 10) / 10));
+  t.vol = to(t.vol); if (t.auto?.vol) t.auto.vol = t.auto.vol.map(([f, v]) => [f, v <= -60 ? v : to(v)]);
+}
+// 空的就是拿掉自動化，留下 base（沒給就維持原本的固定值）。
+export function setAuto(p, id, key, points, base) {
+  const a = autoOf(track(p, id), key);
+  if (!a) return false;
+  const fit = v => Math.max(a.q.min, Math.min(a.q.max, v)), seen = new Map();
+  for (const [f, v] of points) seen.set(Math.max(0, Math.min(MAX_END, Math.round(f))), fit(v));
+  const list = [...seen].sort((x, y) => x[0] - y[0]);
+  if (list.length > MAX_POINTS) return false;
+  if (list.length) (a.on.auto ??= {})[a.param] = list; else if (a.on.auto) { delete a.on.auto[a.param]; if (!Object.keys(a.on.auto).length) delete a.on.auto; }
+  if (base !== undefined) { if (a.slot) a.slot.values[a.param] = fit(base); else a.on[a.param] = fit(base); }
+  if (key === 'send' && list.length) p.reverb ??= freshReverb();
+}
+export function setSend(p, id, v) {
+  const t = track(p, id);
+  if (v <= SEND_OFF) { delete t.send; if (!anySend(p) && JSON.stringify(p.reverb) === JSON.stringify(freshReverb())) delete p.reverb; } else { t.send = Math.min(MIX.send.max, v); p.reverb ??= freshReverb(); }
+}
+// 換空間：音量和開關照舊。
+export function setRoom(p, name) { const old = p.reverb ?? freshReverb(); p.reverb = {...room(name), on: old.on, vol: old.vol}; }
+export function setReverb(p, values) { const r = p.reverb ??= freshReverb(); for (const [k, v] of Object.entries(values)) if (k === 'on' || k === 'vol') r[k] = v; else { r.values[k] = v; r.room = null; } }
+export const anySend = p => p.tracks.some(sends);

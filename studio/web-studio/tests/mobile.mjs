@@ -37,7 +37,7 @@ const audit = (page, lang) => page.evaluate(lang => {
   const hit = [...scope.querySelectorAll('button,.seg span,.m-check,.m-name,input[type=range],a.link-btn')].filter(e => seen(e) && (dlg || !e.closest('dialog,.m-toast')));
   const label = e => (e.dataset.act ?? e.id ?? e.className) + ':' + (e.textContent ?? '').trim().slice(0, 14);
   for (const e of hit) { const r = e.getBoundingClientRect(); if (r.height < 43.5 || (r.width < 43.5 && !e.matches('.link-btn'))) out.push(`too small ${label(e)} ${r.width.toFixed(0)}x${r.height.toFixed(0)}`); if (e.scrollWidth > e.clientWidth + 1 && e.tagName === 'BUTTON' && !e.matches('.m-tr-name')) out.push(`text overflows ${label(e)}`);
-    if (!e.closest('.m-chips,.m-chain,.m-scroll,.chain-strip') && (r.left < -.5 || r.right > de.clientWidth + .5)) out.push(`off screen ${label(e)}`); }
+    if (!e.closest('.m-chips,.m-chain,.m-scroll,.chain-strip,.pk-kinds') && (r.left < -.5 || r.right > de.clientWidth + .5)) out.push(`off screen ${label(e)}`); }
   const zone = e => e.closest('.m-dock,.m-top,.m-main,.m-fx,dialog')?.className;
   for (let i = 0; i < hit.length; ++i) for (let j = i + 1; j < hit.length; ++j) { const a = hit[i], b = hit[j]; if (zone(a) !== zone(b) || a.contains(b) || b.contains(a)) continue; const x = a.getBoundingClientRect(), y = b.getBoundingClientRect(); if (Math.min(x.right, y.right) - Math.max(x.left, y.left) > 1 && Math.min(x.bottom, y.bottom) - Math.max(x.top, y.top) > 1) out.push(`overlap ${label(a)} × ${label(b)}`); }
   for (const e of scope.querySelectorAll('button,p,span,b,small')) if (seen(e) && parseFloat(getComputedStyle(e).fontSize) < 13 && [...e.childNodes].some(n => n.nodeType === 3 && n.data.trim()) && !e.closest('.seal')) out.push(`font too small ${label(e)}`);
@@ -170,6 +170,7 @@ async function mic() {
   const page = await open('en', 390, 844, {query: '&nostorage', init: () => { navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('no', 'NotAllowedError'); }; }});
   await page.tap('[data-act="rec"]'); await page.tap('[data-act="rec-go"]'); await page.waitForSelector('#mMicTip');
   check((await page.textContent('#mMicTip')) === MOBILE.en.micDenied && !(await page.evaluate(() => window.__studio.ui.rec || window.__studio.ui.arming)), 'microphone denied: explained, and the interface keeps working');
+  check(await page.locator('.m-steps li').count() === 3 && await page.isVisible('[data-act="rec-again"]'), 'microphone denied: shows the steps to unblock it and a retry'); await good(page, 'en', 'microphone blocked');
   check(await page.isVisible('.m-warn'), 'drafts unavailable: also reported on phones'); await page.context().close();
   const p2 = await open('en', 390, 844, {init: () => { const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices); window.__tries = 0; navigator.mediaDevices.getUserMedia = c => { ++window.__tries; return c.audio === true ? real(c) : Promise.reject(Object.assign(new Error('x'), {name: 'OverconstrainedError'})); }; }});
   await p2.tap('[data-act="rec"]'); await p2.tap('[data-act="rec-go"]'); await p2.waitForFunction(() => window.__studio.ui.rec, null, {timeout: 8000});
@@ -197,7 +198,44 @@ async function spare() {
   const d = await take('gone', 0); check(d[0] === 5760 && d[1] === 120, 'temporary microphone reports no latency: the project\'s value is used for this take', d.join());
   await page.context().close();
 }
-const jobs = {flow, mic, spare, zh: () => layout('zh-TW', 390, 844), en: () => layout('en', 375, 812), tiny: () => layout('en', 320, 568), side: () => layout('zh-TW', 844, 390)}, only = process.argv.slice(2);
+// A browser that never answers, then a retry after a refusal.
+async function micWait() {
+  const page = await open('en', 390, 844, {init: () => {
+    const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices); window.__mode = 'hang'; window.__inTap = [];
+    addEventListener('click', () => { window.__tap = true; queueMicrotask(() => { }); setTimeout(() => { window.__tap = false; }); }, true);
+    navigator.mediaDevices.getUserMedia = c => { window.__inTap.push(!!window.__tap); return window.__mode === 'hang' ? new Promise(() => {}) : window.__mode === 'deny' ? Promise.reject(new DOMException('no', 'NotAllowedError')) : real(c); };
+  }});
+  const go = async () => { await page.tap('[data-act="rec"]'); if (await page.isVisible('[data-act="rec-go"]')) await page.tap('[data-act="rec-go"]'); }, arming = () => page.evaluate(() => window.__studio.ui.arming);
+  await go(); check(await page.waitForSelector('#mMicSlow', {timeout: 15000}).then(() => true, () => false), 'microphone unanswered: says it is still waiting'); await good(page, 'en', 'microphone unanswered');
+  await page.tap('[data-act="sheet-close"]'); await page.waitForFunction(() => !window.__studio.ui.arming, null, {timeout: 4000}).catch(() => {}); check(!await arming() && await page.isEnabled('[data-act="rec"]'), 'microphone unanswered: Cancel frees the record button'); check(!(await page.textContent('.m-toast')).trim(), 'cancelling yourself is not reported as a lost microphone');
+  await page.evaluate(() => { window.__mode = 'deny'; }); await go(); await page.waitForSelector('[data-act="rec-again"]'); check(await page.evaluate(() => window.__studio.ui.arming) === false, 'refused: back to idle');
+  await page.evaluate(() => { window.__mode = 'ok'; window.__inTap = []; }); await page.tap('[data-act="rec-again"]'); await page.waitForFunction(() => window.__studio.ui.rec, null, {timeout: 8000}).catch(() => {});
+  const r = await page.evaluate(() => ({rec: !!window.__studio.ui.rec, asks: window.__inTap})); check(r.rec && r.asks.length === 1 && r.asks[0], 'retry asks within the tap, once, and then records', JSON.stringify(r));
+  await page.waitForTimeout(600); await page.evaluate(() => window.__studio.stopRecording()); await page.context().close();
+}
+// Automation, sends and the effects browser on a phone.
+async function shape(lang, w, h) {
+  const page = await open(lang, w, h), T = () => page.evaluate(() => window.__studio.project.tracks[1]);
+  await song(page); await page.tap('.m-track:nth-of-type(2) [data-act="pick"]');
+  await page.tap('.m-tools [data-act="auto"]'); await page.waitForSelector('.m-autobar'); await good(page, lang, 'automation');
+  const box = await page.locator('.m-track:nth-of-type(2) .auto-in').boundingBox(), tap = (x, k) => page.touchscreen.tap(box.x + x, box.y + box.height * k);
+  await tap(30, .5); await page.waitForTimeout(500); await tap(90, .8); await page.waitForTimeout(500);
+  let v = (await T()).auto?.vol; check(v?.length === 2 && v[0][1] > v[1][1], `${lang}: tapping adds points`, JSON.stringify(v));
+  await tap(90, .8); await tap(90, .8); await page.waitForTimeout(500); check((await T()).auto?.vol?.length === 1, `${lang}: double-tapping a point deletes it`);
+  // iOS Safari reports "mouse" for the click that follows a touch (WebKit 282988).
+  await page.evaluate(() => { const a = document.querySelector('.m-track:nth-of-type(2) .auto'), r = a.querySelector('.auto-in').getBoundingClientRect(), o = {bubbles: true, clientX: r.left + 150, clientY: r.top + 20}; a.dispatchEvent(new PointerEvent('pointerdown', {...o, pointerId: 9, pointerType: 'touch'})); a.dispatchEvent(new PointerEvent('pointerup', {...o, pointerId: 9, pointerType: 'touch'})); a.dispatchEvent(new PointerEvent('click', {...o, pointerType: 'mouse'})); });
+  check((await T()).auto?.vol?.length === 2, `${lang}: a tap adds a point even when its click claims to be a mouse`);
+  await page.tap('[data-act="auto-add"]'); await page.waitForTimeout(450); await snap(page, `auto-${lang}-${w}`);
+  await page.tap('.m-autobar [data-act="auto"]'); await page.tap('[data-act="more"]'); check(await page.isDisabled('.m-panel [data-act="vol"]'), `${lang}: an automated fader is locked`); await good(page, lang, 'track settings with automation');
+  await page.tap('[data-act="mixer"]'); await page.evaluate(() => { const i = document.querySelector('.m-ch:nth-of-type(2) [data-act="send"]'); i.value = 500; i.dispatchEvent(new Event('input', {bubbles: true})); i.dispatchEvent(new Event('change', {bubbles: true})); });
+  await page.waitForTimeout(150); check((await T()).send > -60, `${lang}: the mixer page sets the reverb send`); await good(page, lang, 'mixer with sends');
+  await page.tap('[data-act="reverb"]'); await page.tap('[data-rv="room:mist"]'); await page.tap('#reverbBody summary'); await good(page, lang, 'reverb window'); await snap(page, `reverb-${lang}-${w}`); await page.tap('#reverbClose');
+  await page.tap('[data-act="mixer"]'); await page.tap('[data-act="fx"]'); await page.tap('.add-tool-btn'); await page.waitForTimeout(100); await good(page, lang, 'effects browser'); await snap(page, `picker-${lang}-${w}`);
+  await page.tap('[data-kind="space"]'); await page.tap('#pickerGrid [data-add="space"]'); check((await T()).chain[0]?.id === 'space', `${lang}: tapping a row adds the effect`);
+  await page.tap('[data-act="fx-close"]'); await settled(page); await page.tap('#mOut'); await page.tap('.m-dlg [data-act="stems"]'); check(await page.locator('#mOne option').count() === 4, `${lang}: stems include the reverb return`);
+  await page.context().close();
+}
+const jobs = {flow, mic, micWait, spare, shape: () => shape('zh-TW', 390, 844), shapeTiny: () => shape('en', 320, 568), zh: () => layout('zh-TW', 390, 844), en: () => layout('en', 375, 812), tiny: () => layout('en', 320, 568), side: () => layout('zh-TW', 844, 390)}, only = process.argv.slice(2);
 try {
   const todo = Object.entries(jobs).filter(([k]) => !only.length || only.includes(k));
   await Promise.all([1, 2, 3].map(async () => { for (let j; (j = todo.shift());) await j[1]().catch(e => check(false, `${j[0]} did not finish`, String(e.message).slice(0, 500)) ?? scene()); }));

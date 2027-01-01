@@ -9,6 +9,7 @@
 import {load, Tool} from '../../../web/host.mjs';
 import {Loudness, CHUNK, BLOCK, inputGain} from '../../../web/app/engine.mjs';
 import {tidy} from '../../../web/app/tidy.mjs';
+import {Rider, ridesAt, peakOf} from './automation.mjs';
 
 // 各核心的錶頭數量：0 輸入 dB、1 輸出 dB、2 壓了多少 dB、3 LUFS、4 真峰值；
 // eq 另有 8 段動態量；magnet 的 5 是唱到的音、6 吸到的音、7 修了幾分、8 把握度。
@@ -33,15 +34,16 @@ export function measureGain(audio, rate) {
   for (let i = 0; i < audio[0].length; i += CHUNK) m.add(audio.map(x => x.subarray(i, i + CHUNK)));
   return m.value > -70 && m.peak >= 1e-4 ? inputGain(m.value) : 1;
 }
-async function openTools(modules, rate, channels, slots) {
+// from：第一塊在時間軸哪裡，自動化的參數一開始就要對。
+async function openTools(modules, rate, channels, slots, from = 0) {
   const tools = [];
   try {
-    for (const {id, key = id, set} of slots) {
+    for (const {id, key = id, set, auto} of slots) {
       const t = new Tool(await load(modules[id]), id);
       tools.push(t);
-      t.set(set);
+      t.set(auto ? {...set, ...ridesAt(id, auto, from)} : set);
       t.prepare(rate, BLOCK, channels);
-      Object.assign(t, {id, key, ms: 0});
+      Object.assign(t, {id, key, ms: 0, rider: auto ? new Rider(t, id, auto) : null});
     }
   } catch (e) { for (const t of tools) t.close(); throw e; }
   return tools;
@@ -49,7 +51,7 @@ async function openTools(modules, rate, channels, slots) {
 // 暖機長度：至少 2 秒，有殘響時最多 6 秒。
 export function prerollFor(slots, latency, rate) {
   const rooms = slots.filter(s => s.id === 'space');
-  return Math.round(rate * Math.min(6, Math.max(2, latency / rate + .5, rooms.reduce((n, s) => n + s.set.decay * 1.2, rooms.length ? .3 : 0))));
+  return Math.round(rate * Math.min(6, Math.max(2, latency / rate + .5, rooms.reduce((n, s) => n + peakOf(s, 'decay') * 1.2, rooms.length ? .3 : 0))));
 }
 
 // 一軌的渲染器。同一時間只跑一輪，新的會讓舊的停下。
@@ -96,7 +98,7 @@ export class TrackRenderer {
       if (preview) {
         const pre = prerollFor(slots.slice(start), latency - before[start], rate);
         const t0 = Math.max(0, Math.min(frames, preview.t0)), t1 = Math.max(t0, Math.min(total - latency, preview.t1));
-        const s0 = Math.max(0, t0 + latency - pre), s1 = Math.min(total, t1 + latency);
+        const s0 = Math.floor(Math.max(0, t0 + latency - pre) / BLOCK) * BLOCK, s1 = Math.min(total, t1 + latency);
         if (s1 > s0 && t1 > t0) {
           const slice = Array.from({length: channels}, (_, c) => {
             if (usable) return cp.data[c].slice(s0, s1);
@@ -105,8 +107,8 @@ export class TrackRenderer {
             tidy(y, gain, limit);
             return y;
           });
-          const fresh = await openTools(this.modules, rate, channels, slots.slice(start));
-          try { for (const t of fresh) for (let j = 0; j < slice[0].length; j += BLOCK) t.run(slice.map(y => y.subarray(j, Math.min(y.length, j + BLOCK)))); }
+          const fresh = await openTools(this.modules, rate, channels, slots.slice(start), s0 - before[start]);
+          try { for (const [i, t] of fresh.entries()) for (let j = 0; j < slice[0].length; j += BLOCK) { t.rider?.go(s0 + j - before[start + i]); t.run(slice.map(y => y.subarray(j, Math.min(y.length, j + BLOCK)))); } }
           finally { for (const t of fresh) t.close(); }
           if (stale()) throw new Cancelled();
           const from = t0 + latency - s0, back = fixed ? 1 : 1 / gain;
@@ -139,6 +141,7 @@ export class TrackRenderer {
           if (wantKeep && k === keepAt) { keep ??= Array.from({length: channels}, () => new Float32Array(total)); for (let c = 0; c < channels; ++c) keep[c].set(work[c].subarray(i, end), i); }
           const t = tools[k], st = performance.now(), m = meters[t.key];
           for (let j = i; j < end; j += BLOCK) {
+            t.rider?.go(j - before[k]);
             t.run(work.map(y => y.subarray(j, Math.min(end, j + BLOCK))));
             const b = j / BLOCK;
             for (let q = 0; q < m.count; ++q) m.data[b * m.count + q] = t.call('meter', t.handle, q);

@@ -13,6 +13,15 @@ export const PANELS = {
   space: {groups: [['size', 'decay', 'predelay', 'brightness'], ['lowcut', 'highcut', 'width']], right: ['wet', 'dry'], meters: ['out']},
   push: {groups: [['drive', 'ceiling'], ['release', 'key']], meters: ['in', 'gr', 'out']}
 };
+// 總覽卡片上放哪幾顆旋鈕；等化看開了哪幾段。
+const MAIN = {hush: ['amount', 'protect'], click: ['repair', 'plosive'], room: ['amount', 'protect'], magnet: ['speed', 'elastic'], ride: ['target', 'range'], ess: ['amount', 'sense'], glue: ['threshold', 'ratio', 'attack'], space: ['size', 'decay', 'wet'], push: ['drive', 'ceiling']};
+export function mainParams(s) {
+  if (s.id !== 'eq') return MAIN[s.id];
+  const lit = [1, 2, 3, 4, 5, 6, 7, 8].filter(i => s.values['on' + i] && !NO_GAIN.has(s.values['type' + i]));
+  return lit.length ? lit.slice(-3).map(i => 'gain' + i) : ['output'];
+}
+// 加效果器的分類。
+export const KINDS = {repair: ['hush', 'click', 'room'], pitch: ['magnet'], dynamics: ['ride', 'ess', 'glue', 'push'], tone: ['eq'], space: ['space']};
 // [中文, 英文]。中文面板兩個都寫，英文只寫英文。
 const N = {
   hush: {amount: ['降噪量', 'Reduction'], protect: ['人聲保護', 'Voice protect'], level: ['底噪上限', 'Noise ceiling']},

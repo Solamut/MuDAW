@@ -23,7 +23,7 @@ try {
     if (phone) { await page.locator('[data-act=preset]').first().tap(); await page.waitForTimeout(400); await idle(); await page.waitForTimeout(9000); await page.evaluate(() => { scrollTo(0, 0); window.__studio.ui.pos = 48000 * 4; window.__studio.mob.tick(); }); await page.waitForTimeout(300); await page.screenshot({path: `${out}/phone${end}.png`}); }
     else {
       await page.click('#btnRack'); await page.locator('[data-preset]').first().click(); await page.waitForTimeout(400); await idle();
-      await page.evaluate(() => { window.__studio.ui.pos = 48000 * 3.9; }); await page.click('.tool-sticker[data-tool="eq"]'); await page.waitForTimeout(1500);
+      await page.evaluate(() => { window.__studio.ui.pos = 48000 * 3.9; }); await page.click('.tool-sticker[data-tool="eq"] img'); await page.waitForTimeout(1500);
       const b = await page.locator('.lane:nth-child(2) .clip').first().boundingBox(); await page.mouse.move(b.x + 220, b.y + 45); await page.waitForTimeout(8000);
       await page.screenshot({path: `${out}/studio${end}.png`});
       await page.click('#btnExport'); await page.click('#exportDlg .seg label:has([value=stems])'); await page.locator('#exportDlg').screenshot({path: `${out}/stems${end}.png`});

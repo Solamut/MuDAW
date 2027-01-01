@@ -74,6 +74,8 @@ There are also presets for common problems: muffled sound, uneven volume, harsh 
 
 - **Keep every take:** recording the same part again keeps the earlier ones. Press the number on the track to show them, then drag across the parts you like. Joins are crossfaded for you.
 - **Effects you can really adjust:** type any value and hear changes as you turn a control during playback, with a spectrum, input, output and gain reduction meters, and comparison with the original.
+- **Change things over time:** press A and draw on the clips. Lift the chorus, add reverb to the end of a line, or automate an effect.
+- **One shared space:** pick a reverb for the whole song and choose how much each track sends.
 - **Clip by clip:** hover over a clip to set its level before the effects, mute it or solo it.
 - **Crash recovery:** takes are saved while you record. If the tab closes halfway, you can recover the take next time.
 - **Resize the layout:** drag the edge of the track headers, the effects panel or a single track. Scroll over the track headers to make every track taller or shorter.
