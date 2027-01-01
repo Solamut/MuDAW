@@ -36,20 +36,20 @@ export function measureGain(audio, rate) {
 async function openTools(modules, rate, channels, slots) {
   const tools = [];
   try {
-    for (const {id, set} of slots) {
+    for (const {id, key = id, set} of slots) {
       const t = new Tool(await load(modules[id]), id);
       tools.push(t);
       t.set(set);
       t.prepare(rate, BLOCK, channels);
-      Object.assign(t, {id, ms: 0});
+      Object.assign(t, {id, key, ms: 0});
     }
   } catch (e) { for (const t of tools) t.close(); throw e; }
   return tools;
 }
 // 暖機長度：至少 2 秒，有殘響時最多 6 秒。
 export function prerollFor(slots, latency, rate) {
-  const space = slots.find(s => s.id === 'space');
-  return Math.round(rate * Math.min(6, Math.max(2, latency / rate + .5, space ? space.set.decay * 1.2 + .3 : 0)));
+  const rooms = slots.filter(s => s.id === 'space');
+  return Math.round(rate * Math.min(6, Math.max(2, latency / rate + .5, rooms.reduce((n, s) => n + s.set.decay * 1.2, rooms.length ? .3 : 0))));
 }
 
 // 一軌的渲染器。同一時間只跑一輪，新的會讓舊的停下。
@@ -128,16 +128,16 @@ export class TrackRenderer {
       const meters = {};
       for (let i = 0; i < tools.length; ++i) {
         const t = tools[i];
-        if (i < start) { meters[t.id] = cp.meters[t.id]; continue; }
+        if (i < start) { meters[t.key] = cp.meters[t.key]; continue; }
         const count = meterCount(t.id);
-        meters[t.id] = {offset: before[i], count, hop: BLOCK, data: new Float32Array(blocks * count)};
+        meters[t.key] = {offset: before[i], count, hop: BLOCK, data: new Float32Array(blocks * count)};
       }
       for (let i = 0; i < total; i += CHUNK) {
         const end = Math.min(total, i + CHUNK);
         // 切成 512 一塊，每塊讀一次錶頭。
         for (let k = start; k < tools.length; ++k) {
           if (wantKeep && k === keepAt) { keep ??= Array.from({length: channels}, () => new Float32Array(total)); for (let c = 0; c < channels; ++c) keep[c].set(work[c].subarray(i, end), i); }
-          const t = tools[k], st = performance.now(), m = meters[t.id];
+          const t = tools[k], st = performance.now(), m = meters[t.key];
           for (let j = i; j < end; j += BLOCK) {
             t.run(work.map(y => y.subarray(j, Math.min(end, j + BLOCK))));
             const b = j / BLOCK;
@@ -150,14 +150,14 @@ export class TrackRenderer {
       }
       if (stale()) throw new Cancelled();
       if (keep) this.cp = {input, channels, latency, gain, stage: keepAt, slots: slots.slice(0, keepAt), data: keep,
-        meters: Object.fromEntries(tools.slice(0, keepAt).map(t => [t.id, meters[t.id]]))};
+        meters: Object.fromEntries(tools.slice(0, keepAt).map(t => [t.key, meters[t.key]]))};
       // 剪掉工具延遲。自動增益要除回去；固定的輸入增益不除，錶頭和上限才是真的 dBFS。
       const back = fixed ? 1 : 1 / gain, out = work.map(y => { const z = y.subarray(latency); for (let i = 0; i < z.length; ++i) z[i] *= back; return z; });
       // 前後對照要對齊音量，才不會大聲的那邊永遠比較好聽。
       const loud = new Loudness(rate, channels);
       for (let i = 0; i < out[0].length; i += CHUNK) loud.add(out.map(x => x.subarray(i, i + CHUNK)));
       return {audio: out, loud: loud.value, latency, gain, meters, start, kept: this.cp?.stage ?? -1,
-        tools: tools.map(t => ({id: t.id, ms: t.ms, latency: t.latency})), ms: performance.now() - began};
+        tools: tools.map(t => ({id: t.id, key: t.key, ms: t.ms, latency: t.latency})), ms: performance.now() - began};
     } finally {
       for (const t of tools) t.close();
     }

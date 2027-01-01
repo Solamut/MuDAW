@@ -8,6 +8,8 @@
 - 每軌有看得到的「輸入增益」。新加的效果器，門檻和上限就是真的 dBFS。
 - A/B 兩組設定比較、音量對齊的原音對照，都不會影響匯出。尺規橫著拖可以設定循環區間。
 - 手機版重做，排法參考 BandLab：播放線固定在中間、底部一排走帶、混音畫面、全螢幕調效果器，也能切割和調整片段。
+- 循環播放時改參數，每一圈從開頭就是新的聲音（降噪、去回音、修音仍要等），接點也不會停頓或啪一聲。
+- 同一軌可以放好幾個同款效果器，各自設定，也能連設定一起複製。每軌最多 16 個。用到這個功能的專案，舊版網頁打不開。
 - 舊專案打開後聲音不變。用到效果器的專案存檔後，舊版網頁打不開。
 
 - The effects panel is rebuilt in the style of REAPER's stock effects: type any value, watch input, gain reduction and output meters, and see a spectrum in the EQ.
@@ -16,6 +18,8 @@
 - Each track shows its input gain. For newly added effects, thresholds and ceilings are true dBFS.
 - Compare two settings with A/B, or the original at matched loudness. Neither affects the export. Drag on the ruler to set a loop.
 - The phone layout is rebuilt in the style of BandLab: a centered playhead, a transport row, a mixer, a full-screen effect editor, and clip splitting and gain.
+- Changes made while looping are heard from the very start of every pass (noise reduction, de-room and pitch correction still take a moment), and the loop point no longer pauses or clicks.
+- A track can hold several of the same effect, each with its own settings, and an effect can be duplicated with its settings. Up to 16 per track. Projects that use this do not open in older versions of the site.
 - Existing projects sound the same. Once saved, projects that use effects no longer open in older versions of the site.
 
 ## 雲間留聲閣 2026-12-31

@@ -13,7 +13,7 @@ async function open(k = 1) {
   const p = await (await browser.newContext({viewport: {width: 1440, height: 860}})).newPage();
   p.setDefaultTimeout(8000);
   p.on('pageerror', e => errors.push(e.message)); p.on('console', m => m.type() === 'error' && errors.push(m.text()));
-  await p.goto(site.url()); await p.waitForFunction(() => window.__studio);
+  await p.goto(site.url()); await p.waitForFunction(() => window.__studio, null, {timeout: 30000});
   await p.evaluate(async w => { const s = window.__studio; await s.importFiles([new File([Uint8Array.from(atob(w), x => x.charCodeAt(0))], 'vocal.wav')], s.project.tracks[1].id, 0); }, song(k));
   await p.click('#btnRack');
   return p;
@@ -86,10 +86,59 @@ async function remeasure() {
 }
 async function presetFirst() {
   const p = await (await browser.newContext({viewport: {width: 1440, height: 860}})).newPage(); p.setDefaultTimeout(8000); p.on('pageerror', e => errors.push(e.message));
-  await p.goto(site.url()); await p.waitForFunction(() => window.__studio); await p.click('#btnRack'); await p.click('[data-preset="cloud"]'); await show(p, 'glue'); await type(p, 'ratio', '5');
+  await p.goto(site.url()); await p.waitForFunction(() => window.__studio, null, {timeout: 30000}); await p.click('#btnRack'); await p.click('[data-preset="cloud"]'); await show(p, 'glue'); await type(p, 'ratio', '5');
   await p.evaluate(async w => { const s = window.__studio; await s.importFiles([new File([Uint8Array.from(atob(w), x => x.charCodeAt(0))], 'v.wav')], s.project.tracks[1].id, 0); }, song(.1)); await idle(p);
   const t = () => p.evaluate(() => { const t = window.__studio.project.tracks[1]; return [t.input, t.vol]; }), a = await t(); check(a[0] > 5, 'choosing and tweaking a preset before recording still measures the first take', a[0]);
   await p.click('[data-input]'); await p.click('#inputDlg .seg label:has([value=follow])'); await p.click('#inputOk'); const b = await t(); check(b[0] == null && Math.abs(b[1] - Math.min(12, a[0])) < .11, 'returning to automatic moves the fader so the volume does not drop', b.join());
+  await p.context().close();
+}
+async function looping() {
+  const p = await open(); await p.click('[data-preset="cloud"]'); await idle(p); await show(p, 'eq');
+  // A loop shorter than the effects' warm-up, changed while it plays.
+  await p.evaluate(() => { const s = window.__studio, n = window.__log = {ended: 0, started: 0, pos: [], lost: 0}; s.platform.audio.onMixer(m => { if (m.type === 'ended') ++n.ended; if (m.type === 'started') ++n.started; if (m.type === 'meter' && m.pos !== null) n.pos.push(m.pos); if (m.type === 'live-meter') n.live = m.pos; }); s.ui.range = [96000, 129600]; s.ui.loop = true; s.play(96000); });
+  await p.waitForSelector('.fx-live:not([hidden])', {timeout: 20000}); await p.waitForFunction(() => window.__log.live !== undefined, null, {timeout: 15000}); await p.waitForTimeout(1500);
+  const r = await p.evaluate(async () => {
+    const s = window.__studio, id = s.project.tracks[1].id, seen = [], off = s.platform.audio.onMixer(m => { if (m.type === 'meter') seen.push({pos: m.pos, lvl: m.tracks[id] ?? 0}); if (m.type === 'live-meter' && seen.length) seen.at(-1).live = true; });
+    const wait = ms => new Promise(r => setTimeout(r, ms)), peak = () => Math.max(...seen.splice(0).map(x => x.lvl));
+    await wait(1500); const loud = peak(), n = document.querySelector('[data-pnum="output"]'); n.value = '-24'; n.dispatchEvent(new Event('change', {bubbles: true}));
+    await wait(200); seen.length = 0; await wait(2200); const all = seen.slice(), quiet = peak(); off?.();
+    return {loud, quiet, turns: all.filter((x, i) => i && x.pos < all[i - 1].pos).length, live: all.slice(0, -1).filter(x => !x.live).length, inside: all.every(x => x.pos >= 96000 && x.pos < 129600), ended: window.__log.ended, started: window.__log.started};
+  });
+  check(r.turns >= 2 && r.inside && r.ended === 0 && r.started === 1, 'the loop repeats without stopping the transport', JSON.stringify(r));
+  check(r.live === 0 && r.quiet < r.loud * .2, 'every pass, including its start, plays the new setting', `${r.loud.toFixed(3)} → ${r.quiet.toFixed(3)}, ${r.live} blocks without live processing`);
+  // Reverb length changes the tail; it must not restart the live chain.
+  await show(p, 'space'); await p.waitForTimeout(400);
+  const gaps = await p.evaluate(async () => {
+    let meters = 0, live = 0; const s = window.__studio, off = s.platform.audio.onMixer(m => { if (m.type === 'meter') ++meters; if (m.type === 'live-meter') ++live; });
+    for (let i = 0; i < 20; ++i) { const n = document.querySelector('[data-pnum="decay"]'); n.value = String(1 + i * .1); n.dispatchEvent(new Event('change', {bubbles: true})); await new Promise(r => setTimeout(r, 50)); }
+    off?.(); return meters - live;
+  });
+  check(gaps <= 1, 'changing the reverb length while looping never drops back to the old render', `${gaps} blocks`);
+  // Looping a selected clip survives undo, which clears the selection.
+  await p.evaluate(() => { const s = window.__studio; s.stop(); s.ui.range = null; s.ui.clip = s.project.tracks[1].clips[0].id; s.play(470000); }); await p.click('#btnUndo'); await p.waitForTimeout(600);
+  check(await p.evaluate(() => window.__studio.ui.playing && window.__studio.ui.clip === null), 'undo while looping keeps playing'); await p.evaluate(() => { const s = window.__studio; window.__log.pos.length = 0; });
+  await p.waitForTimeout(600); const back = await p.evaluate(() => window.__log.pos.some((v, i, a) => i && v < a[i - 1]) || window.__studio.ui.pos < 400000); check(back, 'and the selected clip still loops');
+  // Clicking empty space is a deliberate deselect: play from there, not from the old loop.
+  const lane = await p.locator('.lane').nth(1).boundingBox(), end = await p.evaluate(() => { const c = document.querySelectorAll('.lane')[1].querySelector('.clip').getBoundingClientRect(); return c.right; });
+  await p.mouse.click(end + 60, lane.y + lane.height / 2); await p.waitForTimeout(400);
+  check(await p.evaluate(() => window.__studio.ui.pos >= 470000), 'clicking empty space does not jump back to the looped clip', await p.evaluate(() => window.__studio.ui.pos));
+  await p.evaluate(() => { const s = window.__studio; s.stop(); window.__log.started = 0; s.ui.range = [96000, 129600]; s.play(96000); }); await p.waitForTimeout(300);
+  await p.click('#btnLoop'); await p.waitForFunction(() => window.__studio.ui.pos > 134400, null, {timeout: 5000}).then(() => check(true, 'turning the loop off plays on past its end'), () => check(false, 'turning the loop off plays on past its end'));
+  check(await p.evaluate(() => window.__log.started) === 1, 'and does not restart playback'); await p.context().close();
+}
+async function twins() {
+  const p = await open(); const add = async id => { await p.click('.add-tool-btn'); await p.click(`#pickerGrid [data-add="${id}"]`); }, chain = () => p.evaluate(() => window.__studio.project.tracks[1].chain.map(s => [s.key ?? s.id, s.values.ratio, s.on]));
+  const card = () => p.getAttribute('.tool-card', 'data-tool');
+  await add('glue'); await add('eq'); await add('glue'); check(await card() === 'glue-2' && await p.locator('.tool-sticker').count() === 3, 'the same effect can be added twice');
+  const names = await p.locator('.ts-nick').allTextContents(); check(/1$/.test(names[0]) && /2$/.test(names[2]) && !/\d$/.test(names[1]), 'duplicates are numbered', names.join(', '));
+  await type(p, 'ratio', '8'); await show(p, 'glue'); await type(p, 'ratio', '2'); let c = await chain(); check(c[0][1] === 2 && c[2][1] === 8, 'each keeps its own settings', JSON.stringify(c));
+  await p.click('[data-toggle="glue-2"]'); c = await chain(); check(c[0][2] && !c[2][2], 'each has its own power switch'); await p.click('[data-toggle="glue-2"]');
+  await show(p, 'glue-2'); await p.click('.add-tool-btn'); await p.click('#pickerCopy'); c = await chain(); check(c[3]?.[0] === 'glue-3' && c[3][1] === 8 && await card() === 'glue-3', 'an effect can be duplicated with its settings', JSON.stringify(c));
+  await p.click('[data-remove]'); await idle(p); await show(p, 'glue-2'); await p.click('#btnPlay'); await p.waitForSelector('.fx-live:not([hidden])', {timeout: 20000}); await p.waitForTimeout(1500);
+  const out = () => p.locator('[data-fxm="in"] em').textContent(); await type(p, 'makeup', '-20').catch(() => {}); const second = await out(); await show(p, 'glue'); await p.waitForTimeout(500); const first = await out();
+  check(/\d/.test(first) && /\d/.test(second), 'each has its own meters', `${first} / ${second}`);
+  await p.click('[data-listen]'); check(await p.evaluate(() => document.querySelector('.tool-card').dataset.tool === 'glue') && await p.getAttribute('[data-listen]', 'aria-pressed') === 'true', 'detector listening follows the open one'); await p.click('#btnPlay');
+  await p.evaluate(() => window.__studio.save()); await p.reload(); await p.waitForFunction(() => window.__studio, null, {timeout: 30000}); c = await chain(); check(c.map(x => x[0]).join() === 'glue,eq,glue-2' && c[2][1] === 8 && await p.evaluate(() => window.__studio.project.version) === 4, 'duplicates survive a reload', JSON.stringify(c));
   await p.context().close();
 }
 async function fresh() {
@@ -98,7 +147,10 @@ async function fresh() {
   check(await p.evaluate(() => window.__studio.project.tracks[1].input) === 0, 'an effect added by hand works on the file level (0 dB input)');
   await p.context().close();
 }
-try { await Promise.all([panel, live, fresh, remeasure, presetFirst].map(f => f().catch(e => check(false, `${f.name} did not finish`, String(e.message).slice(0, 400))))); check(!errors.length, 'no uncaught page errors', errors.slice(0, 4).join(' | ')); }
+const jobs = [panel, live, looping, twins, remeasure, presetFirst, fresh].filter(f => process.argv.length < 3 || process.argv.includes(f.name));
+// At most four pages at once, so slower machines are not overloaded.
+const worker = async () => { for (let f; f = jobs.shift();) await f().catch(e => check(false, `${f.name} did not finish`, String(e.message).slice(0, 400))); };
+try { await Promise.all([1, 2, 3, 4].map(worker)); check(!errors.length, 'no uncaught page errors', errors.slice(0, 4).join(' | ')); }
 finally { await browser.close(); site.close(); }
 console.log(`\nEffects: ${ran - bad}/${ran} passed`);
 process.exitCode = bad ? 1 : 0;

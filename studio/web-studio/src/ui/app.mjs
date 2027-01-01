@@ -4,8 +4,8 @@ import {STUDIO, TOOLTEXT, SITE, fill} from './strings.mjs';
 import {privacyHtml} from './privacy.mjs';
 import {LANGS} from '../../../web/app/lang.mjs';
 import {LANG_ORDER, pickLang} from '../core/lang.mjs';
-import {TOOLS, ORDER, fresh} from '../core/tools.mjs';
-import {emptyProject, track, projectFrames, usedSources, newId, findClip, soloing, clipHeard, presetChain, GAIN_MIN, GAIN_MAX, MAX_VOCALS, MAX_END, heard} from '../core/project.mjs';
+import {TOOLS, ORDER, fresh, keyOf} from '../core/tools.mjs';
+import {emptyProject, track, projectFrames, usedSources, newId, findClip, soloing, clipHeard, presetChain, GAIN_MIN, GAIN_MAX, MAX_VOCALS, MAX_END, MAX_FX, heard} from '../core/project.mjs';
 import * as E from '../core/edit.mjs';
 import {Doc} from '../core/doc.mjs';
 import {Engine, trackChannels, inputKey} from '../core/engine.mjs';
@@ -21,7 +21,7 @@ import {createToolRack} from './toolrack.mjs';
 import {createLive} from '../core/live-control.mjs';
 import {Spectrum} from '../core/spectrum.mjs';
 import {Loudness} from '../../../web/app/engine.mjs';
-import {paramNames, EQ_TYPES} from './fx-layout.mjs';
+import {paramNames, EQ_TYPES, fxName} from './fx-layout.mjs';
 import {GRAPHS} from './graphs.mjs';
 import {HELP, icon, createHelp} from './help.mjs';
 import {createLayout} from './layout.mjs';
@@ -189,10 +189,11 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
   let rack = createToolRack($('toolRack'), {defs: TOOLS, text: rackText(), art, graphs: GRAPHS, onAction: rackAction});
   // EQ 曲線要用真的核心量，打開面板才下載。
   let eqProbe = null, eqAsked = 0;
+  const openSlot = t => t.chain.find(s => keyOf(s) === t.open) ?? t.chain[0];
   // 只補曲線，不重建面板（可能正拖著滑桿）。
   function showCurve() {
-    const eq = sel().chain.find(s => s.id === 'eq');
-    if (mob && !mob.fxOpen() || !eq || rack?.view?.open !== 'eq') return;
+    const eq = openSlot(sel());
+    if (mob && !mob.fxOpen() || eq?.id !== 'eq' || rack?.view?.open !== keyOf(eq)) return;
     ui.curve = eqProbe.measure(eq.values); ui.curveKey = JSON.stringify(eq.values);
     rack.update({...rack.view, chain: sel().chain, curve: ui.curve});
   }
@@ -609,21 +610,20 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
     if (blank) $('emptyBox').innerHTML = ORDER.map(toolBtn).join('');
     $('presetsBar').innerHTML = icon('wand') + Object.keys(L.scenes).map(id => `<button type="button" class="preset-chip" data-preset="${id}" data-help="scene:${id}" aria-pressed="${t.preset === id}">${esc(L.scenes[id][0])}</button>`).join('');
     // 收合時的摘要。
-    $('rackMini').innerHTML = t.chain.map(s => `<button type="button" class="mini-tool${s.on && !t.bypassAll ? '' : ' off'}" data-mini="${s.id}" data-help="tool:${s.id}" aria-label="${esc(L.tools[s.id].fn)}：${s.on && !t.bypassAll ? S.on : S.off}"><img src="${art[s.id]}" alt=""></button>`).join('');
+    $('rackMini').innerHTML = t.chain.map(s => `<button type="button" class="mini-tool${s.on && !t.bypassAll ? '' : ' off'}" data-mini="${keyOf(s)}" data-help="tool:${s.id}" aria-label="${esc(fxName(t.chain, s, L.tools[s.id].fn))}：${s.on && !t.bypassAll ? S.on : S.off}"><img src="${art[s.id]}" alt=""></button>`).join('');
     fillRack(t);
     setRack(ui.rackOpen);
   }
   // 效果鏈和面板本身，桌機和手機共用。
   function fillRack(t) {
-    const open = t.chain.find(s => s.id === t.open) ? t.open : t.chain[0]?.id ?? null;
-    const eq = t.chain.find(s => s.id === 'eq');
-    if (open === 'eq' && eq && (mob || ui.rackOpen !== false)) wantEq();
-    if (open === 'eq' && eq && eqProbe) {
+    const at = openSlot(t), open = at ? keyOf(at) : null, eq = at?.id === 'eq' ? at : null;
+    if (eq && (mob || ui.rackOpen !== false)) wantEq();
+    if (eq && eqProbe) {
       const key = JSON.stringify(eq.values);
       if (key !== ui.curveKey) { ui.curve = eqProbe.measure(eq.values); ui.curveKey = key; }
     }
     const st = ui.busy[t.id];
-    rack.render({chain: t.chain, open, bypassAll: t.bypassAll, band: ui.band, more: ui.more, busy: !!st?.busy, progress: st?.progress, preview: !!st?.preview, busyText: st?.busy ? busyText(st) : null, curve: open === 'eq' ? ui.curve : null, focus: ui.focus,
+    rack.render({chain: t.chain, open, bypassAll: t.bypassAll, band: ui.band, more: ui.more, busy: !!st?.busy, progress: st?.progress, preview: !!st?.preview, busyText: st?.busy ? busyText(st) : null, curve: eq ? ui.curve : null, focus: ui.focus,
       live: !!fx?.active(t.id), monitor: fx?.monitor, defaults: fresh, ab: ui.ab.get(`${t.id}:${open}`), input: inputText(t)});
     if (fx.monitor && fx.monitor.id !== open) { fx.setMonitor(null); rack.render({...rack.view, monitor: null}); }
     fx.setTap(open);
@@ -712,16 +712,16 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
     if (a.type === 'listen') {
       if (fx.monitor?.id === a.id) fx.setMonitor(null);
       else if (!fx.active(id)) toast(ui.playing ? S.liveOff : S.listenNeedsPlay, 5000);
-      else fx.setMonitor({id: a.id, track: id, values: a.id === 'eq' ? {solo: ui.band} : {listen: 1}});
+      else fx.setMonitor({id: a.id, track: id, values: openSlot(t).id === 'eq' ? {solo: ui.band} : {listen: 1}});
       paintRack(); return;
     }
     if (a.type === 'input') return openInput();
     if (a.type === 'ab') {
       // 兩組設定只留在這次開啟期間；換邊就是一步可復原的修改。
-      const key = `${id}:${a.id}`, values = {...t.chain.find(s => s.id === a.id).values}, first = !ui.ab.has(key), ab = ui.ab.get(key) ?? {side: 'A', other: values};
+      const key = `${id}:${a.id}`, values = {...t.chain.find(s => keyOf(s) === a.id).values}, first = !ui.ab.has(key), ab = ui.ab.get(key) ?? {side: 'A', other: values};
       if (first) toast(S.abCopied, 6000);
       ui.ab.set(key, {side: ab.side === 'A' ? 'B' : 'A', other: values});
-      change('ab', p => { track(p, id).chain.find(s => s.id === a.id).values = {...ab.other}; track(p, id).preset = null; }); paintRack(); return;
+      change('ab', p => { track(p, id).chain.find(s => keyOf(s) === a.id).values = {...ab.other}; track(p, id).preset = null; }); paintRack(); return;
     }
     if (a.type === 'open') { doc.quiet(p => { track(p, id).open = a.id; }); ui.more = false; paintRack(); return; }
     if (a.type === 'band') { ui.band = a.band; paintRack(); return; }
@@ -731,13 +731,13 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
     if (a.type === 'toggle') change('tool', p => E.toggleTool(p, id, a.id));
     else if (a.type === 'move') { ui.focus = a.focus; change('tool', p => E.moveTool(p, id, a.from, a.to)); }
     else if (a.type === 'reset') change('tool', p => E.resetTool(p, id, a.id));
-    else if (a.type === 'remove') change('tool', p => E.removeTool(p, id, a.id));
+    else if (a.type === 'remove') { ui.ab.delete(`${id}:${a.id}`); change('tool', p => E.removeTool(p, id, a.id)); }
     else if (a.type === 'params') {
       change('param', p => { for (const [k, v] of Object.entries(a.values)) E.setParam(p, id, a.id, k, v); }, a.merge);
       // 拖拉中只更新圖與數字，重畫會打斷拖拉。
-      const eq = track(P(), id).chain.find(s => s.id === 'eq');
-      if (a.id === 'eq' && eqProbe) { ui.curve = eqProbe.measure(eq.values); ui.curveKey = JSON.stringify(eq.values); }
-      const v = {...rack.view, chain: track(P(), id).chain, curve: a.id === 'eq' ? ui.curve : rack.view.curve};
+      const eq = track(P(), id).chain.find(s => keyOf(s) === a.id), isEq = eq.id === 'eq';
+      if (isEq && eqProbe) { ui.curve = eqProbe.measure(eq.values); ui.curveKey = JSON.stringify(eq.values); }
+      const v = {...rack.view, chain: track(P(), id).chain, curve: isEq ? ui.curve : rack.view.curve};
       if (a.merge) rack.update(v); else paintRack();
       paintBusy(id);
       return;
@@ -757,16 +757,18 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
   // 舊專案可能存著整軌關閉，按一下先打開。
   $('btnBypassAll').onclick = () => { if (sel().bypassAll) { change('bypass', p => { track(p, ui.sel).bypassAll = false; }); paintRack(); } else compare(!ui.compare); };
   function openPicker() {
-    const t = sel(), have = new Set(t.chain.map(s => s.id)), avail = ORDER.filter(id => !have.has(id));
-    $('pickerGrid').innerHTML = avail.length ? avail.map(toolBtn).join('') : `<p class="picker-all">${esc(S.pickerAll)}</p>`;
+    const t = sel(), full = t.chain.length >= MAX_FX, at = openSlot(t);
+    $('pickerGrid').innerHTML = full ? `<p class="picker-all">${esc(fill(S.pickerFull, MAX_FX))}</p>` : ORDER.map(toolBtn).join('');
+    $('pickerCopy').hidden = full || !at; if (at) $('pickerCopy').textContent = fill(S.copyTool, fxName(t.chain, at, L.tools[at.id].fn));
     $('pickerDlg').showModal();
   }
   $('pickerGrid').onclick = e => {
     const b = e.target.closest('[data-add]');
     if (!b) return;
-    change('tool', p => E.addTool(p, ui.sel, b.dataset.add));
+    change('tool', p => E.addTool(p, ui.sel, b.dataset.add)); ui.ab.delete(`${ui.sel}:${sel().open}`); // 編號可能是之前用過的
     $('pickerDlg').close(); paintHeaders(); paintRack();
   };
+  $('pickerCopy').onclick = () => { const at = openSlot(sel()); if (at) change('tool', p => E.copyTool(p, ui.sel, keyOf(at))); ui.ab.delete(`${ui.sel}:${sel().open}`); $('pickerDlg').close(); paintHeaders(); paintRack(); };
   $('pickerClose').onclick = () => $('pickerDlg').close();
 
   // ===== 音軌標頭 =====
@@ -853,7 +855,7 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
     } else if (m.type === 'live-meter') liveMeter(m);
     else if (m.type.startsWith('live-')) fx.handle(m);
     else if (m.type === 'started') { if (ui.rec && m.id === 'rec') { ui.rec.ctx0 = m.ctx0; ui.rec.journal?.update({ctx0: m.ctx0}); } if (ui.calib && m.id === 'probe') ui.calib.ctx0 = m.ctx0; }
-    else if (m.type === 'ended') { if (ui.rec) stopRecording(); else { ui.playing = false; paintTransport(); if (ui.loop && loopRange()) play(loopRange()[0]); else unhear(); } }
+    else if (m.type === 'ended') { if (ui.rec) stopRecording(); else { ui.playing = false; paintTransport(); unhear(); } }
     else if (m.type === 'probe-start' && ui.calib?.id === m.id) ui.calib.ctx0 = m.ctx0;
     else if (m.type === 'probe-end' && ui.calib?.id === m.id) setTimeout(() => { if (ui.calib?.id === m.id) ui.calib.finish(); }, 700);
   });
@@ -887,19 +889,30 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
   }
 
   // ===== 播放 =====
-  const loopRange = () => { if (ui.range) return ui.range; const f = ui.clip && findClip(P(), ui.clip); return f ? [f.clip.at, f.clip.at + f.clip.length] : null; };
+  // 循環中記住是哪個片段：復原會取消選取，點別的片段也只是要編輯，都不該打斷循環。
+  const loopRange = () => { if (ui.range) return ui.range; const find = id => id && findClip(P(), id), f = ui.playing ? find(ui.loopClip) ?? find(ui.clip) : find(ui.clip) ?? find(ui.loopClip); return f ? [f.clip.at, f.clip.at + f.clip.length] : null; };
+  // 太短的片段不循環（20 ms 以下）。拖拉範圍時先不動，放開才換。
+  const loopNow = () => { const r = ui.loop && loopRange(); return r && r[1] - r[0] >= RATE / 50 ? [...r] : null; };
+  const playEnd = () => { const h = ui.hear && E.findTake(P(), ui.hear)?.take; return Math.max(engine.exportFrames(P()), h ? h.at + h.length : 0); };
+  let loopSent = '';
+  function syncLoop() {
+    if (!ui.playing || ui.rec || span) return;
+    if (ui.loop && !ui.range && ui.clip && !(ui.loopClip && findClip(P(), ui.loopClip))) ui.loopClip = ui.clip;
+    const loop = loopNow(), key = JSON.stringify(loop);
+    if (key !== loopSent) { loopSent = key; platform.audio.toMixer({type: 'loop', loop, end: playEnd()}); }
+  }
   async function play(from = ui.pos) {
     if (!await ensureAudio()) return;
-    const h = ui.hear && E.findTake(P(), ui.hear)?.take, end = Math.max(engine.exportFrames(P()), h ? h.at + h.length : 0);
-    ui.pos = Math.max(0, Math.min(from, end));
-    const stop = ui.loop && loopRange() ? loopRange()[1] : end;
-    platform.audio.toMixer({type: 'play', start: ui.pos, end: stop, id: 'play', metroFrom: P().metronome ? -Infinity : Infinity});
-    ui.playing = true; ui.limBase = ui.meters.acted ?? 0; paintTransport(); fx.update();
+    if (!ui.playing && ui.clip) ui.loopClip = ui.clip;
+    const end = playEnd(), loop = loopNow();
+    ui.pos = loop && from >= loop[1] ? loop[0] : Math.max(0, Math.min(from, end));
+    platform.audio.toMixer({type: 'play', start: ui.pos, end, loop, id: 'play', metroFrom: P().metronome ? -Infinity : Infinity});
+    loopSent = JSON.stringify(loop); ui.playing = true; ui.limBase = ui.meters.acted ?? 0; paintTransport(); fx.update();
   }
   function stop() { platform.audio.toMixer({type: 'stop'}); ui.playing = false; if (fx.monitor) { fx.setMonitor(null); paintRack(); } paintTransport(); paintPlayhead(); paintMeters(); fx.update(); }
   $('btnPlay').onclick = () => { if (ui.rec) return stopRecording(); if (ui.playing) { stop(); unhear(); } else play(); };
   $('btnRewind').onclick = () => { const was = ui.playing && !ui.rec; if (was) stop(); ui.pos = 0; paintPlayhead(); $('lanesWrap').scrollLeft = 0; rackTick(); if (was) play(0); };
-  $('btnLoop').onclick = () => { ui.loop = !ui.loop; paintTransport(); paintRange(); if (ui.playing && !ui.rec) seek(ui.pos); };
+  $('btnLoop').onclick = () => { ui.loop = !ui.loop; ui.loopClip = ui.clip; paintTransport(); paintRange(); syncLoop(); };
   $('btnMetro').onclick = () => { change('metro', p => { p.metronome = !p.metronome; }); paintTop(); sendParams(); };
   $('bpmNum').onchange = e => { const v = Math.round(Number(e.target.value)); if (v >= 30 && v <= 300) change('bpm', p => { p.bpm = v; }); paintTop(); paintRuler(); sendParams(); };
   $('projName').onchange = e => change('name', p => { p.name = e.target.value.trim(); });
@@ -916,7 +929,7 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
   });
   $('ruler').addEventListener('pointerup', e => { const s = span; span = null; if (!s) return; if (!s.on) return seek(s.at); if (ui.range !== s.was) { ui.loop = true; paintTransport(); paintRange(); seek(ui.range[0]); } });
   $('ruler').addEventListener('pointercancel', () => { if (span) { ui.range = span.was; span = null; paintRange(); } });
-  $('ruler').addEventListener('dblclick', () => { if (ui.range) { ui.range = null; paintRange(); paintTransport(); if (ui.playing) seek(ui.pos); } });
+  $('ruler').addEventListener('dblclick', () => { if (ui.range) { ui.range = null; ui.loopClip = ui.clip; paintRange(); paintTransport(); syncLoop(); } });
 
   // ===== 錄音 =====
   function armed() { const v = vocals(); return v.find(t => t.arm) ?? (sel().kind === 'vocal' ? sel() : null); }
@@ -1184,7 +1197,7 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
     if (!lane) return;
     const clipEl = e.target.closest('.clip'), r = $('lanesInner').getBoundingClientRect(), x = e.clientX - r.left;
     if (ui.sel !== lane.dataset.track) { ui.sel = lane.dataset.track; ui.more = false; focus(); paintHeaders(); paintRack(); document.querySelectorAll('.lane').forEach(l => l.classList.toggle('selected', l === lane)); }
-    if (!clipEl) { ui.clip = null; document.querySelectorAll('.clip.sel').forEach(c => c.classList.remove('sel')); paintTakes(); seek(fr(x)); return; }
+    if (!clipEl) { ui.clip = ui.loopClip = null; document.querySelectorAll('.clip.sel').forEach(c => c.classList.remove('sel')); paintTakes(); seek(fr(x)); return; }
     const f = findClip(P(), clipEl.dataset.clip), cr = clipEl.getBoundingClientRect();
     ui.clip = f.clip.id;
     markClip(); placeBar();
@@ -1564,7 +1577,7 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
     ui.backedRev = ui.rev; paintSave();
   }
   const replaceProject = (label, next) => change(label, p => { for (const k of Object.keys(p)) delete p[k]; Object.assign(p, next); });
-  function afterReplace() { ui.range = null; if (ui.compare) compare(false); endTurn(); endSwipe(false); unhear(); ui.takes.clear(); layout?.forget(); ui.sel = vocals()[0]?.id ?? 'backing'; ui.clip = null; ui.pos = 0; paintAll(); }
+  function afterReplace() { ui.range = ui.loopClip = null; if (ui.compare) compare(false); endTurn(); endSwipe(false); unhear(); ui.takes.clear(); layout?.forget(); ui.sel = vocals()[0]?.id ?? 'backing'; ui.clip = null; ui.pos = 0; paintAll(); }
   async function openBackup(file) {
     if (!file || locked()) return false;
     let got;
@@ -1703,6 +1716,7 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
         if (box) { box.style.left = `${px(ui.rec.from)}px`; box.style.width = `${Math.max(0, px(ui.pos - ui.rec.from))}px`; }
       }
     }
+    syncLoop();
     requestAnimationFrame(frameLoop);
   }
 

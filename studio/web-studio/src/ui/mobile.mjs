@@ -7,6 +7,8 @@ import {MOBILE} from './mobile-strings.mjs';
 import {icon} from './help.mjs';
 import {track, projectFrames, MAX_VOCALS, heard, findClip, GAIN_MIN, GAIN_MAX} from '../core/project.mjs';
 import * as E from '../core/edit.mjs';
+import {keyOf} from '../core/tools.mjs';
+import {fxName} from './fx-layout.mjs';
 import {activeSlots, trackKey} from '../core/engine.mjs';
 import {assemble, coverage, beatFrames, PEAK_HOP} from '../core/timeline.mjs';
 
@@ -238,7 +240,7 @@ export function createMobile(h) {
     return `<section class="m-mix"><h2>${esc(M.mix)}<small>${esc(name(t))}</small></h2>
       <div class="m-chips" role="group" aria-label="${esc(M.mix)}">${Object.keys(sc).map(id => `<button type="button" data-act="preset" data-id="${id}" aria-pressed="${t.preset === id}">${esc(sc[id][0])}</button>`).join('')}</div>
       ${sc[t.preset] ? `<p class="m-soft">${esc(sc[t.preset][1])}</p>` : ''}
-      ${t.chain.length ? `<div class="m-chain" role="group" aria-label="${esc(M.chain)}">${t.chain.map(s => `<button type="button" data-act="fx" data-id="${s.id}" class="${s.on && !t.bypassAll ? '' : 'off'}"><img src="${art[s.id]}" alt=""><span>${esc(h.L.tools[s.id].fn)}</span></button>`).join('')}</div>` : ''}${abSwitch()}</section>`;
+      ${t.chain.length ? `<div class="m-chain" role="group" aria-label="${esc(M.chain)}">${t.chain.map(s => `<button type="button" data-act="fx" data-id="${keyOf(s)}" class="${s.on && !t.bypassAll ? '' : 'off'}"><img src="${art[s.id]}" alt=""><span>${esc(fxName(t.chain, s, h.L.tools[s.id].fn))}</span></button>`).join('')}</div>` : ''}${abSwitch()}</section>`;
   }
   function work(S) {
     const p = P(), full = h.vocals().length >= MAX_VOCALS, busy = ui.rec || ui.arming, t = shown(), c = clip && !busy ? findClip(p, clip)?.clip : null;
@@ -253,15 +255,16 @@ export function createMobile(h) {
   function mixer(S) {
     return `<h1>${esc(M.mixer)}</h1>${P().tracks.map(t => `<section class="m-ch" data-track="${t.id}" style="--t-color:${t.color}"><div class="m-ch-name"><span class="m-tag">${icon(t.kind === 'vocal' ? 'mic' : 'note')}</span><b>${esc(name(t))}</b></div><div class="m-line">${ms(t, S)}${volume(t, S)}</div></section>`).join('')}`;
   }
+  const openAt = t => t.chain.length ? Math.max(0, t.chain.findIndex(s => keyOf(s) === t.open)) : -1;
   function fxTop(S) {
-    const t = target(), at = t.chain.findIndex(s => s.id === (t.chain.some(s => s.id === t.open) ? t.open : t.chain[0]?.id));
+    const t = target(), at = openAt(t);
     return `<button type="button" class="m-ico" data-act="fx-close" aria-label="${esc(M.done)}">${icon('close')}</button><h1>${esc(fill(M.fxOf, name(t)))}</h1>
       <button type="button" class="m-ico" data-act="fx-go" data-id="-1" aria-label="${esc(M.fxPrev)}"${at > 0 ? '' : ' disabled'}>${icon('back')}</button><button type="button" class="m-ico" data-act="fx-go" data-id="1" aria-label="${esc(M.fxNext)}"${at >= 0 && at < t.chain.length - 1 ? '' : ' disabled'}>${icon('next')}</button>
       ${mixed().length ? `<button type="button" class="m-btn" data-act="ab" aria-pressed="${before}">${esc(M.before)}</button>` : ''}`;
   }
   // 換順序會改變聲音，所以寫字、放在面板最下面。
   function fxFoot() {
-    const t = target(), at = t.chain.findIndex(s => s.id === (t.open ?? t.chain[0]?.id));
+    const t = target(), at = openAt(t);
     return t.chain.length > 1 ? `<div class="m-pair">${btn('fx-move', M.fxEarlier, 'back', ` data-id="-1"${at > 0 ? '' : ' disabled'}`)}${btn('fx-move', M.fxLater, 'next', ` data-id="1"${at < t.chain.length - 1 ? '' : ' disabled'}`)}</div>` : '';
   }
   function dock(S) {
@@ -386,8 +389,8 @@ export function createMobile(h) {
     more: () => { const id = shown().id; more = more === id ? null : id; paintNow(); },
     fx: b => { ui.sel = target().id; if (b.dataset.id) h.doc().quiet(p => { track(p, ui.sel).open = b.dataset.id; }); view = 'fx'; press.clear(); paintNow(); h.paintRack(); h.sync(); scrollTo(0, 0); },
     'fx-close': () => { view = 'work'; h.endListen(); h.liveFx(); paintNow(); },
-    'fx-go': b => { const t = target(), at = t.chain.findIndex(s => s.id === (t.open ?? t.chain[0]?.id)), to = t.chain[at + Number(b.dataset.id)]; if (!to) return; h.doc().quiet(p => { track(p, t.id).open = to.id; }); h.paintRack(); paintNow(); },
-    'fx-move': b => { const t = target(), at = t.chain.findIndex(s => s.id === (t.open ?? t.chain[0]?.id)); h.change('tool', p => E.moveTool(p, t.id, at, at + Number(b.dataset.id))); h.paintRack(); },
+    'fx-go': b => { const t = target(), at = openAt(t), to = t.chain[at + Number(b.dataset.id)]; if (!to) return; h.doc().quiet(p => { track(p, t.id).open = keyOf(to); }); h.paintRack(); paintNow(); },
+    'fx-move': b => { const t = target(), at = openAt(t); h.change('tool', p => E.moveTool(p, t.id, at, at + Number(b.dataset.id))); h.paintRack(); },
     'clip-split': () => { if (!h.locked() && !h.split(clip)) toast(M.splitOff); paintNow(); }, 'clip-done': () => { clip = null; paintNow(); },
     'clip-mute': () => { const id = clip; edit('clipMute', p => { E.toggleClipMute(p, id); }); }, 'clip-del': () => { const id = clip; clip = null; if (edit('delete', p => E.deleteClip(p, id))) toast(M.removed, 7000, true); },
     mute: (b, id) => { h.change('mute', p => { track(p, id).mute = !track(p, id).mute; }); paintNow(); },

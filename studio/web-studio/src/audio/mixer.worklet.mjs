@@ -18,7 +18,11 @@ class MixerProcessor extends AudioWorkletProcessor {
     // 離線算圖時用，保證第一格之前就到。
     for (const m of options?.processorOptions?.init ?? []) this.handle(m);
   }
+  dropOld() { if (!this.old) return; const t = this.mixer.tracks.get(this.live?.id); if (t) t.old = null; this.old.close(); this.old = null; }
+  // 輸入過時、還在等重的工具算完：預覽或成品先到就讓它們出聲，別被舊聲音蓋住。
+  yieldTo(id) { if (this.live?.id === id && this.live.stale) { this.live.chain.setFeed(null); this.dropOld(); } }
   handle(m) {
+    if (m.type === 'audio' || m.type === 'show' || m.type === 'patch' && m.patch) this.yieldTo(m.id);
     if (m.type === 'audio') {
       if (m.key !== undefined) { const list = (this.versions.get(m.id) ?? []).filter(v => v.key !== m.key); list.unshift({key: m.key, data: m.data}); this.versions.set(m.id, list.slice(0, m.keep ?? 1)); }
       this.now.set(m.id, m.key);
@@ -53,23 +57,29 @@ class MixerProcessor extends AudioWorkletProcessor {
       chain.open(m).then(() => {
         if (serial !== this.liveSerial) return chain.close();
         const feed = this.live?.id === m.id && this.live.key === m.feedKey ? this.live.chain.feed : null;
-        this.live?.chain.close();
-        chain.tap = m.tap; this.live = {id: m.id, key: m.feedKey, chain};
+        // 同一軌只是換核心：舊的繼續出聲，新的暖好才淡入，不會先跳回舊成品。
+        const now = this.live, heard = now?.id === m.id ? [now.chain, this.old].find(c => c?.mix) ?? null : null; // 沒出聲的不留，兩條一起暖機會超過負載
+        for (const c of [this.old, now?.chain]) if (c && c !== heard) c.close();
+        this.old = heard;
+        chain.tap = m.tap; this.live = {id: m.id, key: m.feedKey, chain, stale: !feed};
         for (const [id, values] of this.lateSets ?? []) chain.set(id, values);
         this.lateSets = null;
         if (feed) chain.setFeed(feed);
-        this.mixer.setLive(m.id, chain, (view, side) => this.capture(view, side));
+        this.mixer.setLive(m.id, chain, (view, side) => this.capture(view, side), heard);
         this.port.postMessage({type: 'live-ready', serial, needFeed: !feed});
       }, e => { this.port.postMessage({type: 'live-failed', serial, message: String(e?.message ?? e)}); });
       this.lateSets = [];
     }
-    else if (m.type === 'live-feed') { if (this.live?.id === m.id) { this.live.key = m.key; this.live.chain.setFeed(m.feed); } }
-    else if (m.type === 'live-set') { this.lateSets?.push([m.tool, m.values]); this.live?.chain.set(m.tool, m.values); }
+    else if (m.type === 'live-stale') { if (this.live?.id === m.id) this.live.stale = true; }
+    else if (m.type === 'live-feed') { if (this.live?.id === m.id) { this.live.key = m.key; this.live.stale = false; this.live.chain.setFeed(m.feed); } }
+    else if (m.type === 'live-set') { this.lateSets?.push([m.tool, m.values]); this.live?.chain.set(m.tool, m.values); this.old?.set(m.tool, m.values); }
     else if (m.type === 'live-tap') { if (this.live) this.live.chain.tap = m.tap; }
-    else if (m.type === 'live-close') { ++this.liveSerial; this.lateSets = null; this.mixer.setLive(null, null); this.live?.chain.close(); this.live = null; }
+    else if (m.type === 'live-close') { ++this.liveSerial; this.lateSets = null; this.mixer.setLive(null, null); this.live?.chain.close(); this.old?.close(); this.live = this.old = null; }
     else if (m.type === 'patch') this.mixer.setPatch(m.id, m.patch);
     else if (m.type === 'params') { this.mixer.setParams(m.tracks, m.limiter); if (m.metro) this.metro = m.metro; }
     else if (m.type === 'play') { this.pending = m; }
+    // 播放中改循環：不重播，效果器也不用重來。
+    else if (m.type === 'loop') { const to = this.pending ?? this; to.loop = m.loop; to.end = m.end; this.mixer.setLoop(this.loop ?? null); }
     else if (m.type === 'stop') { this.playing = false; this.pending = null; this.probe = null; this.port.postMessage({type: 'stopped', pos: this.pos ?? 0}); }
     else if (m.type === 'probe') { this.probe = {data: m.data, id: m.id, at: null}; }
   }
@@ -86,21 +96,30 @@ class MixerProcessor extends AudioWorkletProcessor {
       // 下一個樣本就是時間軸 start，錄音用同一個時鐘數字。
       const m = this.pending;
       this.pending = null;
-      Object.assign(this, {playing: true, start: m.start, ctx0: currentFrame, end: m.end ?? Infinity, metroFrom: m.metroFrom ?? -Infinity, metroTo: m.metroTo ?? Infinity});
-      this.mixer.reset();
+      Object.assign(this, {playing: true, start: m.start, ctx0: currentFrame, end: m.end ?? Infinity, loop: m.loop ?? null, metroFrom: m.metroFrom ?? -Infinity, metroTo: m.metroTo ?? Infinity});
+      this.mixer.reset(); this.mixer.setLoop(this.loop);
       this.port.postMessage({type: 'started', ctx0: currentFrame, start: m.start, id: m.id});
     }
     if (this.playing) {
-      const pos = this.start + (currentFrame - this.ctx0);
-      this.pos = pos;
-      this.mixer.process(L, R, pos, n);
-      if (this.metro.on && pos + n > this.metroFrom && pos < this.metroTo) metronome(L, R, pos, n, this.metro.bpm, sampleRate, this.metro.perBar, this.metro.level, this.metro.kind);
-      for (const [id, t] of this.mixer.tracks) this.hold[id] = Math.max(this.hold[id] ?? 0, t.peak);
-      this.peakL = Math.max(this.peakL, this.mixer.peakL); this.peakR = Math.max(this.peakR, this.mixer.peakR);
-      if (pos + n >= this.end) { this.playing = false; this.port.postMessage({type: 'ended', pos: this.end}); }
+      const loop = this.loop;
+      let pos;
+      // 循環的接點常在一格中間：切成兩段，起點接在迄點的下一個樣本。
+      for (let i = 0, m; i < n; i += m) {
+        pos = this.start + (currentFrame + i - this.ctx0);
+        if (loop && pos >= loop[1]) { this.start += loop[0] - pos; pos = loop[0]; }
+        m = loop ? Math.min(n - i, loop[1] - pos) : n;
+        const l = m === n ? L : L.subarray(i, i + m), r = m === n ? R : R.subarray(i, i + m);
+        this.pos = pos;
+        this.mixer.process(l, r, pos, m);
+        if (this.metro.on && pos + m > this.metroFrom && pos < this.metroTo) metronome(l, r, pos, m, this.metro.bpm, sampleRate, this.metro.perBar, this.metro.level, this.metro.kind);
+        for (const [id, t] of this.mixer.tracks) this.hold[id] = Math.max(this.hold[id] ?? 0, t.peak);
+        this.peakL = Math.max(this.peakL, this.mixer.peakL); this.peakR = Math.max(this.peakR, this.mixer.peakR);
+      }
+      if (!loop && pos + n >= this.end) { this.playing = false; this.port.postMessage({type: 'ended', pos: this.end}); }
     } else {
       L.fill(0); if (R !== L) R.fill(0);
     }
+    if (this.old && (this.live.chain.mix >= 1 || !this.old.mix || !this.playing)) this.dropOld();
     if (this.probe) {
       const p = this.probe;
       if (p.at === null) { p.at = currentFrame; this.port.postMessage({type: 'probe-start', id: p.id, ctx0: currentFrame}); }
@@ -115,7 +134,7 @@ class MixerProcessor extends AudioWorkletProcessor {
       const v = this.live, on = this.playing && v && this.mixer.tracks.get(v.id)?.fresh;
       if (on) {
         const flat = k => { const o = new Float32Array(2048), at = this.scopeAt[k]; o.set(this.scope[k].subarray(at)); o.set(this.scope[k].subarray(0, at), 2048 - at); return o; };
-        this.port.postMessage({type: 'live-meter', id: v.id, pos: this.pos, tap: v.chain.tap, scope: [flat(0), flat(1)], tools: Object.fromEntries(v.chain.tools.map(t => [t.id, t.meters.slice()]))});
+        this.port.postMessage({type: 'live-meter', id: v.id, pos: this.pos, tap: v.chain.tap, scope: [flat(0), flat(1)], tools: Object.fromEntries(v.chain.tools.map(t => [t.key, t.meters.slice()]))});
         v.chain.fresh = true;
       }
     }

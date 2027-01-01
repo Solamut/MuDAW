@@ -5,10 +5,12 @@
 //   text：{tools: {工具: {nick, role, params}}, eqTypes, roots, scales, ui: {...}}
 //   art：工具 → 圖片網址；graphs：GRAPHS（graphs.mjs）
 //   回傳 {render(view), tick(live)}
-//   view：{chain: [{id,on,values}], open, bypassAll, band, more, busy, progress, curve, focus}
+//   動作和 open 裡的 id 都是 keyOf 的值，同款的也分得開。
+//   view：{chain: [{id,key,on,values}], open, bypassAll, band, more, busy, progress, curve, focus}
 //   live：{frame, rate, series(toolId, k)}
 import {icon} from './help.mjs';
-import {PANELS, NO_GAIN, formatValue, parseValue, toPos, fromPos} from './fx-layout.mjs';
+import {PANELS, NO_GAIN, fxName, formatValue, parseValue, toPos, fromPos} from './fx-layout.mjs';
+import {keyOf} from '../core/tools.mjs';
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
 const fill = (s, a, b) => String(s).replace('{a}', a).replace('{b}', b);
 
@@ -22,7 +24,8 @@ export function createToolRack(root, {defs, text, art, graphs, onAction}) {
   const strip = root.children[0], wrap = root.children[1], say = root.children[2];
   let view = null, canvas = null, drag = null, sticker = null, lastLive = null;
   const T = text.ui;
-  const slotOf = id => view.chain.find(s => s.id === id);
+  const slotOf = key => view.chain.find(s => keyOf(s) === key);
+  const nameOf = s => fxName(view.chain, s, text.tools[s.id].fn);
   const label = (toolId, pid) => text.tools[toolId]?.params?.[pid.replace(/\d+$/, '')] ?? pid;
 
   function render(v) {
@@ -31,10 +34,10 @@ export function createToolRack(root, {defs, text, art, graphs, onAction}) {
     const chips = [];
     v.chain.forEach((s, i) => {
       if (i) chips.push('<span class="chain-arrow" aria-hidden="true"></span>');
-      const on = s.on && !v.bypassAll, open = v.open === s.id, tt = text.tools[s.id];
-      chips.push(`<div class="tool-sticker${on ? '' : ' off'}${open ? ' active' : ''}" role="listitem" tabindex="0" draggable="false" data-tool="${s.id}" data-index="${i}" aria-current="${open}" aria-label="${i + 1}. ${esc(tt.fn)}：${on ? T.on : T.off}" data-help="tool:${s.id}">
-        <img src="${art[s.id]}" alt="" draggable="false"><span class="ts-nick">${esc(tt.fn)}</span>
-        <button type="button" class="ts-power" data-toggle="${s.id}" data-help="toolPower" role="switch" aria-checked="${s.on}" aria-label="${esc(tt.fn)}">${icon('power')}</button>
+      const on = s.on && !v.bypassAll, key = keyOf(s), open = v.open === key, name = esc(nameOf(s));
+      chips.push(`<div class="tool-sticker${on ? '' : ' off'}${open ? ' active' : ''}" role="listitem" tabindex="0" draggable="false" data-tool="${key}" data-index="${i}" aria-current="${open}" aria-label="${i + 1}. ${name}：${on ? T.on : T.off}" data-help="tool:${s.id}">
+        <img src="${art[s.id]}" alt="" draggable="false"><span class="ts-nick">${name}</span>
+        <button type="button" class="ts-power" data-toggle="${key}" data-help="toolPower" role="switch" aria-checked="${s.on}" aria-label="${name}">${icon('power')}</button>
       </div>`);
     });
     chips.push(`<button type="button" class="add-tool-btn" data-add data-help="addTool" aria-label="${esc(T.addTool)}">${icon('plus')}</button>`);
@@ -66,12 +69,12 @@ export function createToolRack(root, {defs, text, art, graphs, onAction}) {
     const v = view, s = slotOf(v.open) ?? v.chain[0], keep = document.activeElement?.closest?.('.tool-card') && [document.activeElement.dataset.prange, document.activeElement.dataset.pnum, document.activeElement.dataset.band];
     canvas = null; peaks = {};
     if (!s) { wrap.innerHTML = `<p class="tc-none">${esc(T.noToolYet)}</p>`; return; }
-    const tt = text.tools[s.id], L = PANELS[s.id], isEq = !!L.bands, b = v.band, m = L.meters ?? [];
+    const key = keyOf(s), name = esc(nameOf(s)), L = PANELS[s.id], isEq = !!L.bands, b = v.band, m = L.meters ?? [];
     const groups = isEq ? [['type' + b, 'freq' + b, 'gain' + b, 'q' + b], ['range' + b, 'threshold' + b]] : L.groups;
     const status = v.busy && !v.live ? `<span class="viz-busy${v.preview ? ' preview' : ''}">${esc(v.busyText ?? fill(T.busy, Math.round((v.progress ?? 0) * 100)))}</span>` : !s.on || v.bypassAll ? `<span class="viz-busy off">${esc(T.offTool)}</span>` : '';
-    const mon = v.monitor?.id === s.id, listen = isEq ? 'solo' : L.listen;
-    wrap.innerHTML = `<div class="tool-card" data-tool="${s.id}">
-      <div class="tc-bar"><b class="tc-nick">${esc(tt.fn)}</b>
+    const mon = v.monitor?.id === key, listen = isEq ? 'solo' : L.listen;
+    wrap.innerHTML = `<div class="tool-card" data-tool="${key}">
+      <div class="tc-bar"><b class="tc-nick">${name}</b>
         ${isEq ? `<div class="band-chips" role="group" data-help="band">${[1, 2, 3, 4, 5, 6, 7, 8].map(i => `<button type="button" class="band-chip${s.values['on' + i] ? ' lit' : ''}" data-band="${i}" aria-pressed="${i === b}">${i}</button>`).join('')}</div><button type="button" class="ts-sw" data-ptoggle="on${b}" role="switch" aria-checked="${!!s.values['on' + b]}" aria-label="${esc(fill(T.band, b))}">${s.values['on' + b] ? T.on : T.off}</button>` : ''}
         ${listen ? `<button type="button" class="fx-btn" data-listen data-help="fxListen" aria-pressed="${mon}">${esc(isEq ? T.soloBand : T.listenOnly)}</button>` : ''}
         <span class="tc-gap"></span><span class="fx-live" data-help="fxLive"${v.live ? '' : ' hidden'}>LIVE</span>
@@ -80,7 +83,7 @@ export function createToolRack(root, {defs, text, art, graphs, onAction}) {
         <button type="button" class="ic-btn" data-reset data-help="reset" aria-label="${esc(T.reset)}">${icon('reset')}</button>
         <button type="button" class="ic-btn danger" data-remove data-help="removeTool" aria-label="${esc(T.remove)}">${icon('trash')}</button></div>
       <div class="tc-body">
-        <div class="eq-viz-box"><canvas class="tool-graph" tabindex="0" data-help="${isEq ? 'graphEq' : 'graph'}" aria-label="${esc(tt.fn)}"></canvas><span class="eq-viz-tag"></span>${status}</div>
+        <div class="eq-viz-box"><canvas class="tool-graph" tabindex="0" data-help="${isEq ? 'graphEq' : 'graph'}" aria-label="${name}"></canvas><span class="eq-viz-tag"></span>${status}</div>
         ${L.left ? `<div class="fx-col">${m.includes('in') ? meter('in') : ''}${control(s, L.left, true)}</div>` : m.includes('in') ? `<div class="fx-col">${meter('in')}</div>` : ''}
         <div class="tc-controls scroller">${groups.map(g => `<div class="fx-group">${g.map(pid => control(s, pid)).join('')}</div>`).join('')}
           ${L.keys ? `<div class="fx-keys" role="group" aria-label="${esc(label(s.id, 'key0'))}" data-help="fxKeys">${NOTE.map((n, i) => `<button type="button" class="fx-key${n[1] ? ' black' : ''}" data-ptoggle="key${i}" aria-pressed="${!!s.values['key' + i]}">${n}</button>`).join('')}</div>` : ''}</div>
@@ -97,7 +100,7 @@ export function createToolRack(root, {defs, text, art, graphs, onAction}) {
     const s = slotOf(view?.open) ?? view?.chain[0];
     if (!s) return;
     for (const el of wrap.querySelectorAll('[data-fxm]')) {
-      const k = el.dataset.fxm, f = live?.series?.(s.id, {in: 0, out: 1, gr: 2}[k]), v = live?.active || live?.playing ? f?.(live.frame) : null, p = peaks[k] ??= {now: k === 'gr' ? 0 : -60, top: null};
+      const k = el.dataset.fxm, f = live?.series?.(keyOf(s), {in: 0, out: 1, gr: 2}[k]), v = live?.active || live?.playing ? f?.(live.frame) : null, p = peaks[k] ??= {now: k === 'gr' ? 0 : -60, top: null};
       if (v !== null && v !== undefined && Number.isFinite(v)) {
         const x = k === 'gr' ? Math.abs(v) : v;
         p.now = k === 'gr' ? Math.max(x, p.now - .7) : Math.max(x, p.now - .7);
@@ -112,8 +115,8 @@ export function createToolRack(root, {defs, text, art, graphs, onAction}) {
 
   function graphCtx(live) {
     const s = slotOf(view.open) ?? view.chain[0], def = defs[s.id];
-    return {values: s.values, band: view.band, curve: view.curve, rate: live?.rate ?? 48000, frame: live?.frame ?? 0, on: s.on && !view.bypassAll, scope: live?.scope?.tool === s.id && live.active ? live.scope : null,
-      series: k => live?.series?.(s.id, k) ?? null, text: {...T, band: i => fill(T.band, i)},
+    return {values: s.values, band: view.band, curve: view.curve, rate: live?.rate ?? 48000, frame: live?.frame ?? 0, on: s.on && !view.bypassAll, scope: live?.scope?.tool === keyOf(s) && live.active ? live.scope : null,
+      series: k => live?.series?.(keyOf(s), k) ?? null, text: {...T, band: i => fill(T.band, i)},
       fmtParam: id => formatValue(def.params.find(p => p.id === id), s.values[id])};
   }
   function size() {
@@ -151,7 +154,7 @@ export function createToolRack(root, {defs, text, art, graphs, onAction}) {
     if (!best) return;
     if (best.band && best.band !== view.band) onAction({type: 'band', band: best.band});
     canvas.focus({preventScroll: true});
-    drag = {tool: s.id, handle: best, key: `graph:${s.id}:${Date.now()}`, index: (handleAt(e).hs).indexOf(best)};
+    drag = {tool: s.id, slot: keyOf(s), handle: best, key: `graph:${keyOf(s)}:${Date.now()}`, index: (handleAt(e).hs).indexOf(best)};
     canvas.setPointerCapture(e.pointerId);
     e.preventDefault();
   });
@@ -161,7 +164,7 @@ export function createToolRack(root, {defs, text, art, graphs, onAction}) {
     const r = canvas.getBoundingClientRect(), hs = graphs[drag.tool].handles(r.width, r.height, graphCtx(lastLive));
     const h = hs[drag.index] ?? drag.handle;
     const values = h.drag(e.clientX - r.left, e.clientY - r.top);
-    onAction({type: 'params', id: drag.tool, values, merge: drag.key});
+    onAction({type: 'params', id: drag.slot, values, merge: drag.key});
   });
   const endDrag = () => { if (drag) { drag = null; onAction({type: 'commit'}); } };
   wrap.addEventListener('pointerup', endDrag);
@@ -177,18 +180,18 @@ export function createToolRack(root, {defs, text, art, graphs, onAction}) {
     if (e.target !== canvas || s.id !== 'eq') return;
     const {best, x, y} = handleAt(e);
     if (best && touch) return; // 手指常會連點，停用請按「開」
-    if (best && s.values['on' + best.band]) return onAction({type: 'params', id: 'eq', values: {['on' + best.band]: 0}});
+    if (best && s.values['on' + best.band]) return onAction({type: 'params', id: keyOf(s), values: {['on' + best.band]: 0}});
     const free = [2, 3, 4, 5, 6, 7, 8, 1].find(i => !s.values['on' + i]);
     if (!free) return;
     const r = canvas.getBoundingClientRect(), a = graphs.eq.axes(r.width, r.height);
     onAction({type: 'band', band: free});
-    onAction({type: 'params', id: 'eq', values: {['on' + free]: 1, ['type' + free]: 0, ['q' + free]: 1, ['freq' + free]: Math.round(a.xf(x) * 10) / 10, ['gain' + free]: Math.max(-24, Math.min(24, Math.round(a.yd(y) * 10) / 10))}});
+    onAction({type: 'params', id: keyOf(s), values: {['on' + free]: 1, ['type' + free]: 0, ['q' + free]: 1, ['freq' + free]: Math.round(a.xf(x) * 10) / 10, ['gain' + free]: Math.max(-24, Math.min(24, Math.round(a.yd(y) * 10) / 10))}});
   });
   function apply(s, p, v, done, merge) {
     const n = wrap.querySelector(`[data-pnum="${p.id}"]`), r = wrap.querySelector(`[data-prange="${p.id}"]`);
     if (r) { r.value = toPos(p, v); r.setAttribute('aria-valuetext', formatValue(p, v)); syncRange(r); }
     if (n && n !== document.activeElement) n.value = formatValue(p, v);
-    onAction({type: 'params', id: s.id, values: {[p.id]: v}, merge: merge ?? `slider:${s.id}:${p.id}`});
+    onAction({type: 'params', id: keyOf(s), values: {[p.id]: v}, merge: merge ?? `slider:${keyOf(s)}:${p.id}`});
     if (done) onAction({type: 'commit'});
   }
   wrap.addEventListener('click', e => {
@@ -196,13 +199,13 @@ export function createToolRack(root, {defs, text, art, graphs, onAction}) {
     if (hit) { peaks[hit.dataset.fxm].top = null; return; }
     const b = e.target.closest('button');
     if (!s || !b) return;
-    if (b.matches('[data-reset]')) onAction({type: 'reset', id: s.id});
-    else if (b.matches('[data-remove]')) onAction({type: 'remove', id: s.id});
-    else if (b.matches('[data-listen]')) onAction({type: 'listen', id: s.id});
+    if (b.matches('[data-reset]')) onAction({type: 'reset', id: keyOf(s)});
+    else if (b.matches('[data-remove]')) onAction({type: 'remove', id: keyOf(s)});
+    else if (b.matches('[data-listen]')) onAction({type: 'listen', id: keyOf(s)});
     else if (b.matches('[data-input]')) onAction({type: 'input'});
-    else if (b.matches('[data-ab]')) onAction({type: 'ab', id: s.id});
+    else if (b.matches('[data-ab]')) onAction({type: 'ab', id: keyOf(s)});
     else if (b.dataset.band) onAction({type: 'band', band: Number(b.dataset.band)});
-    else if (b.dataset.ptoggle) onAction({type: 'params', id: s.id, values: {[b.dataset.ptoggle]: s.values[b.dataset.ptoggle] ? 0 : 1}});
+    else if (b.dataset.ptoggle) onAction({type: 'params', id: keyOf(s), values: {[b.dataset.ptoggle]: s.values[b.dataset.ptoggle] ? 0 : 1}});
   });
   wrap.addEventListener('input', e => {
     const r = e.target.closest('[data-prange]');
@@ -212,7 +215,7 @@ export function createToolRack(root, {defs, text, art, graphs, onAction}) {
   });
   wrap.addEventListener('change', e => {
     const sel = e.target.closest('[data-pselect]'), n = e.target.closest('[data-pnum]');
-    if (sel) onAction({type: 'params', id: now().id, values: {[sel.dataset.pselect]: Number(sel.value)}});
+    if (sel) onAction({type: 'params', id: keyOf(now()), values: {[sel.dataset.pselect]: Number(sel.value)}});
     else if (n) { const s = now(), p = paramOf(s.id, n.dataset.pnum), v = parseValue(p, n.value); if (v !== null) apply(s, p, v, true); n.value = formatValue(p, v ?? s.values[p.id]); }
     else if (e.target.closest('[data-prange]')) onAction({type: 'commit'});
   });
@@ -282,7 +285,7 @@ export function createToolRack(root, {defs, text, art, graphs, onAction}) {
       if (to < 0 || to >= view.chain.length) return;
       e.preventDefault();
       onAction({type: 'move', from: i, to, focus: st.dataset.tool});
-      say.textContent = fill(T.moved, text.tools[st.dataset.tool].fn, to + 1);
+      say.textContent = fill(T.moved, nameOf(slotOf(st.dataset.tool)), to + 1);
     } else if (e.key === 'Enter' || e.key === ' ') {
       if (e.target.closest('button')) return;
       e.preventDefault(); onAction({type: 'open', id: st.dataset.tool});

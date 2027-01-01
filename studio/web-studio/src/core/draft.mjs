@@ -2,7 +2,7 @@
 // 自動存草稿。只依賴鍵值介面 kv：get(key)、put(key, value)、del(key)、keys()；
 // 瀏覽器用 IndexedDB，測試用記憶體。
 // 順序：先寫新音檔，再換掉專案，最後刪沒人用的音檔。中途失敗，上一份草稿仍然完整。
-import {migrate, usedSources, isNewer, VERSION} from './project.mjs';
+import {migrate, usedSources, isNewer} from './project.mjs';
 
 export const KEY = 'project';
 const SRC = 'src:', META = 'meta:';
@@ -105,7 +105,7 @@ export class DraftStore {
       project = migrate(wrap.json);
       // 存成新格式後舊版就打不開，所以先把原本那份留著。存不下也不影響開啟。
       const was = JSON.parse(wrap.json).version;
-      if (was < VERSION && project.tracks.some(t => t.chain.length)) try { if (await this.kv.get(`before-v${VERSION}`) == null) await this.kv.put(`before-v${VERSION}`, raw); } catch { /* 空間不足 */ }
+      if (was < 3 && project.tracks.some(t => t.chain.length)) try { if (await this.kv.get('before-v3') == null) await this.kv.put('before-v3', raw); } catch { /* 空間不足 */ }
     } catch (e) { return bad(String(e?.message ?? e)); }
     const audio = new Map(), missing = [];
     const heard = new Set(project.tracks.flatMap(t => t.clips.map(c => c.source)));

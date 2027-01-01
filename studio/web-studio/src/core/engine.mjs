@@ -11,11 +11,11 @@ const KEEP_FOCUS = 1, KEEP_OTHER = 1;
 
 // 片段結束後留給殘響、釋放的尾巴。
 export function tail(t, rate) {
-  const space = t.chain.find(s => s.id === 'space' && s.on);
+  const rooms = t.chain.filter(s => s.id === 'space' && s.on);
   if (t.bypassAll || !t.chain.some(s => s.on)) return 0;
-  return Math.round(rate * (space ? space.values.decay * 1.5 + space.values.predelay / 1000 + .5 : .5));
+  return Math.round(rate * (rooms.reduce((n, {values: v}) => n + v.decay * 1.5 + v.predelay / 1000, .5)));
 }
-export const activeSlots = t => t.bypassAll ? [] : t.chain.filter(s => s.on).map(({id, values}) => ({id, set: {...values}}));
+export const activeSlots = t => t.bypassAll ? [] : t.chain.filter(s => s.on).map(({id, key, values}) => ({id, ...(key ? {key} : {}), set: {...values}}));
 export function trackChannels(t, meta) {
   const n = Math.max(1, ...t.clips.map(c => meta[c.source]?.channels ?? 1));
   return t.kind === 'backing' || n === 2 || activeSlots(t).some(s => s.id === 'space') ? 2 : 1;

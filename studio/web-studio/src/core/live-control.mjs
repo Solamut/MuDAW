@@ -4,6 +4,7 @@
 import {LiveChain, liveStage} from './live.mjs';
 import {inputKey, trackChannels} from './engine.mjs';
 import {heard} from './project.mjs';
+import {keyOf} from './tools.mjs';
 import {assemble} from './timeline.mjs';
 
 // 佔即時的比例：超過 SLOW 就不即時跑；追趕時每格要多算幾倍，總量壓在 BUDGET 以內。
@@ -11,10 +12,10 @@ import {assemble} from './timeline.mjs';
 const SLOW = .25, BUDGET = .6, GUESS = .02;
 
 export function createLive({platform, engine, rate, project, wanted, onState = () => {}}) {
-  const costs = new Map(); // 工具 → 量到的比例（同一台電腦，換軌也適用）
+  const costs = new Map(); // 款式 → 量到的比例（同一台電腦，換軌也適用）
   let open = null, serial = 0, monitor = null, tap = null, asking = null, failed = '';
   const send = (m, transfer) => platform.audio.toMixer(m, transfer);
-  const sets = s => ({...s.values, bypass: s.on ? 0 : 1, ...(monitor?.id === s.id && monitor.track === wanted() ? monitor.values : {})});
+  const sets = s => ({...s.values, bypass: s.on ? 0 : 1, ...(monitor?.id === keyOf(s) && monitor.track === wanted() ? monitor.values : {})});
 
   function plan(id) {
     const p = project(), t = p.tracks.find(x => x.id === id);
@@ -23,15 +24,16 @@ export function createLive({platform, engine, rate, project, wanted, onState = (
     if (!chain.some(s => s.on) || gain === undefined) return null;
     const r = engine.result(id);
     // 從存檔點接著算的工具這次沒有跑，不能當成 0。
-    if (r?.frames) for (const x of r.tools) if (x.ms > 0) costs.set(x.id, x.ms / 1000 / (r.frames / rate));
+    if (r?.frames) for (const id of new Set(r.tools.map(x => x.id))) { const ms = Math.max(...r.tools.filter(x => x.id === id).map(x => x.ms)); if (ms > 0) costs.set(id, ms / 1000 / (r.frames / rate)); }
     if (!chain.some(s => costs.has(s.id))) return null; // 還不知道這台多快，先不開
     const cost = chain.reduce((n, s) => n + (costs.get(s.id) ?? GUESS), 0);
     if (cost > SLOW) return null;
     const catchUp = Math.max(2, Math.min(4, Math.floor(BUDGET / cost)));
-    const channels = trackChannels(t, p.sources), heavy = t.chain.slice(0, stage).filter(s => s.on).map(s => ({id: s.id, set: {...s.values}}));
+    const channels = trackChannels(t, p.sources), heavy = t.chain.slice(0, stage).filter(s => s.on).map(s => ({id: s.id, key: keyOf(s), set: {...s.values}}));
+    const {frames: _, ...dry} = JSON.parse(inputKey(t, p)); // 長度含殘響尾巴，和輸入無關；算進去的話，改殘響長度會整段重送、重新暖機
     return {id, t, p, chain, gain, catchUp, fixed: t.input !== undefined, channels, heavy,
-      openKey: JSON.stringify([id, channels, chain.map(s => [s.id, s.id === 'glue' ? s.values.precomp : s.id === 'ess' ? s.values.freq : s.id === 'space' ? s.on : 0])]),
-      feedKey: JSON.stringify([inputKey(t, p), heavy, gain, channels])};
+      openKey: JSON.stringify([id, channels, chain.map(s => [keyOf(s), s.id === 'glue' ? s.values.precomp : s.id === 'ess' ? s.values.freq : s.id === 'space' ? s.on : 0])]),
+      feedKey: JSON.stringify([dry, heavy, gain, channels])};
   }
   async function supply(x) {
     const key = x.feedKey, clips = heard(x.t, x.p).clips, sources = Object.fromEntries(clips.map(c => [c.source, engine.sources.get(c.source)]));
@@ -54,12 +56,12 @@ export function createLive({platform, engine, rate, project, wanted, onState = (
   }
   async function start(x) {
     const mine = ++serial;
-    open = {id: x.id, openKey: x.openKey, feedKey: x.feedKey, sent: new Map(x.chain.map(s => [s.id, sets(s)])), ready: false};
+    open = {id: x.id, openKey: x.openKey, feedKey: x.feedKey, asked: x.feedKey, sent: new Map(x.chain.map(s => [keyOf(s), sets(s)])), ready: false};
     try {
       const got = await Promise.all(x.chain.map(s => platform.renderer.core(s.id)));
       if (mine !== serial) return;
       send({type: 'live-open', serial: mine, id: x.id, channels: x.channels, catchUp: x.catchUp, tap, feedKey: x.feedKey, modules: Object.fromEntries(x.chain.map((s, i) => [s.id, got[i]])),
-        slots: x.chain.map(s => ({id: s.id, on: s.on, set: open.sent.get(s.id)}))});
+        slots: x.chain.map(s => ({id: s.id, key: keyOf(s), on: s.on, set: open.sent.get(keyOf(s))}))});
     } catch { if (mine === serial) open = null; } // 下載失敗：照舊用預覽
   }
   const api = {
@@ -70,15 +72,18 @@ export function createLive({platform, engine, rate, project, wanted, onState = (
       if (!x) return api.close();
       if (!open || open.openKey !== x.openKey) { start(x); return; }
       for (const s of x.chain) {
-        const old = open.sent.get(s.id), now = sets(s), diff = Object.fromEntries(Object.entries({...(monitor?.id === s.id ? {} : Object.fromEntries(Object.keys(old).filter(k => !(k in now)).map(k => [k, 0]))), ...now}).filter(([k, v]) => old[k] !== v));
-        if (Object.keys(diff).length) { send({type: 'live-set', tool: s.id, values: diff}); open.sent.set(s.id, now); }
+        const key = keyOf(s), old = open.sent.get(key), now = sets(s), diff = Object.fromEntries(Object.entries({...(monitor?.id === key ? {} : Object.fromEntries(Object.keys(old).filter(k => !(k in now)).map(k => [k, 0]))), ...now}).filter(([k, v]) => old[k] !== v));
+        if (Object.keys(diff).length) { send({type: 'live-set', tool: key, values: diff}); open.sent.set(key, now); }
       }
-      if (open.feedKey !== x.feedKey) { open.feedKey = x.feedKey; open.fed = false; if (open.ready) supply(x); }
+      if (open.feedKey !== x.feedKey) { open.feedKey = x.feedKey; open.fed = false; send({type: 'live-stale', id: x.id}); if (open.ready) supply(x); }
     },
     handle(m) {
       if (m.type === 'live-ready' && m.serial === serial && open) {
-        open.ready = true; open.fed = !m.needFeed;
-        if (m.needFeed) { const x = plan(open.id); if (x) { open.feedKey = x.feedKey; supply(x); } }
+        // 下載核心時輸入又改了：播放執行緒手上的是舊的，要重送。
+        const moved = open.asked !== open.feedKey, need = m.needFeed || moved;
+        open.ready = true; open.fed = !need;
+        if (moved) send({type: 'live-stale', id: open.id});
+        if (need) { const x = plan(open.id); if (x) { open.feedKey = x.feedKey; supply(x); } }
         onState();
       } else if (m.type === 'live-failed' && m.serial === serial) { failed = m.message; api.close(); }
     },

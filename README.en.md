@@ -83,7 +83,7 @@ There are also presets for common problems: muffled sound, uneven volume, harsh 
 ## The catches
 
 - One backing track and up to four vocal tracks, 15 minutes at most.
-- Each track holds one of each effect, and there are no reverb sends or automation.
+- There are no reverb sends or automation.
 - Real microphones, iPhone, Safari and Windows have not been fully tested yet. Record a short test first.
 - Kept takes use memory and storage. Delete the ones you do not need in Local data. Phones do not keep takes; recording again replaces the old one.
 - Safari and Firefox cannot choose a playback device and use the system default. Safari may clear drafts after about a week without a visit.

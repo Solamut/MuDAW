@@ -3,6 +3,10 @@
 // 所以聽到的就是匯出的（測試逐樣本比對）。
 export const CEILING_DB = -0.3, RELEASE_MS = 120;
 
+// 循環接點：迄點前 5 ms 逐漸換成起點前的聲音，接回起點時剛好連續，不會啪一聲。
+export const JOINT = 240;
+export const blend = (k, loop) => k >= loop[1] - JOINT && k < loop[1] ? (k - loop[1] + JOINT + .5) / JOINT : 0;
+
 // 單聲道用等功率（正中間 -3 dB），立體聲用平衡（正中間不變）。
 export function gains(vol, pan, channels) {
   const g = 10 ** (vol / 20);
@@ -46,12 +50,15 @@ export class Mixer {
   rawGain(id, gain) { const r = this.tracks.get(id)?.raw; if (r) r.gain = gain; }
   setRaw(id, raw) { const t = this.tracks.get(id); if (t) { t.raw = raw; t.rawMix ??= 0; } this.scratch ??= [new Float32Array(128), new Float32Array(128)]; }
   // live：即時效果鏈（live.mjs），追上播放頭後取代成品。匯出不會有這個。
-  setLive(id, live, taps = null) {
-    for (const [k, t] of this.tracks) if (t.live && k !== id) t.live = null;
+  // old：要換掉的那條，新的追上前由它出聲。
+  setLive(id, live, taps = null, old = null) {
+    for (const [k, t] of this.tracks) if (t.live && k !== id) t.live = t.old = null;
     const t = this.tracks.get(id);
-    if (t) { t.live = live; t.taps = taps; }
+    if (t) { t.live = live; t.taps = taps; t.old = old; }
     this.scratch ??= [new Float32Array(128), new Float32Array(128)];
   }
+  // loop：[起, 迄]，只影響監聽。跳回起點由呼叫的人做。
+  setLoop(loop) { this.loop = loop; this.scratch ??= [new Float32Array(128), new Float32Array(128)]; }
   remove(id) { this.tracks.delete(id); this.params.delete(id); }
   regain(id) {
     const t = this.tracks.get(id), p = this.params.get(id);
@@ -72,6 +79,7 @@ export class Mixer {
   // 寫入時間軸 from 起的 n 個樣本。
   process(L, R, from, n) {
     L.fill(0, 0, n); R.fill(0, 0, n);
+    const turn = this.loop && from + n > this.loop[1] - JOINT && from < this.loop[1] ? this.loop : null, back = turn && turn[1] - turn[0];
     for (const t of this.tracks.values()) {
       t.peak = 0;
       const d = t.data, P = t.patch;
@@ -80,7 +88,7 @@ export class Mixer {
       let start = Math.max(0, -from), end = Math.min(n, len - from);
       if (P) { start = Math.max(0, Math.min(start, P.at - from)); end = Math.min(n, Math.max(end, P.at + P.data[0].length - from)); }
       let peak = 0;
-      const T = (t.live || t.raw || t.rawMix) && n <= 128 ? this.scratch : null; // 先收進暫存，再交給即時鏈
+      const T = (turn || t.live || t.raw || t.rawMix) && n <= 128 ? this.scratch : null; // 先收進暫存，再交給即時鏈
       if (T) { T[0].fill(0); T[1].fill(0); }
       for (let i = start; i < end; ++i) {
         const k = from + i;
@@ -100,11 +108,21 @@ export class Mixer {
         if (m > peak) peak = m;
       }
       if (T) {
-        t.fresh = !!t.live?.process(T, from, n, t.taps);
+        if (turn) for (let i = 0; i < n; ++i) {
+          const w = blend(from + i, turn), k = from + i - back;
+          if (!w) continue;
+          const open = t.gates ? gateAt(t.gates, k) : 1;
+          let x = k >= 0 && k < len ? a[k] : 0, y = k >= 0 && k < len ? b[k] : 0;
+          if (P) { const q = k - P.at, m = P.data[0].length; if (q >= 0 && q < m) { const v = Math.min(1, (q + .5) / P.fade, (m - q - .5) / P.fade); x += v * (P.data[0][q] - x); y += v * (P.data[P.data.length - 1][q] - y); } }
+          T[0][i] += w * (x * open - T[0][i]); T[1][i] += w * (y * open - T[1][i]);
+        }
+        t.old?.process(T, from, n, null, this.loop);
+        t.fresh = !!t.live?.process(T, from, n, t.taps, this.loop);
         if (t.raw || t.rawMix) {
           const r = t.raw ?? t.rawLast, ra = r.data[0], rb = r.data[r.data.length - 1];
           t.rawLast = r;
-          for (let i = 0; i < n; ++i) { t.rawMix = Math.max(0, Math.min(1, t.rawMix + (t.raw ? 1 : -1) / 480)); const k = from + i, on = k >= 0 && k < ra.length; T[0][i] += t.rawMix * ((on ? ra[k] * r.gain : 0) - T[0][i]); T[1][i] += t.rawMix * ((on ? rb[k] * r.gain : 0) - T[1][i]); }
+          const at = (x, k) => (k >= 0 && k < ra.length ? x[k] * r.gain : 0), pick = (x, k) => { const w = turn ? blend(k, turn) : 0; return w ? at(x, k) * (1 - w) + at(x, k - back) * w : at(x, k); };
+          for (let i = 0; i < n; ++i) { t.rawMix = Math.max(0, Math.min(1, t.rawMix + (t.raw ? 1 : -1) / 480)); T[0][i] += t.rawMix * (pick(ra, from + i) - T[0][i]); T[1][i] += t.rawMix * (pick(rb, from + i) - T[1][i]); }
           if (!t.raw && !t.rawMix) t.rawLast = null;
         }
         // 即時鏈和原音都可能還是舊片段，所以靜音放在它們後面。

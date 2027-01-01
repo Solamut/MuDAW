@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// 專案檔格式 v1、v2（見 FORMAT.md）。純資料與檢查，不碰瀏覽器。
-import {TOOLS, ORDER, defaults, fresh, modern, PRESETS} from './tools.mjs';
+// 專案檔格式 v1 到 v4（見 FORMAT.md）。純資料與檢查，不碰瀏覽器。
+import {TOOLS, ORDER, keyOf, defaults, fresh, modern, PRESETS} from './tools.mjs';
 
-export const FORMAT = 'scissorsound-studio-project', VERSION = 3, RATE = 48000, MAX_VOCALS = 4;
+export const FORMAT = 'scissorsound-studio-project', VERSION = 4, RATE = 48000, MAX_VOCALS = 4, MAX_FX = 16; // MAX_FX：每軌效果器上限，一個就是一份核心
 export const COLORS = [['#CFE9F2', '#1F6F86'], ['#D3EDE4', '#22766A'], ['#DDE1F4', '#4A5A9C'], ['#F4E6C8', '#8A6426']];
 export const BACKING_COLOR = ['#E3E8EE', '#516879'];
 
@@ -45,7 +45,7 @@ const flag = (v, what) => { if (typeof v !== 'boolean') fail(what); };
 export function check(p) {
   if (!p || typeof p !== 'object') fail('不是物件');
   if (p.format !== FORMAT) fail('格式名稱不對');
-  if (![1, 2, VERSION].includes(p.version)) fail(`版本 ${p.version} 不支援`);
+  if (![1, 2, 3, VERSION].includes(p.version)) fail(`版本 ${p.version} 不支援`);
   if (p.rate !== RATE) fail('取樣率');
   words(p.name, '專案名稱');
   num(p.bpm, 'bpm', 30, 300); int(p.beatsPerBar, 'beatsPerBar', 1, 32); int(p.countIn, 'countIn', 0, 8); num(p.latencyMs, 'latencyMs', -1000, 1000);
@@ -73,10 +73,13 @@ export function check(p) {
     if (t.nudge !== undefined) num(t.nudge, '對拍', -10000, 10000);
     if (t.recorded !== undefined) flag(t.recorded, '錄音軌');
     if (!Array.isArray(t.chain) || !Array.isArray(t.clips)) fail('音軌內容');
-    const tools = new Set();
+    const tools = new Set(), kinds = new Set();
+    if (t.chain.length > MAX_FX) fail('效果器太多');
     for (const s of t.chain) {
-      if (!TOOLS[s.id] || tools.has(s.id)) fail(`工具 ${s.id}`);
-      tools.add(s.id); flag(s.on, `${s.id} 開關`);
+      const key = s && keyOf(s);
+      if (!s || !Object.hasOwn(TOOLS, s.id) || tools.has(key) || s.key !== undefined && (typeof s.key !== 'string' || !new RegExp(`^${s.id}-(?:[2-9]|[1-9]\\d{1,3})$`).test(s.key))) fail(`工具 ${s?.id}`);
+      if (kinds.has(s.id) && p.version < 4) fail(`工具 ${s.id} 重複`);
+      tools.add(key); kinds.add(s.id); flag(s.on, `${s.id} 開關`);
       for (const q of TOOLS[s.id].params) num(s.values?.[q.id], `${s.id}.${q.id}`, q.min, q.max);
     }
     if (t.takes !== undefined && (t.kind !== 'vocal' || !Array.isArray(t.takes) || p.version < 2)) fail('錄音清單');
@@ -100,19 +103,20 @@ export function check(p) {
 // 比這一版新的格式不是壞掉，只是不該碰。
 export function isNewer(json) {
   const p = typeof json === 'string' ? JSON.parse(json) : json;
-  return p?.format === FORMAT && (p.version > VERSION || (Array.isArray(p.tracks) && p.tracks.filter(t => t?.kind === 'vocal').length > MAX_VOCALS));
+  return p?.format === FORMAT && (p.version > VERSION || (Array.isArray(p.tracks) && (p.tracks.filter(t => t?.kind === 'vocal').length > MAX_VOCALS || p.tracks.some(t => t?.chain?.length > MAX_FX))));
 }
 // 有保留的錄音才寫成 v2：舊版不認得它們，存檔時會把音檔當成沒人用而刪掉，所以要讓舊版拒絕打開。
 export function stamp(p) {
   for (const t of p.tracks) if (t.takes && !t.takes.length) delete t.takes;
   // 效果器多了舊版核心不認得的參數，所以有效果器就是 v3。
-  p.version = p.tracks.some(t => t.chain.length || t.input !== undefined) ? 3 : p.tracks.some(t => t.takes) ? 2 : 1;
+  // 同款放兩個以上，v3 會當成檔案壞掉，所以是 v4。
+  p.version = p.tracks.some(t => new Set(t.chain.map(s => s.id)).size < t.chain.length) ? 4 : p.tracks.some(t => t.chain.length || t.input !== undefined) ? 3 : p.tracks.some(t => t.takes) ? 2 : 1;
   return p;
 }
 // 先補齊預設值再檢查。
 export function migrate(json) {
   const p = typeof json === 'string' ? JSON.parse(json) : json;
-  if (p?.format === FORMAT && [1, 2, VERSION].includes(p.version)) {
+  if (p?.format === FORMAT && [1, 2, 3, VERSION].includes(p.version)) {
     // 舊版沒有的參數補上預設值，再換算成照實的數字。
     if (p.version < 3 && Array.isArray(p.tracks)) for (const t of p.tracks) if (Array.isArray(t?.chain)) for (const s of t.chain) if (TOOLS[s?.id] && s.values && typeof s.values === 'object') s.values = modern(s.id, {...defaults(s.id), ...s.values});
     return check(p);

@@ -68,3 +68,5 @@ export function fromPos(p, x) {
   const step = c === 'lin' ? p.step : v >= 1000 ? 10 : v >= 100 ? 1 : p.step;
   return Math.max(p.min, Math.min(p.max, Math.round(v / step) * step));
 }
+// 同款有兩個以上才加編號：壓縮 1、壓縮 2。編號跟著那一個走，換順序不會變。
+export const fxName = (chain, s, fn) => chain.filter(x => x.id === s.id).length > 1 ? `${fn} ${s.key?.split('-')[1] ?? 1}` : fn;

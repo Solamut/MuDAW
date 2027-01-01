@@ -97,3 +97,103 @@ test('a fixed input gain makes the ceiling a true dBFS value', async () => {
   const peak = 20 * Math.log10(out.audio.reduce((m, x) => x.reduce((a, v) => Math.max(a, Math.abs(v)), m), 0));
   assert.ok(peak <= -5.9 && peak > -8, `peak ${peak}`);
 });
+
+// Plays through a loop the way the audio worklet does: blocks are split at the loop end.
+function playLoop(play, loop, from, total) {
+  const L = new Float32Array(total), Q = new Float32Array(total); let pos = from;
+  for (let i = 0; i < total;) { if (pos >= loop[1]) pos = loop[0]; const n = Math.min(128 - i % 128, total - i, loop[1] - pos); play(L.subarray(i, i + n), Q.subarray(i, i + n), pos, n); pos += n; i += n; }
+  return [L, Q];
+}
+
+test('a loop never falls back to the old render, even when it is shorter than the warm-up', async () => {
+  const {Mixer} = await import('../src/core/mix.mjs');
+  for (const loop of [[2 * R + 33, 4 * R + 7], [3 * R, 3 * R + 9601]]) {
+    const live = new LiveChain(R), m = new Mixer(R); let warm = false, lost = 0;
+    await live.open({slots: chain, modules, channels: 2}); live.setFeed(feed());
+    m.setAudio('v', voice(R, 2, 12)); m.setParams([{id: 'v', vol: 0, pan: 0}], false); m.setLive('v', live); m.setLoop(loop);
+    playLoop((l, r, pos, n) => { m.process(l, r, pos, n); const f = m.tracks.get('v').fresh; if (f) warm = true; else if (warm) ++lost; }, loop, loop[0], 10 * R);
+    assert.ok(warm, 'caught up inside the loop'); assert.equal(lost, 0); live.close();
+  }
+});
+
+test('replacing the live chain keeps the old one sounding until the new one is ready', async () => {
+  const {Mixer} = await import('../src/core/mix.mjs'), x = voice(R, 1, 8), m = new Mixer(R), eq = async gain => { const c = new LiveChain(R); await c.open({slots: [{id: 'eq', on: true, set: {...defaults('eq'), output: gain}}], modules, channels: 1}); c.setFeed({data: x, shift: 0, gain: 1}); return c; };
+  // The stale render is silent, so any fallback to it would be audible as a hole.
+  m.setAudio('v', [new Float32Array(8 * R)]); m.setParams([{id: 'v', vol: 0, pan: 0}], false);
+  const a = await eq(0), L = new Float32Array(128), Q = new Float32Array(128); m.setLive('v', a); let pos = R; for (; !m.tracks.get('v').fresh || a.mix < 1; pos += 128) m.process(L, Q, pos, 128);
+  const b = await eq(-6); m.setLive('v', b, null, a); let holes = 0, waited = 0;
+  for (let i = 0; i < 700; ++i, pos += 128) { m.process(L, Q, pos, 128); if (b.mix < 1) ++waited; const want = Math.hypot(...x[0].subarray(pos, pos + 128)) * Math.SQRT1_2; if (want > .01 && Math.hypot(...L) < want * .45) ++holes; }
+  assert.ok(waited > 20 && b.mix === 1); assert.equal(holes, 0); a.close(); b.close();
+});
+
+test('looped live input stays aligned and the join does not click', async () => {
+  const {Mixer, JOINT} = await import('../src/core/mix.mjs'), f = 220.5, tone = Float32Array.from({length: 8 * R}, (_, i) => .3 * Math.sin(2 * Math.PI * f * i / R)), loop = [R + 11, 2 * R + 50];
+  const expect = k => tone[k] * (k < loop[1] - JOINT ? 1 : 1 - (k - loop[1] + JOINT + .5) / JOINT) + (k < loop[1] - JOINT ? 0 : tone[k - loop[1] + loop[0]] * (k - loop[1] + JOINT + .5) / JOINT);
+  for (const useLive of [false, true]) {
+    const m = new Mixer(R), live = new LiveChain(R), total = 5 * R; m.setAudio('v', [tone, tone]); m.setParams([{id: 'v', vol: 0, pan: 0}], false);
+    // Bypassed effects with latency: the output must equal the input exactly.
+    if (useLive) { await live.open({slots: ['glue', 'ess', 'push'].map(id => ({id, on: false, set: defaults(id)})), modules, channels: 2}); live.setFeed({data: [tone, tone], shift: 0, gain: 1}); m.setLive('v', live); }
+    m.setLoop(loop);
+    const [L] = playLoop((l, r, pos, n) => m.process(l, r, pos, n), loop, loop[0], total), len = loop[1] - loop[0]; let off = 0, step = 0;
+    for (let i = 2 * R; i < total; ++i) { off = Math.max(off, Math.abs(L[i] - expect(loop[0] + i % len))); step = Math.max(step, Math.abs(L[i] - L[i - 1])); }
+    assert.ok(off < 1e-5, `worst error ${off} live ${useLive}`);
+    assert.ok(step < .3 * 2 * Math.PI * f / R + .6 / JOINT + 1e-3, `largest step ${step}`);
+    if (useLive) { assert.ok(m.tracks.get('v').fresh && live.latency > 0); live.close(); }
+  }
+});
+
+test('turning the loop off or moving it realigns the live chain', async () => {
+  const tone = Float32Array.from({length: 12 * R}, (_, i) => Math.sin(i * .01) * .2), live = new LiveChain(R);
+  await live.open({slots: [{id: 'push', on: false, set: defaults('push')}], modules, channels: 1}); live.setFeed({data: [tone], shift: 0, gain: 1});
+  const o = () => [new Float32Array(128), new Float32Array(128)], loop = [0, 4 * R]; let pos = 2 * R, out;
+  for (let i = 0; i < 600; ++i, pos += 128) live.process(o(), pos, 128, null, loop);
+  pos = live.next; // now within the last stretch before the loop end
+  while (pos + 128 <= loop[1]) { live.process(o(), pos, 128, null, loop); pos += 128; }
+  for (let i = 0; i < 1200; ++i, pos += 128) { out = o(); live.process(out, pos, 128, null, null); }
+  assert.ok(worst(out[0], tone.subarray(pos - 128, pos), 0) < 1e-6); live.close();
+});
+
+test('two effects of one kind are separate live and in the render', async () => {
+  const x = voice(R, 1, 4), eq = (gain, key) => ({id: 'eq', key, on: true, set: {...defaults('eq'), output: gain}}), slots = [eq(6), eq(-2, 'eq-2')];
+  const r = await new TrackRenderer(modules).run({rate: R, audio: [x[0].slice()], slots: slots.map(({id, key, set}) => ({id, ...(key ? {key} : {}), set})), input: 'd', gain: 1, fixed: true}, () => false);
+  const rms = v => Math.sqrt(v.reduce((s, q) => s + q * q, 0) / v.length);
+  assert.ok(Math.abs(20 * Math.log10(rms(r.audio[0]) / rms(x[0])) - 4) < .05);
+  assert.deepEqual(Object.keys(r.meters), ['eq', 'eq-2']);
+  const live = new LiveChain(R); await live.open({slots, modules, channels: 1}); live.setFeed({data: x, shift: 0, gain: 1});
+  live.set('eq-2', {output: -6}); const {out} = run(live, 0, 1400);
+  assert.ok(Math.abs(20 * Math.log10(rms(out[0].subarray(2 * R, 3 * R)) / rms(x[0].subarray(2 * R, 3 * R)))) < .1, 'only the second one changed'); live.close();
+});
+
+test('the worklet lets a fresh preview through while a slow effect is still being prepared', async () => {
+  let Processor; const saved = {}; for (const k of ['sampleRate', 'currentFrame', 'AudioWorkletProcessor', 'registerProcessor']) saved[k] = globalThis[k];
+  Object.assign(globalThis, {sampleRate: R, currentFrame: 0, AudioWorkletProcessor: class { constructor() { this.port = {postMessage: m => this.sent.push(m)}; this.sent = []; } }, registerProcessor: (n, c) => { Processor = c; }});
+  try {
+    await import(`../src/audio/mixer.worklet.mjs?${Math.random()}`); const p = new Processor(), flat = v => [new Float32Array(20 * R).fill(v)], eq = modules.eq;
+    const level = blocks => { let v = 0; for (let i = 0; i < blocks; ++i) { const o = [[new Float32Array(128), new Float32Array(128)]]; p.process([], o); globalThis.currentFrame += 128; v = o[0][0][64]; } return v / Math.SQRT1_2; };
+    const open = async (serial, feedKey) => { p.handle({type: 'live-open', serial, id: 'v', channels: 1, catchUp: 4, tap: null, feedKey, modules: {eq}, slots: [{id: 'eq', on: false, set: defaults('eq')}]}); while (!p.sent.some(m => m.type === 'live-ready' && m.serial === serial)) await new Promise(r => setTimeout(r, 5)); };
+    p.handle({type: 'audio', id: 'v', key: '1', data: flat(.1)}); p.handle({type: 'params', tracks: [{id: 'v', vol: 0, pan: 0}], limiter: false}); p.handle({type: 'play', start: 0, id: 'play'});
+    await open(1, 'a'); p.handle({type: 'live-feed', id: 'v', key: 'a', feed: {data: flat(.2), shift: 0, gain: 1}}); assert.ok(Math.abs(level(1000) - .2) < 1e-4);
+    // A reopened chain that still waits for its input: the old one sounds until something newer arrives.
+    await open(2, 'b'); assert.ok(Math.abs(level(50) - .2) < 1e-4);
+    p.handle({type: 'audio', id: 'v', key: '2', data: flat(.05)}); assert.ok(Math.abs(level(50) - .05) < 1e-4, 'the finished render replaces the old chain'); assert.equal(p.old, null);
+    p.handle({type: 'live-feed', id: 'v', key: 'b', feed: {data: flat(.3), shift: 0, gain: 1}}); assert.ok(Math.abs(level(1000) - .3) < 1e-4);
+    // Same chain, outdated input.
+    p.handle({type: 'live-stale', id: 'v'}); assert.ok(Math.abs(level(50) - .3) < 1e-4);
+    p.handle({type: 'patch', id: 'v', patch: {at: p.pos, data: [new Float32Array(R).fill(.4)]}}); assert.ok(Math.abs(level(20) - .4) < 1e-4, 'the preview is heard');
+    // A chain that is still warming up is not kept beside its replacement.
+    await open(3, 'b'); p.handle({type: 'live-feed', id: 'v', key: 'b', feed: {data: flat(.3), shift: 0, gain: 1}}); level(3); await open(4, 'b'); assert.equal(p.old, null);
+    p.handle({type: 'live-close'});
+  } finally { Object.assign(globalThis, saved); }
+});
+
+test('input changed while the effects are still loading is sent again', async () => {
+  const {createLive} = await import('../src/core/live-control.mjs'), {emptyProject, slot} = await import('../src/core/project.mjs');
+  const p = emptyProject(), t = p.tracks[1], sent = []; let loaded; const gate = new Promise(r => { loaded = r; });
+  p.sources.s = {name: 's', frames: R, channels: 1}; t.clips = [{id: 'c', source: 's', at: 0, offset: 0, length: R, name: ''}]; t.chain = [slot('eq')]; t.input = 0;
+  const live = createLive({rate: R, project: () => p, wanted: () => t.id, platform: {audio: {toMixer: m => sent.push(m)}, renderer: {core: async () => { await gate; return modules.eq; }}},
+    engine: {inputGain: () => 1, result: () => ({frames: R, tools: [{id: 'eq', ms: 5}]}), sources: new Map([['s', [new Float32Array(R).fill(.5)]]])}});
+  live.update(); t.clips[0].gain = 6; live.update(); loaded(); await new Promise(r => setTimeout(r, 10));
+  // The worklet reuses the input of the chain it replaces, which is the old one here.
+  live.handle({type: 'live-ready', serial: sent.find(m => m.type === 'live-open').serial, needFeed: false});
+  const feed = sent.filter(m => m.type === 'live-feed').at(-1); assert.ok(feed, 'the new input is sent'); assert.ok(Math.abs(feed.feed.data[0][R / 2] - .5 * 10 ** (6 / 20)) < 1e-3); assert.ok(live.active(t.id));
+});

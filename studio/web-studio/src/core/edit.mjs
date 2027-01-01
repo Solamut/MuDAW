@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // 剪輯動作，直接改 Doc.change 給的專案複本。
-import {newId, findClip, track, vocalTrack, slot, presetChain, MAX_VOCALS, MAX_END} from './project.mjs';
-import {fresh} from './tools.mjs';
+import {newId, findClip, track, vocalTrack, slot, presetChain, MAX_VOCALS, MAX_END, MAX_FX} from './project.mjs';
+import {fresh, keyOf} from './tools.mjs';
 import {joined} from './timeline.mjs';
 
 const MIN = 64; // 最短 64 個樣本，避免剪出點不到的碎片
@@ -175,8 +175,15 @@ export function removeTrack(p, id) {
 }
 export function setTrack(p, id, values) { Object.assign(track(p, id), values); }
 
-// 工具鏈
-const tool = (p, id, toolId) => track(p, id).chain.find(s => s.id === toolId);
+// 工具鏈。除了 addTool，toolId 都是 keyOf 的值，分得出同款的第幾個。
+const tool = (p, id, toolId) => track(p, id).chain.find(s => keyOf(s) === toolId);
+// 同款的第一個不寫 key，第二個起是 glue-2、glue-3…
+function freeKey(chain, id) {
+  const used = new Set(chain.map(keyOf));
+  if (!used.has(id)) return {};
+  let n = 2; while (used.has(`${id}-${n}`)) ++n;
+  return {key: `${id}-${n}`};
+}
 // input：這軌錄音量到的輸入增益（dB），每次套用都重量。使用者自己定的（inputSet）不動；
 // 舊專案的自動增益也不動，聲音才不會變。
 export function applyPreset(p, id, name, input = null) {
@@ -187,20 +194,28 @@ export function applyPreset(p, id, name, input = null) {
 }
 export function toggleTool(p, id, toolId) { const s = tool(p, id, toolId); s.on = !s.on; track(p, id).preset = null; }
 export function setParam(p, id, toolId, key, value) { tool(p, id, toolId).values[key] = value; track(p, id).preset = null; }
-export function resetTool(p, id, toolId) { tool(p, id, toolId).values = fresh(toolId); track(p, id).preset = null; }
+export function resetTool(p, id, toolId) { const s = tool(p, id, toolId); s.values = fresh(s.id); track(p, id).preset = null; }
 export function addTool(p, id, toolId, at = null) {
   const t = track(p, id);
-  if (t.chain.some(s => s.id === toolId)) return false;
+  if (t.chain.length >= MAX_FX) return false;
   if (!t.chain.length && t.input === undefined) t.input = 0; // 自己加效果器：門檻直接對應檔案的 dBFS
-  t.chain.splice(at ?? t.chain.length, 0, slot(toolId));
-  t.open = toolId; t.preset = null;
+  const s = {...slot(toolId), ...freeKey(t.chain, toolId)};
+  t.chain.splice(at ?? t.chain.length, 0, s);
+  t.open = keyOf(s); t.preset = null;
+}
+// 複製一個放在它後面，設定和開關都一樣。
+export function copyTool(p, id, toolId) {
+  const t = track(p, id), i = t.chain.findIndex(s => keyOf(s) === toolId);
+  if (i < 0 || t.chain.length >= MAX_FX) return false;
+  const {id: kind, on, values} = t.chain[i], s = {id: kind, on, values: {...values}, ...freeKey(t.chain, kind)};
+  t.chain.splice(i + 1, 0, s); t.open = keyOf(s); t.preset = null;
 }
 export function removeTool(p, id, toolId) {
-  const t = track(p, id), i = t.chain.findIndex(s => s.id === toolId);
+  const t = track(p, id), i = t.chain.findIndex(s => keyOf(s) === toolId);
   if (i < 0) return false;
   t.chain.splice(i, 1);
   if (!t.chain.length && !t.inputSet) { delete t.input; delete t.inputAuto; }
-  if (t.open === toolId) t.open = t.chain[Math.min(i, t.chain.length - 1)]?.id ?? null;
+  if (t.open === toolId) { const s = t.chain[Math.min(i, t.chain.length - 1)]; t.open = s ? keyOf(s) : null; }
   t.preset = null;
 }
 export function moveTool(p, id, from, to) {

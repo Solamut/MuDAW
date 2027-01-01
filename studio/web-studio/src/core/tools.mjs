@@ -14,6 +14,8 @@ for (const [id, name] of Object.entries(NAMES)) TOOLS[id] = {...TOOLS[id], name}
 export const ORDER = ['hush', ...REST];
 // 音準可以逐音開關；核心一直都有，九款的表沒列。
 TOOLS.magnet.params = [...TOOLS.magnet.params, ...Array.from({length: 12}, (_, i) => ({...P('key' + i, 0, 1, 1, 1, '', 'more'), type: 'toggle'}))];
+// 同一軌可以放好幾個同款：key 分辨是哪一個，沒寫就是 id（第一個）。
+export const keyOf = s => s.key ?? s.id;
 export const defaults = id => Object.fromEntries(TOOLS[id].params.map(p => [p.id, p.def]));
 
 const dbOf = x => x <= .001 ? -60 : 20 * Math.log10(x);

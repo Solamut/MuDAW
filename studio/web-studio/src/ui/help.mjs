@@ -8,7 +8,7 @@ export const HELP = {
   'zh-TW': {
     fn: {hush: '降噪', click: '去口水音', room: '去回音', magnet: '音準', ride: '音量平衡', eq: '等化', ess: '齒音', glue: '壓縮', space: '空間感', push: '限幅'},
     settings: ['語言、錄音設定與隱私說明。'], help: ['移到任何地方看說明。再按一次關閉。', 'Esc'],
-    rewind: ['', 'Home'], play: ['', '空白鍵'], rec: ['錄到亮著紅點的人聲軌。', 'R'], loop: ['重複播放選取的片段。'], metro: ['跟著速度打拍子。預備拍一定會響。'], bpm: ['決定格線和節拍器。'], time: ['上面是目前位置，下面是全長。', '', '時間'],
+    rewind: ['', 'Home'], play: ['', '空白鍵'], rec: ['錄到亮著紅點的人聲軌。', 'R'], loop: ['重複播放尺規上拖選的範圍，沒選就是選取的片段。'], metro: ['跟著速度打拍子。預備拍一定會響。'], bpm: ['決定格線和節拍器。'], time: ['上面是目前位置，下面是全長。', '', '時間'],
     save: ['自動存在這個瀏覽器。點開可以下載備份。'], export: ['在你的電腦混成一個 WAV，不會上傳。'], master: ['所有音軌混在一起的音量，太滿會破音。', '', '主輸出'],
     addBacking: ['會換掉原本的伴奏。'], addVocal: ['最多 4 條，可以疊和聲。'], cut: ['從播放線剪成兩段。先點片段上要剪的位置。', 'S'], undo: ['', UNDO], redo: ['', REDO], snap: ['拖拉時貼齊拍點。'], zoomOut: ['', '−'], zoomIn: ['', '＋'], latency: ['錄好的聲音慢半拍時，在這裡校正。'],
     track: [`點一下選取，點兩下名稱可以改名。滾動可以縮放所有音軌的高度，${ALT}＋滾輪是捲動。`, '', '音軌'], mute: ['這軌不出聲。'], solo: ['只聽這軌。'], arm: ['錄音會錄到這軌。'], vol: ['', '', '音量'], pan: ['聲音擺在左邊或右邊。', '', '左右'], fx: ['打開這軌的調聲台。'], removeTrack: ['可以復原。'],
@@ -20,7 +20,7 @@ export const HELP = {
   en: {
     fn: {hush: 'Denoise', click: 'De-click', room: 'De-reverb', magnet: 'Pitch', ride: 'Level', eq: 'EQ', ess: 'De-ess', glue: 'Compress', space: 'Reverb', push: 'Limit'},
     settings: ['Language, recording setup and privacy.'], help: ['Point at anything to learn about it. Press again to close.', 'Esc'],
-    rewind: ['', 'Home'], play: ['', 'Space'], rec: ['Records to the vocal track with the red dot lit.', 'R'], loop: ['Repeats the selected clip.'], metro: ['Clicks along with the tempo. The count-in always sounds.'], bpm: ['Sets the grid and the metronome.'], time: ['Position above, song length below.', '', 'Time'],
+    rewind: ['', 'Home'], play: ['', 'Space'], rec: ['Records to the vocal track with the red dot lit.', 'R'], loop: ['Repeats the range dragged on the ruler, or the selected clip.'], metro: ['Clicks along with the tempo. The count-in always sounds.'], bpm: ['Sets the grid and the metronome.'], time: ['Position above, song length below.', '', 'Time'],
     save: ['Saved in this browser automatically. Open to download a backup.'], export: ['Mixes one WAV on your computer. Nothing is uploaded.'], master: ['The level of everything together. Too full will clip.', '', 'Master'],
     addBacking: ['Replaces the current backing.'], addVocal: ['Up to 4, for harmonies and doubles.'], cut: ['Splits in two at the playhead. Click the clip where you want the cut first.', 'S'], undo: ['', UNDO], redo: ['', REDO], snap: ['Dragging sticks to the beat.'], zoomOut: ['', '−'], zoomIn: ['', '+'], latency: ['Fix takes that land late.'],
     track: [`Click to select. Double-click the name to rename. Scroll to make all tracks taller or shorter, ${ALT} + scroll to move the list.`, '', 'Track'], mute: ['Silences this track.'], solo: ['Hear only this track.'], arm: ['Recording goes to this track.'], vol: ['', '', 'Volume'], pan: ['Places the sound left or right.', '', 'Pan'], fx: ['Opens the effects for this track.'], removeTrack: ['Can be undone.'],

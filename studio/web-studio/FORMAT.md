@@ -1,4 +1,4 @@
-# 專案檔格式 v1、v2、v3（`scissorsound-studio-project`）
+# 專案檔格式 v1 到 v4（`scissorsound-studio-project`）
 
 網頁版把它存在瀏覽器的 IndexedDB（草稿），桌機版之後可以直接存成檔案。格式由 `src/core/project.mjs` 的 `check()` 定義與檢查，任何讀進來的專案都先過這關。
 
@@ -38,7 +38,7 @@
 
 `{id, kind: "backing"|"vocal", name, color, wave, vol(dB, -60–12), pan(-1–1), mute, solo, arm, bypassAll, preset, open, chain, clips}`
 
-- `chain`：`[{id: 工具, on, values: {參數: 數字}}]`，順序就是處理順序；同一款工具一條鏈只能一次。工具與參數範圍見 `src/core/tools.mjs`（也就是 `studio/core`）。
+- `chain`：`[{id: 工具, key, on, values: {參數: 數字}}]`，順序就是處理順序，最多 16 個。同一款可以放好幾個，用 `key` 分辨：第一個不寫（等於 `id`），其他是 `glue-2`、`glue-3`…，同一條鏈不能重複。有同款兩個以上才寫成 v4，舊版網頁會拒絕打開。工具與參數範圍見 `src/core/tools.mjs`（也就是 `studio/core`）。
 - `input`（選填，dB，-40–60，v3）：進效果器前的固定增益，出來不除回，所以錶頭、門檻和上限都是真的 dBFS。沒有這個欄位就是自動：每次對齊到 -20 LUFS，出來再除回（v1、v2 的做法）。套一鍵調聲時量一次寫進來，整軌換成新的聲音時也會重量；自己加第一款效果器時寫 0；效果器全部移除就拿掉。`inputAuto: true` 表示是量來的，`inputSet: true` 表示使用者自己定的，不會被重量。
 - `preset`：目前套用的一鍵情境名稱，改過任何東西就變 `null`。`open`：面板目前打開哪個工具（不影響聲音）。
 - `nudge`（選填，毫秒，-10000–10000）：手機「對拍」累計移了多少，只用來顯示，片段位置已經移好了。

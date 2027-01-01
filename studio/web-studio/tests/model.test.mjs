@@ -69,7 +69,6 @@ test('at most four vocal tracks; the tool chain supports toggle, reorder, remove
   E.toggleTool(p, v, 'eq'); assert.equal(track(p, v).chain[1].on, false);
   E.setParam(p, v, 'glue', 'amount', 80); assert.equal(track(p, v).chain[3].values.amount, 80);
   E.resetTool(p, v, 'glue'); assert.equal(track(p, v).chain[3].values.amount, 45);
-  assert.equal(E.addTool(p, v, 'glue'), false, 'the same tool cannot be added twice');
   E.addTool(p, v, 'space', 0); assert.equal(track(p, v).chain[0].id, 'space');
   E.removeTool(p, v, 'space'); assert.equal(track(p, v).chain.length, 6);
   check(p);
@@ -181,4 +180,23 @@ test('draft: overlapping saves during continuous edits never delete audio the ot
   const r = await new DraftStore(kv).load();
   assert.ok(r.project, JSON.stringify(r));
   assert.ok(r.project.sources.x && r.audio.get('x'), 'the last save was a, so x must exist');
+});
+
+test('a track can hold several effects of one kind', async () => {
+  const E = await import('../src/core/edit.mjs'), {keyOf} = await import('../src/core/tools.mjs'), {stamp, isNewer, MAX_FX} = await import('../src/core/project.mjs');
+  const p = emptyProject(), t = p.tracks[1], keys = () => t.chain.map(keyOf).join();
+  E.addTool(p, t.id, 'glue'); E.addTool(p, t.id, 'eq'); assert.equal(stamp(p).version, 3, 'no duplicates: still readable by the previous version');
+  assert.ok(t.chain.every(s => !('key' in s)));
+  E.addTool(p, t.id, 'glue'); assert.equal(keys(), 'glue,eq,glue-2'); assert.equal(t.open, 'glue-2'); assert.equal(stamp(p).version, 4);
+  E.setParam(p, t.id, 'glue-2', 'ratio', 8); E.toggleTool(p, t.id, 'glue-2');
+  assert.equal(t.chain[0].values.ratio, 3); assert.ok(t.chain[0].on);
+  E.copyTool(p, t.id, 'glue-2'); assert.equal(keys(), 'glue,eq,glue-2,glue-3'); assert.equal(t.chain[3].values.ratio, 8); assert.equal(t.chain[3].on, false); assert.notEqual(t.chain[3].values, t.chain[2].values);
+  E.resetTool(p, t.id, 'glue-3'); assert.equal(t.chain[3].values.ratio, 3); assert.equal(t.chain[2].values.ratio, 8);
+  const back = migrate(JSON.stringify(p)); assert.deepEqual(back.tracks[1].chain, t.chain); assert.ok(!isNewer(p));
+  E.removeTool(p, t.id, 'glue'); assert.equal(keys(), 'eq,glue-2,glue-3'); E.addTool(p, t.id, 'glue'); assert.equal(keys(), 'eq,glue-2,glue-3,glue');
+  const bad = f => { const q = JSON.parse(JSON.stringify(stamp(p))); f(q, q.tracks[1].chain); assert.throws(() => check(q)); };
+  bad((q, c) => { c[1].key = 'glue'; }); bad((q, c) => { c[1].key = 'glue-1'; }); bad((q, c) => { c[1].key = 'glue-3'; }); bad((q, c) => { c[1].key = 'eq-2'; }); bad((q, c) => { c[1].key = 'glue-2"><b>'; }); bad((q, c) => { c[0].id = 'constructor'; }); bad(q => { q.version = 3; });
+  while (t.chain.length < MAX_FX) assert.notEqual(E.addTool(p, t.id, 'click'), false);
+  assert.equal(E.addTool(p, t.id, 'click'), false); assert.equal(E.copyTool(p, t.id, 'glue'), false); check(stamp(p));
+  t.chain.push({...t.chain[0], key: 'glue-99'}); assert.ok(isNewer(p), 'more effects than this version allows means a newer file, not a damaged one');
 });
