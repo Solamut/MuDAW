@@ -18,7 +18,9 @@ const errors = [];
 const open = async (c, q = '') => { const p = await c.newPage(); p.on('pageerror', e => errors.push(e.message)); await p.goto(site.url(q)); await p.waitForFunction(() => window.__studio); return p; };
 const quiet = p => p.evaluate(() => window.__studio.doc.change('t', q => { q.countIn = 0; q.metronome = false; }));
 const clips = p => p.evaluate(() => window.__studio.project.tracks[1].clips.map(c => ({...c, frames: window.__studio.project.sources[c.source].frames})));
-const take = async (p, ms) => { await p.click('#btnRec'); await p.waitForFunction(() => window.__studio.ui.rec); await p.waitForTimeout(ms); };
+const take = async (p, ms) => { await p.click('#btnRec'); await p.waitForFunction(() => window.__studio.ui.rec); await p.waitForTimeout(ms);
+  // The simulated audio device can fall behind on a busy machine, so wait for recorded audio too (sent in blocks of 16384).
+  await p.waitForFunction(n => !window.__studio.ui.rec || window.__studio.ui.rec.chunks.reduce((s, c) => s + c.data.length, 0) >= n, ms * 48 - 16384, {timeout: 15000}); };
 const until = (p, f, arg) => p.waitForFunction(f, arg, {timeout: 15000}).then(() => true, () => false);
 
 async function countIn() {
