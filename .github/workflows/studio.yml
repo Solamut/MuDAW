@@ -1,4 +1,4 @@
-# 每次改動都編譯並測試；手動執行並勾選 deploy 才會發布。
+# 每次改動都編譯，再把測試分到多台機器同時跑；全部通過，手動執行並勾選 deploy 才會發布。
 name: studio
 on:
   push:
@@ -44,23 +44,16 @@ jobs:
           ~/emsdk/emsdk activate "$EMSDK_VERSION"
       - name: 編譯聲音核心
         run: source ~/emsdk/emsdk_env.sh && bash web/build.sh
-      - name: 單元測試
-        run: node --test web-studio/tests/*.test.mjs
-      - name: 網頁版與原生版一致
-        run: node web/compare.mjs hush-simd eq-simd glue-simd ess-simd space-simd
       - name: 建置
         run: node web-studio/build.mjs build-web web-studio/dist
-      - name: 真的瀏覽器測試
-        run: |
-          npm i --no-save --prefix "$RUNNER_TEMP/pw" playwright@1.66.1
-          "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps chromium
-          export PW="$RUNNER_TEMP/pw/node_modules/playwright"
-          node web-studio/tests/browser.mjs
-          node web-studio/tests/browser-safety.mjs
-          node web-studio/tests/ui.mjs
-          node web-studio/tests/fx.mjs
-          node web-studio/tests/monitor.mjs
-          node web-studio/tests/mobile.mjs
+      # 打包成一個檔，執行權限才會留著。
+      - run: tar -cf "$RUNNER_TEMP/built.tar" build-web web-studio/dist
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: built
+          path: ${{ runner.temp }}/built.tar
+          retention-days: 1
+          if-no-files-found: error
       - name: 建置正式版（營運者與聯絡方式沒填會停在這裡）
         if: github.event_name == 'workflow_dispatch' && inputs.deploy
         run: node web-studio/build.mjs --release build-web web-studio/site
@@ -70,8 +63,73 @@ jobs:
           name: site
           path: studio/web-studio/site
           if-no-files-found: error
-  deploy:
+  # 以下兩組各用一台機器同時跑，用的都是 build 編好的同一份檔案。
+  core:
     needs: build
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: 單元測試
+            run: node --test web-studio/tests/*.test.mjs
+          - name: 網頁版與原生版一致（降噪）
+            run: node web/compare.mjs hush-simd
+          - name: 網頁版與原生版一致（其他）
+            run: node web/compare.mjs eq-simd glue-simd ess-simd space-simd
+    defaults:
+      run:
+        working-directory: studio
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: built
+          path: studio
+      - run: tar -xf built.tar
+      - run: ${{ matrix.run }}
+  browser:
+    needs: build
+    name: 瀏覽器測試（${{ matrix.suite }}）
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # 瀏覽器、字型和系統套件都在映像裡，不必每台用 apt 安裝。版本要和下面的 playwright 相同。
+    container:
+      image: mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
+      options: --ipc=host
+    strategy:
+      fail-fast: false
+      matrix:
+        # 一台只跑一套：裡面有即時錄音，同一台同時跑會互相拖慢而誤報。
+        suite: [browser, browser-safety, ui, fx, monitor, mobile]
+    defaults:
+      run:
+        working-directory: studio
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: built
+          path: studio
+      - run: tar -xf built.tar
+      - run: PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm i --no-save --prefix "$RUNNER_TEMP/pw" playwright@1.66.1
+      - name: 測試
+        run: PW="$RUNNER_TEMP/pw/node_modules/playwright" node web-studio/tests/${{ matrix.suite }}.mjs
+  deploy:
+    needs: [build, core, browser]
     if: github.event_name == 'workflow_dispatch' && inputs.deploy && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
