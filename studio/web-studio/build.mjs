@@ -70,7 +70,8 @@ export function build(wasmDir = 'build-web', release = false) {
   const worker = bundle(resolve(here, 'src/audio/render.worker.mjs'));
   const mixer = bundle(resolve(here, 'src/audio/mixer.worklet.mjs'));
   const recorder = bundle(resolve(here, 'src/audio/recorder.worklet.mjs'));
-  for (const s of [app, worker, mixer, recorder]) if (/<\/script|<!--/i.test(s)) throw new Error('程式碼不能直接放進網頁');
+  const monitor = bundle(resolve(here, 'src/audio/monitor.worklet.mjs'));
+  for (const s of [app, worker, mixer, recorder, monitor]) if (/<\/script|<!--/i.test(s)) throw new Error('程式碼不能直接放進網頁');
   const css = read(resolve(here, 'src/ui/mujiu.css')) + read(resolve(here, 'src/ui/mobile.css'));
   const cssDone = css.replace(/url\(art\/([\w.-]+)\)/g, (_, n) => `url(${art(n)})`);
   const hash = createHash('sha256').update(app).digest('base64');
@@ -88,12 +89,12 @@ export function build(wasmDir = 'build-web', release = false) {
   const escape = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
   const legalFiles = ['web-studio/NOTICE.txt', 'core/push/COPYING.libebur128', 'core/room/LICENSE.nara-wpe', 'core/space/LICENSE.CloudSeed', 'web-studio/ART-LICENSE.md', 'LICENSE'];
   const legal = [...legalFiles.map(f => read(resolve(studio, f)).trim())].join(`\n\n${'='.repeat(60)}\n\n`);
-  const fill = {csp, css: cssDone, app, worker, mixer, recorder, cores, arts, legal: escape(legal)};
+  const fill = {csp, css: cssDone, app, worker, mixer, recorder, monitor, cores, arts, legal: escape(legal)};
   const html = read(resolve(here, 'src/ui/index.src.html')).replace(/\{\{(?:art:([\w.-]+)|(\w+))\}\}/g, (_, a, k) => a ? art(a) : fill[k]);
   // 再核對一次：雜湊對不上，瀏覽器會擋掉整支程式。
   const run = html.match(/<script>([\s\S]*?)<\/script>/)?.[1];
   if (!run || !html.includes(`sha256-${createHash('sha256').update(run).digest('base64')}`)) throw new Error('CSP 雜湊和程式碼不符');
-  return {html, app, worker, mixer, recorder, fx};
+  return {html, app, worker, mixer, recorder, monitor, fx};
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

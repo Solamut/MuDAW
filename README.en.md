@@ -79,6 +79,7 @@ There are also presets for common problems: muffled sound, uneven volume, harsh 
 - **Clip by clip:** hover over a clip to set its level before the effects, mute it or solo it.
 - **Crash recovery:** takes are saved while you record. If the tab closes halfway, you can recover the take next time.
 - **Resize the layout:** drag the edge of the track headers, the effects panel or a single track. Scroll over the track headers to make every track taller or shorter.
+- **Hear yourself:** press the headphone button next to Record to hear yourself while recording, with EQ, compressor and limiter. Recording setup can test whether the delay is low enough not to notice.
 - **Your devices:** choose the microphone and playback device in Settings.
 - **Two languages:** Traditional Chinese and English, detected automatically or set by you.
 
@@ -86,6 +87,7 @@ There are also presets for common problems: muffled sound, uneven volume, harsh 
 
 - One backing track and up to four vocal tracks, 15 minutes at most.
 - There are no reverb sends or automation.
+- Whether your own voice sounds late depends on your device. Some Windows computers and all Bluetooth headphones have a noticeable delay, so test it first. Not available on phones.
 - Real microphones, iPhone, Safari and Windows have not been fully tested yet. Record a short test first.
 - Kept takes use memory and storage. Delete the ones you do not need in Local data. Phones do not keep takes; recording again replaces the old one.
 - Safari and Firefox cannot choose a playback device and use the system default. Safari may clear drafts after about a week without a visit.

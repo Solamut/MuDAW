@@ -55,6 +55,49 @@ export function detect(played, heard, rate, maxMs = 800) {
   return {frames: at, ms: at / rate * 1000, confidence: second ? best / second : Infinity};
 }
 
+// 嚴格版：每一聲都要單獨聽得到、位置一致，才算量到。沒聲音、斷掉、破音、有第二條路徑都不給數字，
+// 免得用壞掉的量測蓋掉原本正確的值。
+// chunks：錄音器送回的 [{first, data}]；ctx0：測試音開始的時刻；echo：第二個峰最多可以有多大。
+export function assess(played, chunks, ctx0, rate, {maxMs = 800, echo = .34} = {}) {
+  const no = why => ({ok: false, why});
+  if (!chunks.length || !Number.isFinite(ctx0)) return no('quiet');
+  for (let i = 1; i < chunks.length; ++i) if (chunks[i].first !== chunks[i - 1].first + chunks[i - 1].data.length) return no('gap');
+  const heard = new Float32Array(chunks.reduce((n, c) => n + c.data.length, 0));
+  let o = 0, peak = 0;
+  for (const c of chunks) { heard.set(c.data, o); o += c.data.length; }
+  for (const v of heard) { if (!Number.isFinite(v)) return no('gap'); peak = Math.max(peak, Math.abs(v)); }
+  if (peak >= .999) return no('clip');
+  const skip = ctx0 - chunks[0].first, len = Math.round(rate * .04), gap = Math.round(rate * .5), max = Math.round(rate * maxMs / 1000), guard = Math.round(rate * .003);
+  let n = 1;
+  while (n < max + 2 * len) n <<= 1;
+  const sum = new Float64Array(max + 1), at = [];
+  for (let k = 0; k < 4; ++k) {
+    const from = gap * (k + .5) | 0, a = skip + from, b = a + max + len;
+    if (a < 0 || b > heard.length) return no('gap');
+    const burst = played.subarray(from, from + len), part = Float64Array.from(heard.subarray(a, b)), mean = part.reduce((x, y) => x + y, 0) / part.length;
+    const ar = new Float64Array(n), ai = new Float64Array(n), br = new Float64Array(n), bi = new Float64Array(n), power = new Float64Array(part.length + 1);
+    ar.set(burst);
+    for (let i = 0; i < part.length; ++i) { br[i] = part[i] - mean; power[i + 1] = power[i] + br[i] * br[i]; }
+    fft(ar, ai, false); fft(br, bi, false);
+    for (let i = 0; i < n; ++i) { const r = br[i] * ar[i] + bi[i] * ai[i], m = bi[i] * ar[i] - br[i] * ai[i]; br[i] = r; bi[i] = m; }
+    fft(br, bi, true);
+    let best = 0, lag = 0;
+    for (let i = 0; i <= max; ++i) { const v = br[i] / n; if (Math.abs(v) > best) { best = Math.abs(v); lag = i; } }
+    const energy = power[lag + len] - power[lag], own = burst.reduce((x, y) => x + y * y, 0);
+    if (!(energy / len > 1e-10) || best / Math.sqrt(energy * own) < .25) return no('quiet'); // 低於 -100 dBFS，或那裡的聲音不像測試音
+    for (let i = 0; i <= max; ++i) sum[i] += br[i] / n / best;
+    at.push(lag);
+  }
+  at.sort((a, b) => a - b);
+  const frames = (at[1] + at[2]) / 2, spread = (at[3] - at[0]) / rate * 1000;
+  if (spread > 1) return no('unsteady');
+  let top = 0, second = 0, near = 0;
+  const ring = Math.round(rate * .001); // 1 ms 以內是喇叭和耳機自己的餘振
+  for (let i = 0; i <= max; ++i) { const v = Math.abs(sum[i]); const d = Math.abs(i - frames); if (d <= ring) top = Math.max(top, v); else if (d <= guard) near = Math.max(near, v); else second = Math.max(second, v); }
+  if (second > echo * top || near > .6 * top) return no('echo');
+  return {ok: true, frames, ms: frames / rate * 1000, error: spread + 1000 / rate, confidence: second ? top / second : Infinity};
+}
+
 // 播放從時間軸 start 開始，對應聲卡時鐘 ctx0；第一個錄到的樣本在 first。
 // 往前挪 latency 個樣本，只留 from（按下錄音的位置）之後的部分。
 export function placeTake({start, ctx0, first, latency, from, frames}) {

@@ -12,7 +12,8 @@ import {Engine, trackChannels, inputKey} from '../core/engine.mjs';
 import {DraftStore, MemoryKV, TakeJournal, joinChunks} from '../core/draft.mjs';
 import {packBundle, readBundle} from '../core/bundle.mjs';
 import {peaks, PEAK_HOP, snap, beatFrames, assemble} from '../core/timeline.mjs';
-import {probe, detect, placeTake} from '../core/latency.mjs';
+import {probe, assess, placeTake} from '../core/latency.mjs';
+import {monitorPlan, fullPlan, coresFor, verdict} from '../core/monitor.mjs';
 import {MIX, ROOM_ORDER, ROOM_PARAMS, freshReverb, height, level, mixOf, reverbUsed, sends, valueAt} from '../core/automation.mjs';
 import {wav24, wav24Writer, floatHead, floatBody} from '../core/wav.mjs';
 import {REVERB, TAPS, stemTracks, stemBytes, exportStems} from '../core/stems.mjs';
@@ -71,7 +72,7 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
 
   const ui = {sel: null, clip: null, band: 6, more: false, zoom: 40, playing: false, rec: null, arming: false, exporting: null, pos: 0,
     rev: 0, savedRev: 0, backedRev: 0, dirtyAt: 0, saving: false, alert: '', fxView: 'all', auto: false, autoKey: new Map(), rackOpen: false, takes: new Set(), hear: null, swap: null, loop: false, busy: {}, storage: 'ok',
-    meters: {tracks: {}, L: 0, R: 0, acted: 0}, processing: false, focus: null, curve: null, curveKey: '', ab: new Map(), compare: null, range: null};
+    meters: {tracks: {}, L: 0, R: 0, acted: 0}, processing: false, mon: false, monDb: 0, monTold: false, monMoves: 0, focus: null, curve: null, curveKey: '', ab: new Map(), compare: null, range: null};
   const sourcePeaks = new Map();
 
   // 聲卡要等使用者按一下才開，先留著，開了再一起送。
@@ -338,6 +339,7 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
   for (const [id, kind] of [['devIn', 'in'], ['devOut', 'out']]) $(id).onchange = async () => {
     const r = await platform.audio.choose(kind, $(id).value);
     if (r.late) return;
+    $('monResult').textContent = ''; ui.monMs = null;
     $('devNote').textContent = r.used !== true ? outText(r.used, S.outFail) : `${S.devChanged}${r.saved ? '' : ` ${S.langUnsaved}`}`;
   };
   // 列裝置、錄音、量測共用麥克風，一次只能一個。
@@ -350,7 +352,7 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
     d.addEventListener('close', () => { if (!d.open) cancel(); });
   }
   onShut('settingsDlg', 'settingsClose', () => ui.listing);
-  platform.audio.onDevices(e => { if (e.outLost) toast(S.outGone, 9000); if ($('settingsDlg').open) paintDevices(); });
+  platform.audio.onDevices(e => { $('monResult').textContent = ''; ui.monMs = null; if (ui.calib) releaseMic(S.latMoved); if (e.outLost) toast(S.outGone, 9000); if ($('settingsDlg').open) paintDevices(); });
   $('setRec').onclick = () => { $('settingsClose').click(); $('latChip').click(); };
 
   // ===== 音軌名稱 =====
@@ -386,6 +388,7 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
     // 準備中和預備拍一定要有字；錄音中用停止方塊和紅框表示。
     const wait = ui.arming ? S.recArming : ui.rec?.counting ? S.recCountIn : '';
     $('btnRec').setAttribute('aria-pressed', !!ui.rec); $('btnRec').setAttribute('aria-label', ui.rec ? S.stopRec : S.rec);
+    $('btnMon').setAttribute('aria-pressed', ui.mon); $('btnMon').classList.toggle('live', platform.audio.monitor.on);
     $('btnRec').innerHTML = icon(ui.rec ? 'stop' : 'rec'); $('recTxt').textContent = wait; $('recTxt').hidden = !wait;
     $('btnRec').disabled = ui.arming; $('btnExport').disabled = busyRec() || !hasClips();
     document.body.classList.toggle('playing', ui.playing); document.body.classList.toggle('recording', !!ui.rec);
@@ -927,7 +930,7 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
   });
   $('trackHeaders').addEventListener('change', e => { if (e.target.dataset.act === 'pan') { const row = e.target.closest('.th-row'); row.querySelector('.th-db').textContent = fmtDb(track(P(), row.dataset.track).vol); } });
   function deskTracks(p) {
-    const h = ui.hear && E.findTake(p, ui.hear), list = p.tracks.map(t => ({id: t.id, ...mixOf(t), mute: t.mute || h?.track === t, solo: t.solo, gates: engine.gates(t, p)}));
+    const h = ui.hear && E.findTake(p, ui.hear), list = p.tracks.map(t => ({id: t.id, ...mixOf(t), mute: t.mute || h?.track === t || ui.rec?.track === t.id && platform.audio.monitor.on, solo: t.solo, gates: engine.gates(t, p)}));
     return h ? [...list, {id: HEAR, ...mixOf(h.track), mute: false, solo: p.tracks.some(t => t.solo)}] : list;
   }
   // 殘響核心第一次用到才下載，只送一次。
@@ -1095,6 +1098,16 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
       // 專案記的是選好那組裝置的延遲。臨時改用別的，就用瀏覽器回報的，也不寫進專案。
       const own = !got.gone && got.outOk === true;
       if (own) mob?.micReady();
+      // 沒確定是選好的裝置就不開監聽，可能會從喇叭放出來。
+      if (ui.mon && !phone) {
+        const moves = ui.monMoves;
+        if (own) await openMonitor(t); else toast(S.monAway, 9000);
+        // 開監聽要等一下，這段時間聲卡或麥克風可能停了。
+        const late = ui.dead ? 'engineLost' : await platform.audio.micReady();
+        if (late || ui.armCut) return toast(ui.armCut.trim() || S[late], 9000);
+        if (moves !== ui.monMoves) return toast(S.recMoved, 9000); // 換了裝置，對齊值不一定還對
+        if (ui.mon && own && !platform.audio.monitor.on) { ui.mon = false; toast(S.monFail, 9000); } // 聲卡停過又回來：照錄，但要說監聽沒開
+      }
       const late = own ? P().latencyMs : Math.max(0, Math.min(300, platform.audio.guessMs())) || P().latencyMs;
       const p = P(), tid = track(p, t.id) ? t.id : vocals()[0]?.id;
       if (!tid) return toast(S.noVocalArmed);
@@ -1130,6 +1143,7 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
     const rec = ui.rec;
     if (!rec || rec.stopping) return;
     rec.stopping = true;
+    platform.audio.monitor.close(); // 先關監聽，麥克風還要等尾巴錄完
     platform.audio.toMixer({type: 'stop'});
     const whole = await new Promise(r => { rec.done = () => r(true); platform.audio.toRecorder({type: 'stop'}); setTimeout(() => r(false), 1500); });
     rec.off();
@@ -1194,6 +1208,36 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
   }
   $('btnRec').onclick = () => ui.arming ? undefined : ui.rec ? stopRecording() : record();
 
+  // ===== 監聽 =====
+  const monLevel = () => 10 ** (ui.monDb / 20);
+  async function openMonitor(t) {
+    const no = text => { ui.mon = false; paintTransport(); toast(text, 9000); };
+    if (!platform.audio.onChosen()) return no(S.monAway);
+    if (ui.processing) return no(S.monProcessing); // 瀏覽器的降噪和回音消除會多等，也會把監聽當回音吃掉
+    const plan = monitorPlan(t, engine.inputGain(t) ?? 1);
+    try { await platform.audio.monitor.open(plan, {ids: coresFor(plan), level: monLevel()}); }
+    catch (e) { if (e.code !== 'cancelled') no(S.monFail); }
+  }
+  async function setMonitor(on) {
+    if (on && !ui.monTold) {
+      const at = ui.monMoves;
+      if (!await ask({title: S.monTitle, body: S.monBody, yes: S.monYes})) return;
+      if (at !== ui.monMoves) return toast(S.monDevice, 9000); // 問的時候又換了裝置
+      ui.monTold = true;
+    }
+    ui.mon = on; paintTransport();
+    if (!on) return platform.audio.monitor.close();
+    for (const id of ['eq', 'glue']) platform.renderer.core(id).catch(() => {}); // 先下載，按錄音時才不用等
+    if (!ui.rec || ui.rec.stopping) return;
+    if (ui.rec.own) await openMonitor(track(P(), ui.rec.track)); else toast(S.monAway, 9000);
+  }
+  $('btnMon').onclick = () => setMonitor(!ui.mon);
+  platform.audio.monitor.onState(e => {
+    if (e.why === 'moved') { ++ui.monMoves; ui.monTold = false; }
+    if (e.why && (e.was || ui.mon)) { ui.mon = false; toast(e.why === 'failed' ? S.monFail : S.monDevice, 12000); }
+    sendParams(); paintTransport();
+  });
+
   // ===== 延遲補償 =====
   $('latChip').onclick = () => { paintLat(); $('latDlg').showModal(); };
   onShut('latDlg', 'latClose', () => ui.calib);
@@ -1204,18 +1248,24 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
     $('countRange').value = p.countIn; syncRange($('countRange'));
     $('countVal').textContent = p.countIn;
     $('procOn').checked = ui.processing; $('chimeOn').checked = p.click === 'chime';
+    $('monBox').hidden = phone; $('monRange').value = ui.monDb; syncRange($('monRange')); $('monVal').textContent = fmtDb(ui.monDb);
+    $('lowOn').checked = platform.audio.wantLow; $('lowNote').textContent = platform.audio.low !== null && platform.audio.low !== platform.audio.wantLow ? S.lowLater : platform.audio.wantLow ? S.lowAlign : '';
     $('latGuess').textContent = audioOn ? fill(S.latGuess, platform.audio.guessMs()) : '';
   }
   $('latRange').oninput = e => { change('lat', p => { p.latencyMs = Number(e.target.value); }, 'lat'); paintLat(); paintTop(); };
   $('countRange').oninput = e => { change('count', p => { p.countIn = Number(e.target.value); }, 'count'); paintLat(); };
   $('chimeOn').onchange = e => { change('click', p => { p.click = e.target.checked ? 'chime' : 'tick'; }); sendParams(); };
   $('procOn').onchange = e => { ui.processing = e.target.checked; };
-  $('latMeasure').onclick = async () => {
+  $('monRange').oninput = e => { ui.monDb = Number(e.target.value); platform.audio.monitor.level(monLevel()); paintLat(); };
+  $('lowOn').onchange = e => { platform.audio.setLow(e.target.checked); paintLat(); };
+  // 量測共用：開麥克風、跑 run、收乾淨。out 是寫結果的地方，run 回傳要顯示的字。
+  async function measure(out, run) {
     if (busyRec() || ui.calib || ui.listing || ui.exporting) return;
     // 一開始就占住：量測和錄音共用同一個錄音器。
-    const id = newId('p'); // 上一次的測試音和計時器不能動到這一次
-    ui.calib = {id, ctx0: null}; $('latMeasure').disabled = true;
-    const quit = t => { const why = ui.calib.cut?.trim() ?? t; platform.audio.closeMic(); ui.calib = null; $('latMeasure').disabled = false; $('latResult').textContent = why; };
+    ui.calib = {id: newId('p'), ctx0: null};
+    const lock = on => { $('latMeasure').disabled = $('monMeasure').disabled = on; };
+    lock(true);
+    const quit = t => { const why = ui.calib.cut?.trim() ?? t; platform.audio.closeMic(); ui.calib = null; lock(false); out.textContent = why; };
     if (ui.playing) stop();
     if (!await ensureAudio() || ui.calib.cut) return quit('');
     try {
@@ -1226,35 +1276,54 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
     } catch (e) { return quit(S[e.code] ?? S.nomic); }
     const bad = await platform.audio.micReady();
     if (bad || ui.calib.cut) return quit(S[bad] ?? ''); // 等的時候拔掉、關了視窗或切走
-    $('latResult').textContent = S.latMeasuring;
-    const signal = probe(RATE), chunks = [];
+    out.textContent = S.latMeasuring;
+    let say;
+    try { say = await run(); } catch (e) { say = e.code === 'cancelled' ? '' : S.monFail; }
+    quit(say);
+  }
+  // 放一次測試音，回傳 assess() 的結果。send：測試音從哪裡放出去。
+  // 聲卡剛打開時可能卡一下，斷掉就自動再量一次。
+  async function listen(send, echo) { const r = await hearTone(send, echo); return !r.ok && ['gap', 'unsteady'].includes(r.why) && !ui.calib.cut ? hearTone(send, echo) : r; }
+  async function hearTone(send, echo) {
+    const id = ui.calib.id = ui.calib.used ? newId('p') : ui.calib.id, signal = probe(RATE), chunks = []; // 上一次的測試音和計時器不能動到這一次
+    ui.calib.used = true; ui.calib.ctx0 = null;
     const off = platform.audio.onRecorder(m => { if (m.type === 'chunk') chunks.push(m); else if (m.type === 'stopped' && ui.calib?.id === id) ui.calib.got(true); });
     const done = await new Promise(resolve => {
       ui.calib.finish = () => platform.audio.toRecorder({type: 'stop'});
       ui.calib.got = resolve;
       setTimeout(() => resolve(false), 8000);
       platform.audio.toRecorder({type: 'start'});
-      setTimeout(() => { if (ui.calib?.id === id && !ui.calib.cut) platform.audio.toMixer({type: 'probe', id, data: signal}); }, 150);
+      setTimeout(() => { if (ui.calib?.id === id && !ui.calib.cut) send(id, signal); }, 150);
     });
     off();
     // 測試音和錄音器都要停，不然會播進下一次錄音。
-    if (!done || ui.calib.cut) { platform.audio.toRecorder({type: 'stop'}); platform.audio.toMixer({type: 'stop'}); return quit(S.latFail); }
-    platform.audio.closeMic();
-    const calib = ui.calib;
-    ui.calib = null; $('latMeasure').disabled = false;
-    const total = chunks.reduce((n, c) => n + c.data.length, 0);
-    if (!total || calib.ctx0 === null) { $('latResult').textContent = S.latFail; return; }
-    const all = new Float32Array(total);
-    let o = 0;
-    for (const c of chunks) { all.set(c.data, o); o += c.data.length; }
-    const skip = calib.ctx0 - chunks[0].first;
-    if (skip < 0 || skip >= total) { $('latResult').textContent = S.latFail; return; }
-    const r = detect(signal, all.subarray(skip), RATE);
-    if (!(r.confidence > 3)) { $('latResult').textContent = S.latFail; return; }
+    if (!done || ui.calib.cut) { platform.audio.toRecorder({type: 'stop'}); platform.audio.toMixer({type: 'stop'}); return {ok: false, why: 'quiet'}; }
+    return assess(signal, chunks, ui.calib.ctx0, RATE, {echo});
+  }
+  const heardWrong = r => ({echo: S.latEcho, clip: S.latClip, gap: S.latGap, unsteady: S.latGap}[r.why] ?? S.latFail);
+  $('latMeasure').onclick = () => measure($('latResult'), async () => {
+    const r = await listen((id, data) => platform.audio.toMixer({type: 'probe', id, data}), .34);
+    if (!r.ok) return heardWrong(r);
     change('lat', p => { p.latencyMs = Math.round(r.ms * 10) / 10; });
-    $('latResult').textContent = fill(S.latDone, r.ms.toFixed(1), r.confidence.toFixed(1));
     paintLat(); paintTop();
-  };
+    return fill(S.latDone, r.ms.toFixed(1), Math.min(99, r.confidence).toFixed(1));
+  });
+  // 監聽延遲：測試音從麥克風的位置進去，走過 EQ、壓縮、限幅，從耳機出來，再由麥克風收回。
+  // 先量沒有效果器的，才知道是裝置慢還是效果器慢。只顯示，不改錄音的對齊。
+  $('monMeasure').onclick = () => measure($('monResult'), async () => {
+    ui.monMs = null;
+    const t = armed() ?? vocals()[0], full = fullPlan(monitorPlan({...t, input: 0})), got = [];
+    for (const plan of [{...full, slots: []}, full]) {
+      await platform.audio.monitor.open(plan, {ids: coresFor(plan), measure: true});
+      const r = await listen((id, data) => platform.audio.monitor.probe(id, data), .15);
+      if (!r.ok) return heardWrong(r);
+      got.push(r);
+    }
+    if (Math.abs(got[0].ms - got[1].ms) > 1) return S.latGap; // 效果器不花時間，兩次差太多就是量得不穩
+    const [bare, all] = got, v = verdict(all.ms, all.error);
+    ui.monMs = {ms: all.ms, bare: bare.ms, verdict: v};
+    return `${platform.audio.simulated ? S.monSim : ''}${fill(S.monDone, all.ms.toFixed(1), bare.ms.toFixed(1))} ${{good: S.monGood, fair: S.monFair, bad: S.monBad}[v]}`;
+  });
 
   // ===== 匯入 =====
   async function importFiles(files, target, at = 0) {

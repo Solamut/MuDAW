@@ -1,0 +1,33 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// 監聽用的 AudioWorklet。輸入 0 是麥克風，輸入 1 是混音器；錄音器另外接麥克風，不經過這裡。
+// 出任何錯就只放伴奏並回報，錄音不受影響。
+import {Monitor} from '../core/monitor.mjs';
+
+class MonitorProcessor extends AudioWorkletProcessor {
+  constructor() { super(); this.core = new Monitor(sampleRate); this.serial = 0; this.port.onmessage = ({data: m}) => this.handle(m); }
+  handle(m) {
+    if (m.type === 'open') {
+      const serial = this.serial = m.serial, core = new Monitor(sampleRate);
+      core.level = m.level;
+      // 等的時候已經關掉或換一次：晚到的不能自己打開。
+      core.open(m).then(() => {
+        if (serial !== this.serial) return core.close();
+        this.core.close(); this.core = core; core.want = m.measure ? 0 : 1;
+        this.port.postMessage({type: 'monitor-ready', serial});
+      }, e => { if (serial === this.serial) this.fail(e); });
+    }
+    else if (m.type === 'level') this.core.level = m.level;
+    else if (m.type === 'probe') { if (m.serial !== this.serial) return; // 等的時候已經關掉
+      this.core.probe = {data: m.data, at: 0, id: m.id}; this.port.postMessage({type: 'probe-start', id: m.id, ctx0: currentFrame}); }
+    else if (m.type === 'off') { ++this.serial; this.core.want = 0; this.core.probe = null; }
+  }
+  fail(e) { const serial = this.serial++; this.core = new Monitor(sampleRate); this.port.postMessage({type: 'monitor-failed', serial, message: String(e?.message ?? e)}); }
+  process(inputs, outputs) {
+    const [L, R] = outputs[0], probe = this.core.probe;
+    try { this.core.process(inputs[0], inputs[1]?.length ? inputs[1] : null, L, R); }
+    catch (e) { this.fail(e); this.core.process(null, inputs[1]?.length ? inputs[1] : null, L, R); }
+    if (probe && probe.at >= probe.data.length) { this.core.probe = null; this.port.postMessage({type: 'probe-end', id: probe.id}); }
+    return true;
+  }
+}
+registerProcessor('ss-monitor', MonitorProcessor);

@@ -40,13 +40,14 @@ const note = {
 
 // phone：手機要另外處理靜音鍵、麥克風與喇叭切換、解碼和螢幕休眠。
 export function browserPlatform({fx, code, test = {}, phone = false}) {
-  let ctx = null, mixer = null, recorder = null, mic = null, micSource = null, loop = null;
-  const listeners = {mixer: new Set(), recorder: new Set(), lost: new Set(), devices: new Set()};
+  let ctx = null, mixer = null, recorder = null, mic = null, micSource = null, loop = null, sink = null;
+  const listeners = {mixer: new Set(), recorder: new Set(), lost: new Set(), devices: new Set(), monitor: new Set()};
   const lost = why => listeners.lost.forEach(f => f(why));
   const workers = new Map();
   let serial = 0, awake = null, switching = 0;
   // 選好的裝置（空字串＝系統預設）。
   const chosen = {in: note.get('mic') ?? '', out: note.get('out') ?? ''};
+  const low = () => note.get('low') === '1';
   const canOut = () => !!window.AudioContext && 'setSinkId' in AudioContext.prototype;
   const listed = async () => {
     const all = await navigator.mediaDevices?.enumerateDevices?.().catch(() => []) ?? [];
@@ -62,6 +63,7 @@ export function browserPlatform({fx, code, test = {}, phone = false}) {
     if (!ctx) return true; // 開聲卡時會套用
     const id = chosen.out && (await limit(listed(), 3000))?.outputs.some(d => d.id === chosen.out) ? chosen.out : '';
     if ((ctx.sinkId || '') !== id) {
+      monitor.close('route');
       ++switching; // 換裝置時聲卡會停一下，不算斷線
       try { await ctx.setSinkId(id).catch(() => ctx.setSinkId('')); } catch { /* 維持原本的裝置 */ }
       finally { if (ctx.state !== 'running' && ctx.state !== 'closed') await limit(ctx.resume().catch(() => {}), 2000); --switching; }
@@ -85,6 +87,7 @@ export function browserPlatform({fx, code, test = {}, phone = false}) {
     try { return await Promise.race([asked, off]); } finally { drops.delete(quit); }
   };
   navigator.mediaDevices?.addEventListener?.('devicechange', async () => {
+    monitor.close('moved'); // 耳機可能拔掉了，聲音會改從喇叭出來
     const before = ctx?.sinkId || '';
     if (!mic) await useOut(); // 錄完再換
     listeners.devices.forEach(f => f({outLost: !!before && !(ctx?.sinkId || '')}));
@@ -98,7 +101,7 @@ export function browserPlatform({fx, code, test = {}, phone = false}) {
     const mine = gen;
     session('play-and-record');
     if (!navigator.mediaDevices?.getUserMedia) throw Object.assign(new Error('mic'), {code: window.isSecureContext === false ? 'nosecure' : 'nomic'});
-    const plain = {echoCancellation: processing, noiseSuppression: processing, autoGainControl: processing, channelCount: {ideal: 1}};
+    const plain = {echoCancellation: processing, noiseSuppression: processing, autoGainControl: processing, channelCount: {ideal: 1}, ...(audio.low ?? low() ? {latency: {ideal: 0}} : {})};
     const ask = c => navigator.mediaDevices.getUserMedia({audio: c}), refused = e => ['OverconstrainedError', 'NotFoundError', 'TypeError'].includes(e?.name);
     let gone = false, got;
     try {
@@ -112,6 +115,58 @@ export function browserPlatform({fx, code, test = {}, phone = false}) {
     }
     return {got, gone};
   }
+  // 監聽：麥克風 → 效果器 → 和混音相加 → 耳機。錄音器自己另外接麥克風，這裡壞掉不影響錄音。
+  // 開著時混音器改接進監聽，不留第二條直達的路，最後的保護才管得到全部。
+  let mon = null, monLoad = null, monSerial = 0, monWait = null, monQuit = null;
+  const unplug = () => { for (const s of [micSource, loop]) try { s?.disconnect(mon.node); } catch { /* 沒有接著 */ } };
+  const unroute = () => { if (!mon) return; unplug(); mon.node.disconnect(); if (mon.routed) { mixer.disconnect(mon.node); mixer.connect(sink); mon.routed = false; } };
+  const monitorNode = () => {
+    const node = new AudioWorkletNode(ctx, 'ss-monitor', {numberOfInputs: 2, outputChannelCount: [2]});
+    node.port.onmessage = ({data: m}) => {
+      if (m.type.startsWith('probe')) return listeners.mixer.forEach(f => f(m));
+      if (m.serial !== monSerial) return;
+      if (monWait) monWait(m.type === 'monitor-ready'); else if (m.type === 'monitor-failed') monitor.close('failed');
+    };
+    // 整個處理器掛掉就不會再出聲，要馬上把伴奏接回去。還在開的話，由 open() 回報失敗。
+    node.onprocessorerror = () => { if (mon?.node !== node) return; unroute(); mon = null; if (monWait) monWait(false); else monitor.close('failed'); };
+    return {node, routed: false};
+  };
+  const monitor = {
+    on: false, serial: 0, // serial：開好的那一次，關掉就是 0
+    // plan：core/monitor.mjs 的 monitorPlan。measure：只走測試音，不接麥克風。
+    async open(plan, {ids = [], level = 1, measure = false} = {}) {
+      monitor.close();
+      const serial = ++monSerial, off = new Promise((_, no) => { monQuit = () => no(cut('cancelled')); }), or = (p, ms) => Promise.race([limit(p, ms), off]);
+      off.catch(() => {});
+      try {
+        // 用到才載入：載不到只是不能監聽，錄音和播放照常。
+        monLoad ??= ctx.audioWorklet.addModule(blobUrl(code.monitor)).then(() => true, e => { monLoad = null; throw e; });
+        const got = await or(Promise.all([monLoad, ...ids.map(k => renderer.core(k))]), 10000);
+        if (!got) throw cut('fx');
+        mon ??= monitorNode();
+        const ready = new Promise(r => { monWait = r; });
+        mon.node.port.postMessage({type: 'open', serial, level, measure, slots: plan.slots, gain: plan.gain, back: plan.back, modules: Object.fromEntries(ids.map((k, i) => [k, got[i + 1]]))});
+        const ok = await or(ready, 5000);
+        monWait = null;
+        if (!ok || !mon) throw cut('failed');
+      } catch (e) { if (serial === monSerial) monitor.close(); throw e; }
+      unroute(); // 前一次留下的線（量測和錄音接法不同）全部拆掉再接
+      mixer.disconnect(sink); mixer.connect(mon.node, 0, 1); mon.node.connect(sink); mon.routed = true;
+      if (measure) { if (loop) mon.node.connect(loop); } else { (micSource ?? loop)?.connect(mon.node, 0, 0); }
+      monitor.on = !measure; monitor.serial = serial;
+      if (!measure) listeners.monitor.forEach(f => f({on: true}));
+    },
+    probe(id, data) { mon?.node.port.postMessage({type: 'probe', id, data, serial: monitor.serial}); },
+    level(v) { if (monitor.on) mon?.node.port.postMessage({type: 'level', level: v}); },
+    // why：'moved' 裝置接上、拔掉或改選（沒在監聽也要通知，之前確認過的耳機不算數了）；
+    // 'route' 聲卡停了或換輸出、'failed' 出錯；自己關的沒有。
+    close(why = '') {
+      const serial = ++monSerial, was = monitor.on; monitor.on = false; monitor.serial = 0; monWait = null; monQuit?.(); monQuit = null;
+      if (mon) { mon.node.port.postMessage({type: 'off'}); setTimeout(() => { if (serial === monSerial) unroute(); }, 50); } // 淡出之後再拆線
+      if (was || why === 'moved') listeners.monitor.forEach(f => f({on: false, why, was}));
+    },
+    onState(f) { listeners.monitor.add(f); }
+  };
   const audio = {
     get rate() { return ctx?.sampleRate ?? 48000; },
     get running() { return ctx?.state === 'running'; },
@@ -119,20 +174,23 @@ export function browserPlatform({fx, code, test = {}, phone = false}) {
       if (ctx) { if (ctx.state !== 'running') await wake(); return; }
       if (!window.AudioContext || !window.AudioWorkletNode) throw Object.assign(new Error('old'), {code: 'old'});
       if (!held) session('playback');
-      ctx = new AudioContext({sampleRate: 48000, latencyHint: 'interactive'});
+      ctx = new AudioContext({sampleRate: 48000, latencyHint: low() ? 0 : 'interactive'}); // 0：這個裝置做得到的最小緩衝。Windows 只有這樣才會用小緩衝
+      audio.low = low();
       if (phone) ctx.resume().catch(() => {}); // iOS 要在手指按下的當下叫醒
       // 不是 48 kHz 的話，位置會全部算錯，寧可不開。
       if (ctx.sampleRate !== 48000) { ctx.close(); ctx = null; throw Object.assign(new Error('rate'), {code: 'rate'}); }
       await ctx.audioWorklet.addModule(blobUrl(code.mixer));
       await ctx.audioWorklet.addModule(blobUrl(code.recorder));
       mixer = new AudioWorkletNode(ctx, 'ss-mixer', {numberOfInputs: 0, outputChannelCount: [2]});
-      if (test.gain !== undefined) { const g = ctx.createGain(); g.gain.value = test.gain; mixer.connect(g).connect(ctx.destination); } else mixer.connect(ctx.destination);
+      sink = ctx.destination;
+      if (test.gain !== undefined) { sink = ctx.createGain(); sink.gain.value = test.gain; sink.connect(ctx.destination); }
+      mixer.connect(sink);
       recorder = new AudioWorkletNode(ctx, 'ss-recorder', {numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1]});
       const sinkGain = ctx.createGain(); sinkGain.gain.value = 0; recorder.connect(sinkGain).connect(ctx.destination); // 要接上才會被處理，但不出聲
       mixer.port.onmessage = e => listeners.mixer.forEach(f => f(e.data));
       recorder.port.onmessage = e => listeners.recorder.forEach(f => f(e.data));
       mixer.onprocessorerror = recorder.onprocessorerror = () => lost('engine');
-      ctx.onstatechange = () => { if (ctx.state !== 'running' && !switching) lost('audio'); };
+      ctx.onstatechange = () => { if (ctx.state !== 'running') monitor.close('route'); if (ctx.state !== 'running' && !switching) lost('audio'); };
       if (ctx.state !== 'running') await wake();
       if (chosen.out) await useOut();
     },
@@ -172,7 +230,7 @@ export function browserPlatform({fx, code, test = {}, phone = false}) {
       const mine = gen, {got, gone} = early ?? await request(want, processing);
       if (chosen.in !== want) { shut(got); return audio.openMic({processing}); } // 途中換了就重來
       mic = got; mic.processing = processing; mic.picked = want; mic.gone = gone;
-      for (const t of mic.getAudioTracks()) { t.onended = () => lost('mic'); t.onmute = () => lost('mute'); t.onunmute = () => lost('unmute'); } // 自己呼叫 stop() 不會觸發 ended
+      for (const t of mic.getAudioTracks()) { t.onended = () => { monitor.close('route'); lost('mic'); }; t.onmute = () => lost('mute'); t.onunmute = () => lost('unmute'); } // 自己呼叫 stop() 不會觸發 ended
       micSource = ctx.createMediaStreamSource(mic);
       micSource.connect(recorder);
       // iOS 跳出詢問時會暫停聲卡，允許之後要再叫醒。
@@ -195,6 +253,7 @@ export function browserPlatform({fx, code, test = {}, phone = false}) {
       return ctx.state !== 'running' ? 'audioBusy' : test.loopback !== undefined || live(mic) ? '' : 'micCut';
     },
     closeMic(keep = false) {
+      monitor.close();
       ++gen; for (const f of [...drops]) f();
       shut(temp); temp = null; shut(held?.got); held = null;
       micSource?.disconnect(); micSource = null;
@@ -217,12 +276,19 @@ export function browserPlatform({fx, code, test = {}, phone = false}) {
     },
     // kind：'in' 或 'out'；id 空字串是系統預設。used 是 null 表示還沒換完。
     async choose(kind, id) {
+      monitor.close('moved');
       chosen[kind] = id;
       const saved = note.set(kind === 'in' ? 'mic' : 'out', id);
       const used = kind === 'in' || await useOut();
       return {used, saved, late: chosen[kind] !== id}; // late：等待時又選了別的
     },
     onDevices(f) { listeners.devices.add(f); return () => listeners.devices.delete(f); },
+    monitor,
+    simulated: test.loopback !== undefined,
+    // 聲音現在真的送到選好的裝置。
+    onChosen: () => (ctx?.sinkId || '') === chosen.out,
+    // 低延遲：下次開聲卡才生效。low 是現在這張聲卡開成哪一種，還沒開是 null。
+    low: null, get wantLow() { return low(); }, setLow: on => note.set('low', on ? '1' : ''),
     micMissing: () => test.loopback === undefined && !navigator.mediaDevices?.getUserMedia,
     // 螢幕關了，麥克風和聲卡都會停。
     async keepAwake(on) {
@@ -373,6 +439,6 @@ export function browserPlatform({fx, code, test = {}, phone = false}) {
 
   // Safari 開著防跨站追蹤時，一週沒來就可能清掉資料。
   const ua = navigator.userAgent, shortLived = /Safari\//.test(ua) && !/Chrom(e|ium)|Edg|Firefox|FxiOS|CriOS/.test(ua);
-  const forget = () => { for (const k of ['lang', 'mic', 'out']) note.set(k, null); };
+  const forget = () => { for (const k of ['lang', 'mic', 'out', 'low']) note.set(k, null); };
   return {audio, files, storage, renderer, language, forget, shortLived, reload: () => location.reload(), kind: 'browser'};
 }

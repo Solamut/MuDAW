@@ -14,7 +14,7 @@ const test = {};
 if (q.has('loopback')) test.loopback = Number(q.get('loopback'));
 if (q.has('nostorage')) test.noStorage = true;
 if (q.has('mute')) test.gain = 0;
-const platform = browserPlatform({fx: JSON.parse(text('fx-list')), code: {worker: text('code-worker'), mixer: text('code-mixer'), recorder: text('code-recorder')}, test, phone: isPhone()});
+const platform = browserPlatform({fx: JSON.parse(text('fx-list')), code: {worker: text('code-worker'), mixer: text('code-mixer'), recorder: text('code-recorder'), monitor: text('code-monitor')}, test, phone: isPhone()});
 const lang = pickLang(q.get('lang'), platform.language.saved(), platform.language.prefers());
 startStudio(platform, {art, legal: document.getElementById('legal').content.textContent.trim(), lang}).then(s => { window.__studio = s; }, e => {
   document.body.insertAdjacentHTML('beforeend', `<p class="fatal" role="alert">${String(e?.message ?? e).replace(/</g, '&lt;')}</p>`);
