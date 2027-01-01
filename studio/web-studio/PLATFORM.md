@@ -20,7 +20,9 @@ platform.audio
                                監聽中 onMixer 會一直收到 monitor-level {mic, voice, L, R}：麥克風、耳機裡的自己、耳機全部的峰值
   monitor.level(v) / close()   音量／馬上關掉；closeMic()、換裝置、拔裝置都會自動關
   monitor.onState(fn)          {on, why, was}；why 是 'moved'（裝置有變動，沒在監聽也會通知，耳機要重新確認）、'route' 或 'failed' 表示自動關掉的
-  low / wantLow / setLow(on)   低延遲：現在這張聲卡是不是／下次要不要用最小緩衝，重新載入才生效
+  monitor.trimmed              這次監聽清掉了多少個樣本的堆積（瀏覽器的麥克風暫存區只會變長，監聽中自動換新的線）
+  settle()                     量測、錄音前重接麥克風清掉堆積；要在 openMic 之後、toRecorder start 之前呼叫
+  low / wantLow / setLow(on)   低延遲（電腦預設開）：現在這張聲卡是不是／下次要不要用最小緩衝，重新載入才生效
   micReady()                   開始錄之前再問一次，會等聲卡恢復；回傳 ''、'audioBusy' 或 'micCut'
   closeMic()                   關麥克風；還在等授權或列裝置的也一起取消，晚到的串流直接關
   devices()                    可選的裝置 {inputs, outputs, named, canOut, chosen}；沒給過麥克風權限時 named 是 false

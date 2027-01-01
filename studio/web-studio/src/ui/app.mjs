@@ -1098,6 +1098,7 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
       const yes = !got.gone || await useOther(got);
       if (ui.armCut) return toast(ui.armCut.trim(), 9000); // 不要在背景偷偷開始
       if (!yes) return;
+      await platform.audio.settle();
       const bad = await platform.audio.micReady(); // 不要錄一段靜音
       if (bad || ui.armCut) return toast(ui.armCut.trim() || S[bad], 9000);
       if (got.outOk !== true) toast(outText(got.outOk, S.outGone), 9000);
@@ -1321,6 +1322,7 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
       if (got.outOk !== true) return quit(outText(got.outOk, S.outAway));
       if (got.gone) return quit(S.micAway);
     } catch (e) { return quit(S[e.code] ?? S.nomic); }
+    await platform.audio.settle();
     const bad = await platform.audio.micReady();
     if (bad || ui.calib.cut) return quit(S[bad] ?? ''); // 等的時候拔掉、關了視窗或切走
     out.textContent = S.latMeasuring;

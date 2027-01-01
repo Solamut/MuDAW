@@ -15,7 +15,7 @@
 - 加效果器改成分類加清單，可以搜尋。效果鏈改成一款一張卡，主要的旋鈕直接轉，按「細調」才打開完整面板。排法參考 BandLab。
 - 手機的麥克風被擋住時，會寫出怎麼打開，也可以直接再試一次。
 - 新增監聽自己：一按就在耳機聽到自己，按鈕上有音量條，含這軌的 EQ、壓縮和限幅，效果器不增加延遲。錄音設定裡可以測延遲，5 ms 以下通過，5 到 10 ms 勉強。錄下來的聲音不變。
-- 新增低延遲模式。自動量測沒聽清楚時，不會再把原本的延遲改成 0。
+- 新增低延遲模式，電腦預設開著，舊專案請重新按一次「自動量測」。監聽時會自動清掉積在瀏覽器裡的延遲。自動量測沒聽清楚時，不會再把原本的延遲改成 0。
 - 用到自動化或殘響送出的專案，舊版網頁打不開。
 - 舊專案打開後聲音不變。用到效果器的專案存檔後，舊版網頁打不開。
 
@@ -32,7 +32,7 @@
 - Adding an effect now opens a searchable list with categories. The chain shows one card per effect with its main knobs; Edit opens the full panel. The layout follows BandLab.
 - When a phone blocks the microphone, the page explains how to turn it on and offers a retry.
 - Hear yourself as soon as you press the headphone button, which shows your level, with the track's EQ, compressor and limiter. They add no delay. Recording setup can test the delay: 5 ms or less passes and 5 to 10 ms is borderline. The recorded sound does not change.
-- New low latency option. A latency measurement that hears nothing no longer resets your offset to 0.
+- New low latency option, on by default on computers; press Measure once more in existing projects. Monitoring also clears delay that builds up inside the browser. A latency measurement that hears nothing no longer resets your offset to 0.
 - Projects that use automation or the reverb send do not open in older versions of the site.
 - Existing projects sound the same. Once saved, projects that use effects no longer open in older versions of the site.
 

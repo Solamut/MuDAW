@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {Monitor, Clamp, monitorPlan, fullPlan, coresFor, verdict, GOOD_MS, FAIR_MS} from '../src/core/monitor.mjs';
-import {assess, probe} from '../src/core/latency.mjs';
+import {assess, probe, lagOf} from '../src/core/latency.mjs';
 import {fresh} from '../src/core/tools.mjs';
 import {load, Tool} from '../../web/host.mjs';
 import {voice} from '../../web/signal.mjs';
@@ -192,4 +192,12 @@ test('a measurement that did not really hear the tone never yields a number', ()
   const h = heard([1, 16576]), cut = [{first: 0, data: h.slice(0, 16384)}, {first: 32768, data: h.slice(32768)}]; assert.equal(assess(p, cut, 0, RATE).why, 'gap');
   // Everyday conditions still work: quiet, noisy, DC offset, inverted polarity.
   const q = heard([-.05, 480]); for (let i = 0; i < size; ++i) q[i] += .004 * noise[i] + .01; const r = run(q); assert.ok(r.ok, r.why); assert.equal(r.frames, 480);
+});
+
+test('finds how late one microphone connection is against another', () => {
+  let s = 7; const noise = Float32Array.from({length: 20000}, () => (s = s * 16807 % 2147483647) / 2147483647 - .5);
+  const at = k => noise.slice(8000 - k, 17600 - k);
+  for (const k of [0, 96, 480, 2880, 6000]) assert.equal(lagOf(at(k), at(0)), k);
+  assert.equal(lagOf(at(0), at(480)), 0, 'the newer one being later is not a reason to switch');
+  assert.equal(lagOf(new Float32Array(9600), new Float32Array(9600)), 0, 'silence says nothing');
 });

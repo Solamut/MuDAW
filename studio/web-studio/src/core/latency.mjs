@@ -98,6 +98,18 @@ export function assess(played, chunks, ctx0, rate, {maxMs = 800, echo = .34} = {
   return {ok: true, frames, ms: frames / rate * 1000, error: spread + 1000 / rate, confidence: second ? top / second : Infinity};
 }
 
+// 同一支麥克風接了兩條，now 比 next 晚幾個樣本；分不出來就回 0。
+export function lagOf(now, next, max = 7200, len = 2048) {
+  const at = now.length - max - len, b = next.subarray(at, at + len);
+  let own = 0;
+  for (const v of b) own += v * v;
+  if (at < 0 || own / len < 1e-12) return 0;
+  const score = k => { let d = 0, e = 0; for (let i = 0; i < len; ++i) { const v = now[at + k + i]; d += v * b[i]; e += v * v; } return e ? d / Math.sqrt(e * own) : 0; };
+  let best = 0, lag = 0;
+  for (let k = 0; k <= max; ++k) { const s = score(k); if (s > best + 1e-4) { best = s; lag = k; } } // 一樣像的取最近的
+  return best > .95 ? lag : 0;
+}
+
 // 播放從時間軸 start 開始，對應聲卡時鐘 ctx0；第一個錄到的樣本在 first。
 // 往前挪 latency 個樣本，只留 from（按下錄音的位置）之後的部分。
 export function placeTake({start, ctx0, first, latency, from, frames}) {

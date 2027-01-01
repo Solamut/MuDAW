@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // 平台介面（見 PLATFORM.md）：聲卡、麥克風、檔案、儲存、背景運算都從這裡進出，
 // 其他地方不直接碰這些 API。
+import {lagOf} from '../core/latency.mjs';
+
 const blobUrl = (code, type = 'text/javascript') => URL.createObjectURL(new Blob([code], {type}));
 
 // IndexedDB 包成 get/put/del/keys，連線被關掉時自動重開一次。
@@ -40,14 +42,14 @@ const note = {
 
 // phone：手機要另外處理靜音鍵、麥克風與喇叭切換、解碼和螢幕休眠。
 export function browserPlatform({fx, code, test = {}, phone = false}) {
-  let ctx = null, mixer = null, recorder = null, mic = null, micSource = null, loop = null, sink = null;
+  let ctx = null, mixer = null, recorder = null, mic = null, micSource = null, micAt = 0, loop = null, sink = null;
   const listeners = {mixer: new Set(), recorder: new Set(), lost: new Set(), devices: new Set(), monitor: new Set()};
   const lost = why => listeners.lost.forEach(f => f(why));
   const workers = new Map();
   let serial = 0, awake = null, switching = 0;
   // 選好的裝置（空字串＝系統預設）。
   const chosen = {in: note.get('mic') ?? '', out: note.get('out') ?? ''};
-  const low = () => note.get('low') === '1';
+  const low = () => phone ? note.get('low') === '1' : note.get('low') !== '0'; // 電腦預設開，手機沒有監聽，預設關
   const canOut = () => !!window.AudioContext && 'setSinkId' in AudioContext.prototype;
   const listed = async () => {
     const all = await navigator.mediaDevices?.enumerateDevices?.().catch(() => []) ?? [];
@@ -118,14 +120,39 @@ export function browserPlatform({fx, code, test = {}, phone = false}) {
   // 監聽：麥克風 → 效果器 → 和混音相加 → 耳機。錄音器自己另外接麥克風，這裡壞掉不影響錄音。
   // 開著時混音器改接進監聽，不留第二條直達的路，最後的保護才管得到全部。
   let mon = null, monLoad = null, monSerial = 0, monWait = null, monQuit = null, monTurn = 0;
-  const unplug = () => { for (const s of [micSource, loop]) try { s?.disconnect(mon.node); } catch { /* 沒有接著 */ } };
+  // Chromium 接麥克風的暫存區只會變長：卡一下就多積一段，之後每一句都跟著晚，重接才會清掉。
+  // 所以監聽自己接一條，隔一陣子接一條新的來比；舊的比較晚就換過去。
+  let ear = null, spare = null, side = 0, trimTimer = 0, pairWait = null;
+  const SLOT = [0, 2], LATE = 96; // 監聽處理器收麥克風的兩個輸入；晚 2 ms 以上才換
+  const quiet = () => { clearTimeout(trimTimer); pairWait = null; for (const s of [ear, spare]) s?.disconnect(); ear = spare = null; side = 0; };
+  const trimLater = (ms, every) => { clearTimeout(trimTimer); trimTimer = setTimeout(() => trim(every).catch(() => {}), ms); };
+  async function trim(every) {
+    const serial = monitor.serial, gone = () => serial !== monitor.serial || !monitor.on || !ear;
+    if (gone()) return;
+    const next = spare = ctx.createMediaStreamSource(mic);
+    next.connect(mon.node, 0, SLOT[1 - side]);
+    await nap(300);
+    if (gone()) return;
+    const pair = await limit(new Promise(r => { pairWait = r; mon.node.port.postMessage({type: 'compare', serial}); }), 2000);
+    if (gone()) return;
+    pairWait = null;
+    const late = pair ? lagOf(pair.now, pair.next) : 0;
+    spare = null;
+    if (late < LATE) { next.disconnect(); return trimLater(every, every); }
+    const old = ear; ear = next; side = 1 - side; monitor.trimmed += late;
+    mon.node.port.postMessage({type: 'side', serial, side});
+    setTimeout(() => old.disconnect(), 100); // 淡完再拆
+    trimLater(every, Math.min(every * 2, 120000)); // 一直積的裝置別一直換，每次換都可能缺一小段
+  }
+  const unplug = () => { quiet(); for (const s of [loop]) try { s?.disconnect(mon.node); } catch { /* 沒有接著 */ } };
   const unroute = () => { if (!mon) return; unplug(); mon.node.disconnect(); if (mon.routed) { mixer.disconnect(mon.node); mixer.connect(sink); mon.routed = false; } };
   const monitorNode = () => {
-    const node = new AudioWorkletNode(ctx, 'ss-monitor', {numberOfInputs: 2, outputChannelCount: [2]});
+    const node = new AudioWorkletNode(ctx, 'ss-monitor', {numberOfInputs: 3, outputChannelCount: [2]});
     node.port.onmessage = ({data: m}) => {
       if (m.type.startsWith('probe')) return listeners.mixer.forEach(f => f(m));
       if (m.serial !== monSerial) return;
       if (m.type === 'monitor-level') return listeners.mixer.forEach(f => f(m));
+      if (m.type === 'monitor-pair') return pairWait?.(m);
       if (monWait) monWait(m.type === 'monitor-ready'); else if (m.type === 'monitor-failed') monitor.close('failed');
     };
     // 整個處理器掛掉就不會再出聲，要馬上把伴奏接回去。還在開的話，由 open() 回報失敗。
@@ -133,7 +160,7 @@ export function browserPlatform({fx, code, test = {}, phone = false}) {
     return {node, routed: false};
   };
   const monitor = {
-    on: false, serial: 0, // serial：開好的那一次，關掉就是 0
+    on: false, serial: 0, trimmed: 0, // trimmed：這次監聽清掉了多少個樣本的堆積。 serial：開好的那一次，關掉就是 0
     // plan：core/monitor.mjs 的 monitorPlan。measure：只走測試音，不接麥克風。
     async open(plan, {ids = [], level = 1, measure = false} = {}) {
       monitor.close();
@@ -153,8 +180,9 @@ export function browserPlatform({fx, code, test = {}, phone = false}) {
       } catch (e) { if (serial === monSerial) monitor.close(); throw e; }
       unroute(); // 前一次留下的線（量測和錄音接法不同）全部拆掉再接
       mixer.disconnect(sink); mixer.connect(mon.node, 0, 1); mon.node.connect(sink); mon.routed = true;
-      if (measure) { if (loop) mon.node.connect(loop); } else { (micSource ?? loop)?.connect(mon.node, 0, 0); }
-      monitor.on = !measure; monitor.serial = serial;
+      if (measure) { if (loop) mon.node.connect(loop); } else if (loop) loop.connect(mon.node, 0, 0); else if (mic) { ear = ctx.createMediaStreamSource(mic); ear.connect(mon.node, 0, 0); }
+      monitor.on = !measure; monitor.serial = serial; monitor.trimmed = 0;
+      if (ear) trimLater(700, 5000); // 剛打開時最容易卡
       if (!measure) listeners.monitor.forEach(f => f({on: true}));
     },
     // 監聽中改了效果器：不斷線直接換。
@@ -240,7 +268,7 @@ export function browserPlatform({fx, code, test = {}, phone = false}) {
       if (chosen.in !== want) { shut(got); return audio.openMic({processing}); } // 途中換了就重來
       mic = got; mic.processing = processing; mic.picked = want; mic.gone = gone;
       for (const t of mic.getAudioTracks()) { t.onended = () => { monitor.close('route'); lost('mic'); }; t.onmute = () => lost('mute'); t.onunmute = () => lost('unmute'); } // 自己呼叫 stop() 不會觸發 ended
-      micSource = ctx.createMediaStreamSource(mic);
+      micSource = ctx.createMediaStreamSource(mic); micAt = performance.now();
       micSource.connect(recorder);
       // iOS 跳出詢問時會暫停聲卡，允許之後要再叫醒。
       if (phone && ctx.state !== 'running') await Promise.race([ctx.resume().catch(() => {}), new Promise(r => setTimeout(r, 1000))]);
@@ -260,6 +288,15 @@ export function browserPlatform({fx, code, test = {}, phone = false}) {
       const at = gen, end = performance.now() + 6000;
       while (ctx.state !== 'running' && gen === at && performance.now() < end) { ctx.resume().catch(() => {}); await nap(100); }
       return ctx.state !== 'running' ? 'audioBusy' : test.loopback !== undefined || live(mic) ? '' : 'micCut';
+    },
+    // 量測和錄音前把麥克風重接一次，清掉積在瀏覽器裡的聲音，兩邊的延遲才會一樣。
+    async settle() {
+      if (phone || !micSource) return;
+      const at = gen, wait = 400 - (performance.now() - micAt); // 剛打開會卡一下，過了再接
+      if (wait > 0) await nap(wait);
+      if (gen !== at || !micSource) return;
+      micSource.disconnect(); micSource = ctx.createMediaStreamSource(mic); micSource.connect(recorder);
+      await nap(100);
     },
     closeMic(keep = false) {
       monitor.close();
@@ -297,7 +334,7 @@ export function browserPlatform({fx, code, test = {}, phone = false}) {
     // 聲音現在真的送到選好的裝置。
     onChosen: () => (ctx?.sinkId || '') === chosen.out,
     // 低延遲：下次開聲卡才生效。low 是現在這張聲卡開成哪一種，還沒開是 null。
-    low: null, get wantLow() { return low(); }, setLow: on => note.set('low', on ? '1' : ''),
+    low: null, get wantLow() { return low(); }, setLow: on => note.set('low', on ? '1' : '0'),
     micMissing: () => test.loopback === undefined && !navigator.mediaDevices?.getUserMedia,
     // 螢幕關了，麥克風和聲卡都會停。
     async keepAwake(on) {

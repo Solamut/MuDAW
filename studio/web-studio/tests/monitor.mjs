@@ -154,7 +154,7 @@ async function moved() {
   check([a, b].every(r => /裝置有變動/.test(r[0]) && r[1] === 33) && a[2] === null, 'a device change at the very end of a measurement discards it', JSON.stringify([a, b]));
   const c = await run('latMeasure', 9); check(Math.abs(c[1] - 10) < .05, 'measuring again works', `${c[1]}`);
   // Recording right after a measurement must not leave the simulated loop connected.
-  const d = await p.evaluate(async () => { const s = window.__studio, m = s.platform.audio.monitor, on = [], real = AudioNode.prototype.connect, cut = AudioNode.prototype.disconnect, key = n => n instanceof DelayNode ? 'loop' : n instanceof AudioWorkletNode ? (n.numberOfInputs === 2 ? 'mon' : 'node') : 'x', links = new Set();
+  const d = await p.evaluate(async () => { const s = window.__studio, m = s.platform.audio.monitor, on = [], real = AudioNode.prototype.connect, cut = AudioNode.prototype.disconnect, key = n => n instanceof DelayNode ? 'loop' : n instanceof AudioWorkletNode ? (n.numberOfInputs === 3 ? 'mon' : 'node') : 'x', links = new Set();
     AudioNode.prototype.connect = function (to, ...a) { links.add(`${key(this)}>${key(to)}`); return real.call(this, to, ...a); }; AudioNode.prototype.disconnect = function (to, ...a) { for (const l of [...links]) if (l.startsWith(`${key(this)}>`) && (to === undefined || l.endsWith(`>${key(to)}`))) links.delete(l); return to === undefined ? cut.call(this) : cut.call(this, to, ...a); };
     const plan = {slots: [], gain: 1, back: 1}; await s.platform.audio.openMic(); await m.open(plan, {measure: true}); const was = links.has('mon>loop'); s.platform.audio.closeMic(); await s.platform.audio.openMic(); await m.open(plan); const now = [...links]; s.platform.audio.closeMic(); AudioNode.prototype.connect = real; AudioNode.prototype.disconnect = cut; return [was, now]; });
   check(d[0] && !d[1].includes('mon>loop') && d[1].includes('loop>mon'), 'switching from a measurement to a take removes the measurement wiring', d[1].join(' '));
@@ -163,17 +163,38 @@ async function moved() {
 async function lowLatency() {
   const p = await open('&nostorage');
   await p.evaluate(async () => { const md = navigator.mediaDevices, g = md.getUserMedia.bind(md); window.__want = []; md.getUserMedia = q => { window.__want.push(q.audio.latency?.ideal); return g(q); }; await window.__studio.platform.audio.start(); });
-  await p.click('#latChip'); await p.check('#lowOn'); await p.evaluate(async () => { await window.__studio.platform.audio.openMic(); window.__studio.platform.audio.closeMic(); });
-  check(await p.evaluate(() => window.__want.at(-1)) === undefined && /重新整理/.test(await p.textContent('#lowNote')), 'low latency changes nothing until the page reloads, for input and output alike'); await p.reload(); await p.waitForFunction(() => window.__studio);
+  await p.click('#latChip'); check(await p.isChecked('#lowOn') && await p.evaluate(() => window.__hint) === 0, 'low latency is on by default'); await p.uncheck('#lowOn'); await p.evaluate(async () => { await window.__studio.platform.audio.openMic(); window.__studio.platform.audio.closeMic(); });
+  check(await p.evaluate(() => window.__want.at(-1)) === 0 && /重新整理/.test(await p.textContent('#lowNote')), 'low latency changes nothing until the page reloads, for input and output alike'); await p.reload(); await p.waitForFunction(() => window.__studio);
   await p.evaluate(() => window.__studio.platform.audio.start());
+  check(await p.evaluate(() => window.__hint) === 'interactive' && await p.evaluate(() => !window.__studio.platform.audio.low), 'turning low latency off is kept');
+  await p.evaluate(() => window.__studio.platform.audio.setLow(true)); await p.reload(); await p.waitForFunction(() => window.__studio); await p.evaluate(() => window.__studio.platform.audio.start());
   check(await p.evaluate(() => window.__hint) === 0 && await p.evaluate(() => window.__studio.platform.audio.low), 'low latency is kept and asks for the smallest buffer', `base ${await p.evaluate(() => (window.__ac.baseLatency * 1000).toFixed(1))} ms`);
   await p.click('#latChip'); await p.screenshot({path: 'web-studio/dist/shots/monitor-dialog.png'}); await p.click('#latClose');
   await p.click('#btnMon'); await p.screenshot({path: 'web-studio/dist/shots/monitor-ask.png'});
   await p.context().close();
 }
+// Chromium's mic buffer never shrinks after a stall. Simulate a backed-up connection and check it is replaced.
+async function backlog() {
+  const p = await open('&nostorage', () => {
+    const make = AudioContext.prototype.createMediaStreamSource; window.__made = 0;
+    AudioContext.prototype.createMediaStreamSource = function (s) {
+      const src = make.call(this, s); if (++window.__made !== 2) return src; // 1: recorder, 2: monitor
+      const d = this.createDelay(1); d.delayTime.value = .06; src.connect(d); return d;
+    };
+  });
+  await turnOn(p); await live1(p);
+  await p.waitForFunction(() => window.__studio.platform.audio.monitor.trimmed > 0, null, {timeout: 30000});
+  const r = await p.evaluate(() => [window.__studio.platform.audio.monitor.trimmed, window.__studio.platform.audio.monitor.on]);
+  check(Math.abs(r[0] - 2880) < 600 && r[1], 'a backed-up microphone is replaced while monitoring stays on', `${(r[0] / 48).toFixed(1)} ms removed`);
+  check((await highest(p))[0] > 20, 'the voice is still heard after the switch');
+  const made = await p.evaluate(() => window.__made);
+  await p.click('#btnMon'); await p.waitForTimeout(6000);
+  check(await p.evaluate(() => window.__made) <= made + 1, 'nothing reconnects once monitoring is off');
+  await p.context().close();
+}
 const lane = async (...list) => { for (const [name, f] of list) await f().catch(e => check(false, name, e.message.slice(0, 400))); };
 try {
-  await Promise.all([lane(['short loop', () => measured(200)], ['low latency', lowLatency]), lane(['long loop', () => measured(1234)], ['failing effect', failing]), lane(['live', live]), lane(['dry take', dry], ['failure isolation', isolated]), lane(['device change', moved])]);
+  await Promise.all([lane(['short loop', () => measured(200)], ['low latency', lowLatency]), lane(['long loop', () => measured(1234)], ['failing effect', failing]), lane(['live', live]), lane(['dry take', dry], ['failure isolation', isolated]), lane(['device change', moved], ['backlog', backlog])]);
 } finally { await browser.close(); site.close(); }
 check(!errors.length, 'no uncaught page errors', errors.join(' | ').slice(0, 400));
 console.log(`\n${results.filter(Boolean).length}/${results.length} passed`);
