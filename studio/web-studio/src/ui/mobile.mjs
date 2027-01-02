@@ -303,7 +303,9 @@ export function createMobile(h) {
   let hold = false; // 正在拉推桿時不重畫
   const letGo = new Map(), press = new Set(); // 按著的手指：這時換掉按鈕，那一下就沒反應
   root.addEventListener('pointerdown', e => { clearTimeout(letGo.get(e.pointerId)); letGo.delete(e.pointerId); press.add(e.pointerId); }, true);
-  root.addEventListener('click', e => { if (e.pointerId >= 0) press.delete(e.pointerId); else press.clear(); }, true);
+  const lifted = () => { for (const [id, timer] of letGo) { clearTimeout(timer); press.delete(id); } letGo.clear(); };
+  // WebKit 的 click 帶的是滑鼠編號，不是剛放開的手指（WebKit 282988），所以已放開的手指也一起清掉；還按著的不動。
+  root.addEventListener('click', e => { lifted(); if (e.pointerId >= 0) press.delete(e.pointerId); else press.clear(); }, true);
   const cache = new Map();
   let seen = '';
   function swap(sel, html) {

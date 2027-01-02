@@ -124,6 +124,13 @@ async function flow() {
   // Buttons must not be replaced while progress updates.
   const same = await page.evaluate(async () => { const s = window.__studio, b = document.querySelector('#mOut'), id = s.project.tracks[1].id; for (let k = 0; k < 8; ++k) { s.ui.busy[id] = {busy: true, progress: k / 8}; s.mob.paint(); await new Promise(r => setTimeout(r, 40)); } const ok = b.isConnected && /%/.test(document.querySelector('.m-track:nth-of-type(2) small').textContent); s.ui.busy[id] = {}; s.mob.paint(); return ok; });
   check(same, 'progress updates change only the text and do not rebuild the buttons');
+  // WebKit gives the click after a touch a different pointerId; the repaint must not wait for the fallback timer.
+  await page.evaluate(() => { const b = document.querySelector('[data-act="mixer"]'); window.__lag = new Promise(r => b.addEventListener('click', () => { const t = performance.now(), see = () => document.querySelector('.m-ch') ? r(performance.now() - t) : setTimeout(see, 5); setTimeout(see); }, {once: true})); });
+  await page.tap('[data-act="mixer"]'); const lag = await page.evaluate(() => window.__lag); check(lag < 200, 'a tap repaints at once', `${Math.round(lag)} ms`);
+  await page.tap('[data-act="mixer"]'); await page.waitForSelector('.m-chain [data-id="glue"]');
+  const other = await page.evaluate(async () => { const s = window.__studio, b = document.querySelector('.m-chain [data-id="glue"]'), fire = (t, id, type = 'touch') => b.parentElement.dispatchEvent(new PointerEvent(t, {bubbles: true, pointerId: id, pointerType: type}));
+    fire('pointerdown', 21); fire('pointerdown', 22); fire('pointerup', 22); fire('click', 1, 'mouse'); s.doc.quiet(p => { p.tracks[1].chain.find(x => x.id === 'glue').on = false; }); s.mob.paint(); await new Promise(r => setTimeout(r, 120)); const kept = b.isConnected; s.doc.quiet(p => { p.tracks[1].chain.find(x => x.id === 'glue').on = true; }); fire('pointerup', 21); await new Promise(r => setTimeout(r, 500)); return kept; });
+  check(other, 'a click from one finger does not release another that is still down');
   // A repaint requested between press and release must not replace the button.
   const held = await page.evaluate(async () => { const s = window.__studio, b = document.querySelector('.m-chain [data-id="glue"]'), was = String(!b.classList.contains('off')); b.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true})); s.doc.change('k', p => { p.tracks[1].chain.find(x => x.id === 'glue').on = was !== 'true'; }); s.mob.paint(); await new Promise(r => setTimeout(r, 120)); const kept = b.isConnected; b.dispatchEvent(new PointerEvent('pointerup', {bubbles: true})); await new Promise(r => setTimeout(r, 700)); const now = String(!document.querySelector('.m-chain [data-id="glue"]').classList.contains('off')); return kept && now !== was; });
   check(held, 'repaints wait until the finger is lifted');
@@ -226,10 +233,10 @@ async function micTap() {
   check((await page.textContent('.m-steps li')) === MOBILE.en.micIosApp[0], 'Brave on iPhone: the steps point to the phone settings, not Safari');
   await page.context().close();
 }
-// A browser that never answers, then a retry after a refusal.
+// A browser that never answers, then a retry after a refusal. WebKit has no fake microphone, so it gets a tone.
 async function micWait() {
   const page = await open('en', 390, 844, {init: () => {
-    const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices); window.__mode = 'hang'; window.__inTap = [];
+    const own = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices), real = /AppleWebKit(?!.*Chrom)/.test(navigator.userAgent) ? async () => { const c = new AudioContext(), o = c.createOscillator(), d = c.createMediaStreamDestination(); o.connect(d); o.start(); return d.stream; } : own; window.__mode = 'hang'; window.__inTap = [];
     addEventListener('click', () => { window.__tap = true; queueMicrotask(() => { }); setTimeout(() => { window.__tap = false; }); }, true);
     navigator.mediaDevices.getUserMedia = c => { window.__inTap.push(!!window.__tap); return window.__mode === 'hang' ? new Promise(() => {}) : window.__mode === 'deny' ? Promise.reject(new DOMException('no', 'NotAllowedError')) : real(c); };
   }});
