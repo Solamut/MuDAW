@@ -77,7 +77,7 @@ export function browserPlatform({fx, code, test = {}, phone = false}) {
   // 回傳 true 用到選的、false 改用預設、'kept' 還在原本那個、null 還沒換完。
   const useOut = async () => { route = route.then(applyOut, applyOut); return await limit(route, 5000) ?? null; };
   // 麥克風一次只給一個流程用。closeMic() 會讓等授權的那次放棄，晚到的串流直接關掉。
-  let gen = 0, temp = null, held = null;
+  let gen = 0, temp = null, held = null, asking = null;
   const drops = new Set(), shut = s => s?.getTracks().forEach(t => t.stop());
   const live = s => s?.getAudioTracks()[0]?.readyState === 'live';
   const cut = code => Object.assign(new Error('mic'), {code});
@@ -275,12 +275,16 @@ export function browserPlatform({fx, code, test = {}, phone = false}) {
       if (gen !== mine) throw cut('cancelled');
       return ready();
     },
-    // 拒絕過一次後，Safari 只在手指按下的當下才肯再問，所以先要麥克風、再等聲卡。
+    // iOS 只在手指按下的當下才肯問，所以先要麥克風、再等聲卡。拿到的先留著給 openMic；還在問就共用同一次。
     async askFirst({processing = false} = {}) {
       if (test.loopback !== undefined || live(mic)) return;
+      const want = chosen.in, same = x => x?.processing === processing && x.picked === want;
+      if (same(held) && live(held.got)) return;
+      if (same(asking)) return asking.done;
       audio.closeMic();
-      const want = chosen.in;
-      held = {...await request(want, processing), processing, picked: want};
+      const mine = asking = {processing, picked: want};
+      mine.done = request(want, processing).then(got => { if (asking === mine) held = {...got, processing, picked: want}; }).finally(() => { if (asking === mine) asking = null; });
+      return mine.done;
     },
     // 錄之前再確認一次，聲卡最多等 6 秒。
     // 回傳空字串可以開始、'audioBusy' 聲卡還沒恢復、'micCut' 麥克風不在了。
@@ -301,7 +305,7 @@ export function browserPlatform({fx, code, test = {}, phone = false}) {
     closeMic(keep = false) {
       monitor.close();
       ++gen; for (const f of [...drops]) f();
-      shut(temp); temp = null; shut(held?.got); held = null;
+      shut(temp); temp = null; shut(held?.got); held = asking = null;
       micSource?.disconnect(); micSource = null;
       shut(mic); mic = null;
       if (!keep) session('playback');

@@ -1083,14 +1083,15 @@ export async function startStudio(platform, {art, legal = '', lang: wanted}) {
     endTurn(); endSwipe(false); unhear(); ++monRun; ui.arming = true; ui.armCut = ''; paintTransport(); placeBar();
     // 瀏覽器一直沒回應時要說一聲，也要能取消；不自動取消，可能正在看詢問視窗。
     let slow, got;
+    const first = again || phone; // 手機一按就要先問麥克風
     const waiting = () => { clearTimeout(slow); slow = setTimeout(() => mob ? mob.micSlow(true) : toast(S.micSlow, 9000), 10000); };
     try {
       if (ui.playing) stop();
       try {
-        if (again) { waiting(); await platform.audio.askFirst({processing: ui.processing}); clearTimeout(slow); mob?.micSlow(false); }
+        if (first) { waiting(); await platform.audio.askFirst({processing: ui.processing}); clearTimeout(slow); mob?.micSlow(false); }
         if (!await ensureAudio()) return;
         if (ui.armCut) return toast(ui.armCut.trim(), 9000);
-        if (!again) toast(S.micAsk, 4000);
+        if (!first) toast(S.micAsk, 4000);
         waiting(); got = await platform.audio.openMic({processing: ui.processing});
       } catch (e) { if (['cancelled', 'micCut', 'audioBusy'].includes(e.code)) return toast(ui.armCut ? ui.armCut.trim() : S[e.code] ?? S.micCut, 9000); return mob ? mob.micFail(e.code, e.why) : toast(S[e.code] ?? S.nomic, 7000); } finally { clearTimeout(slow); mob?.micSlow(false); }
       toast('');

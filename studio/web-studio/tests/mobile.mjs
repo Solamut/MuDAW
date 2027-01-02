@@ -168,7 +168,7 @@ async function mic() {
   check((await app.textContent('#mMicTip')) === MOBILE['zh-TW'].micApp, 'pressing Record explains how to switch to Safari or Chrome'); await good(app, 'zh-TW', 'microphone help'); await app.context().close();
   if (kit) return;
   const page = await open('en', 390, 844, {query: '&nostorage', init: () => { navigator.mediaDevices.getUserMedia = async () => { throw new DOMException('no', 'NotAllowedError'); }; }});
-  await page.tap('[data-act="rec"]'); await page.tap('[data-act="rec-go"]'); await page.waitForSelector('#mMicTip');
+  await page.tap('[data-act="rec"]'); await page.waitForSelector('#mMicTip');
   check((await page.textContent('#mMicTip')) === MOBILE.en.micDenied && !(await page.evaluate(() => window.__studio.ui.rec || window.__studio.ui.arming)), 'microphone denied: explained, and the interface keeps working');
   check(await page.locator('.m-steps li').count() === 3 && await page.isVisible('[data-act="rec-again"]'), 'microphone denied: shows the steps to unblock it and a retry'); await good(page, 'en', 'microphone blocked');
   check(await page.isVisible('.m-warn'), 'drafts unavailable: also reported on phones'); await page.context().close();
@@ -196,6 +196,34 @@ async function spare() {
   was = await nudge(); await page.tap('[data-act="early"]'); now = await nudge(); check(now[1] === 120, 'take from the selected microphone: timing adjustments are remembered', `${was}→${now}`);
   const c = await take('gone', 35); check(c[0] === 1680 && c[1] === 120, 'switching to a temporary microphone later uses its own latency and leaves the project\'s unchanged', c.join());
   const d = await take('gone', 0); check(d[0] === 5760 && d[1] === 120, 'temporary microphone reports no latency: the project\'s value is used for this take', d.join());
+  await page.context().close();
+}
+// iOS only shows its prompt for a request made during the tap itself.
+async function micTap() {
+  const page = await open('en', 390, 844, {init: () => {
+    Object.defineProperty(navigator, 'brave', {value: {}});
+    const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices); window.__asks = []; window.__got = []; window.__hold = null; let tap = false;
+    addEventListener('click', () => { tap = true; setTimeout(() => { tap = false; }); }, true);
+    navigator.mediaDevices.getUserMedia = async c => { window.__asks.push(tap); if (window.__deny) throw new DOMException('no', 'NotAllowedError'); await window.__hold; const s = await real(c); window.__got.push(...s.getTracks()); return s; };
+  }});
+  const asks = () => page.evaluate(() => window.__asks), liveMics = () => page.evaluate(() => window.__got.filter(t => t.readyState === 'live').length), rec = () => page.waitForFunction(() => window.__studio.ui.rec, null, {timeout: 8000}).then(() => true, () => false);
+  await page.tap('[data-act="rec"]'); check((await asks()).join() === 'true', 'the first press of Record asks for the microphone at once');
+  if (kit) return page.context().close(); // no fake microphone in WebKit
+  await page.waitForFunction(() => window.__got.length); await page.tap('[data-act="sheet-close"]'); await page.waitForTimeout(200);
+  check(await liveMics() === 0, 'closing the sheet without recording turns the microphone off');
+  await page.evaluate(() => { window.__hold = new Promise(r => { window.__free = r; }); });
+  await page.tap('[data-act="rec"]'); await page.tap('[data-act="sheet-close"]'); await page.waitForTimeout(100); await page.evaluate(() => window.__free()); await page.waitForTimeout(400);
+  check(await liveMics() === 0, 'permission granted after the sheet was closed does not leave the microphone on');
+  await page.evaluate(() => { window.__hold = new Promise(r => { window.__free = r; }); window.__asks = []; });
+  await page.tap('[data-act="rec"]'); await page.tap('[data-act="rec-go"]'); await page.waitForTimeout(200); await page.evaluate(() => window.__free());
+  check(await rec() && (await asks()).join() === 'true', 'starting while the prompt is open asks only once, then records', (await asks()).join());
+  await page.waitForTimeout(600); await page.evaluate(() => window.__studio.stopRecording()); await page.waitForTimeout(300);
+  await page.evaluate(() => { window.__asks = []; }); await page.tap('[data-act="rec"]');
+  check(await rec() && (await asks()).join() === 'true', 'later recordings also ask within the tap', (await asks()).join());
+  await page.waitForTimeout(600); await page.evaluate(() => window.__studio.stopRecording()); await page.waitForTimeout(300);
+  await page.evaluate(() => { window.__deny = true; Object.defineProperty(navigator, 'userAgent', {value: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 Version/18.1 Mobile/15E148 Safari/604.1'}); });
+  await page.tap('[data-act="rec"]'); await page.waitForSelector('.m-steps');
+  check((await page.textContent('.m-steps li')) === MOBILE.en.micIosApp[0], 'Brave on iPhone: the steps point to the phone settings, not Safari');
   await page.context().close();
 }
 // A browser that never answers, then a retry after a refusal.
@@ -235,7 +263,7 @@ async function shape(lang, w, h) {
   await page.tap('[data-act="fx-close"]'); await settled(page); await page.tap('#mOut'); await page.tap('.m-dlg [data-act="stems"]'); check(await page.locator('#mOne option').count() === 4, `${lang}: stems include the reverb return`);
   await page.context().close();
 }
-const jobs = {flow, mic, micWait, spare, shape: () => shape('zh-TW', 390, 844), shapeTiny: () => shape('en', 320, 568), zh: () => layout('zh-TW', 390, 844), en: () => layout('en', 375, 812), tiny: () => layout('en', 320, 568), side: () => layout('zh-TW', 844, 390)}, only = process.argv.slice(2);
+const jobs = {flow, mic, micTap, micWait, spare, shape: () => shape('zh-TW', 390, 844), shapeTiny: () => shape('en', 320, 568), zh: () => layout('zh-TW', 390, 844), en: () => layout('en', 375, 812), tiny: () => layout('en', 320, 568), side: () => layout('zh-TW', 844, 390)}, only = process.argv.slice(2);
 try {
   const todo = Object.entries(jobs).filter(([k]) => !only.length || only.includes(k));
   await Promise.all([1, 2, 3].map(async () => { for (let j; (j = todo.shift());) await j[1]().catch(e => check(false, `${j[0]} did not finish`, String(e.message).slice(0, 500)) ?? scene()); }));

@@ -102,9 +102,14 @@ export function createMobile(h) {
     if (ui.playing) h.stop();
     if (ui.pos >= projectFrames(P()) - RATE / 20) ui.pos = 0;
     if (asked) return record();
+    // 現在就問：等按了「開始」再問，iOS 可能不會跳出來。沒有錄就關掉。
+    platform.audio.askFirst({processing: ui.processing}).catch(e => { if (e.code !== 'cancelled' && !ui.arming && q('dialog').querySelector('#mOpen')) micFail(e.code, e.why); });
     sheet(`<h2>${esc(M.recTitle)}</h2><p>${esc(M.recHead)}</p><p class="m-soft">${esc(fill(M.recInto, name(target()), clock(ui.pos / RATE)))}</p>
       <label class="m-check"><input type="checkbox" id="mOpen"${ui.processing ? ' checked' : ''}><span>${esc(M.recOpen)}</span></label>
       <button type="button" class="m-btn red big" data-act="rec-go">${icon('rec')}<span>${esc(h.S.startRec)}</span></button>`);
+    const drop = () => { if (!ui.arming && !ui.rec) platform.audio.closeMic(); }, hide = () => { if (document.hidden) drop(); };
+    document.addEventListener('visibilitychange', hide);
+    q('dialog').addEventListener('close', () => { document.removeEventListener('visibilitychange', hide); drop(); }, {once: true});
   }
   async function record(again = false) {
     asked = true;
@@ -138,7 +143,7 @@ export function createMobile(h) {
   function micFail(code, why = '') {
     toast('');
     const away = inApp || code === 'nosecure', ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1;
-    const steps = code !== 'denied' || away ? [] : !ios ? M.micAndroid : /CriOS|FxiOS|EdgiOS/.test(navigator.userAgent) ? M.micIosApp : M.micSafari;
+    const steps = code !== 'denied' || away ? [] : !ios ? M.micAndroid : navigator.brave || /CriOS|FxiOS|EdgiOS|Brave/.test(navigator.userAgent) ? M.micIosApp : M.micSafari;
     sheet(`<h2>${esc(M.micTitle)}</h2><p id="mMicTip">${esc(away ? M.micApp : code === 'denied' ? M.micDenied : M.micNone)}</p>${steps.length ? `<ol class="m-steps">${steps.map(x => `<li>${esc(x)}</li>`).join('')}</ol>` : ''}
       ${away ? '' : `<button type="button" class="m-btn primary big" data-act="rec-again">${icon('mic')}<span>${esc(M.micAgain)}</span></button>`}
       ${away ? `<button type="button" class="m-btn primary big" data-act="copy">${esc(M.copy)}</button>` : ''}

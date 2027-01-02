@@ -13,6 +13,7 @@
 - 新增自動化：按 A 或工具列的曲線圖示，在片段上畫線，讓音量、左右、殘響送出和多數效果器參數跟著時間變。降噪、去口水音、去回音和修音不開放。
 - 新增整首共用的殘響空間：四種空間可以選，各軌自己決定送多少。分軌的 Post-Fader 會多一個「殘響回送」檔。
 - 加效果器改成分類加清單，可以搜尋。效果鏈改成一款一張卡，主要的旋鈕直接轉，按「細調」才打開完整面板。排法參考 BandLab。
+- 手機第一次按錄音，馬上就會詢問麥克風，不用等聲音引擎載入。
 - 手機的麥克風被擋住時，會寫出怎麼打開，也可以直接再試一次。
 - 新增監聽自己：一按就在耳機聽到自己，按鈕上有音量條，含這軌的 EQ、壓縮和限幅，效果器不增加延遲。錄音設定裡可以測延遲，5 ms 以下通過，5 到 10 ms 勉強。錄下來的聲音不變。
 - 新增低延遲模式，電腦預設開著，舊專案請重新按一次「自動量測」。監聽時會自動清掉積在瀏覽器裡的延遲。自動量測沒聽清楚時，不會再把原本的延遲改成 0。
@@ -30,6 +31,7 @@
 - New automation: press A or the curve button, then draw on the clips to change volume, pan, the reverb send and most effect settings over time. Noise reduction, de-click, de-room and pitch correction are not included.
 - New shared reverb: pick one of four spaces and set how much each track sends. Post-Fader stems gain a "Reverb return" file.
 - Adding an effect now opens a searchable list with categories. The chain shows one card per effect with its main knobs; Edit opens the full panel. The layout follows BandLab.
+- On a phone, the first press of Record asks for the microphone right away.
 - When a phone blocks the microphone, the page explains how to turn it on and offers a retry.
 - Hear yourself as soon as you press the headphone button, which shows your level, with the track's EQ, compressor and limiter. They add no delay. Recording setup can test the delay: 5 ms or less passes and 5 to 10 ms is borderline. The recorded sound does not change.
 - New low latency option, on by default on computers; press Measure once more in existing projects. Monitoring also clears delay that builds up inside the browser. A latency measurement that hears nothing no longer resets your offset to 0.
