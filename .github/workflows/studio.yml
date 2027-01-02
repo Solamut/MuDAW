@@ -109,6 +109,9 @@ jobs:
       matrix:
         # 一台只跑一套：裡面有即時錄音，同一台同時跑會互相拖慢而誤報。
         suite: [browser, browser-safety, ui, fx, monitor, mobile]
+        include:
+          # iPhone 上的瀏覽器都用 WebKit，點按和錄音的行為和 Chromium 不同。
+          - {suite: mobile-webkit, file: mobile, engine: webkit}
     defaults:
       run:
         working-directory: studio
@@ -127,7 +130,9 @@ jobs:
       - run: tar -xf built.tar
       - run: PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm i --no-save --prefix "$RUNNER_TEMP/pw" playwright@1.66.1
       - name: 測試
-        run: PW="$RUNNER_TEMP/pw/node_modules/playwright" node web-studio/tests/${{ matrix.suite }}.mjs
+        env:
+          ENGINE: ${{ matrix.engine }}
+        run: PW="$RUNNER_TEMP/pw/node_modules/playwright" node web-studio/tests/${{ matrix.file || matrix.suite }}.mjs
   deploy:
     needs: [build, core, browser]
     if: github.event_name == 'workflow_dispatch' && inputs.deploy && github.ref == 'refs/heads/main'
